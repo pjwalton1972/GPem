@@ -1,0 +1,39 @@
+// SmartMedia card: a small-page NAND flash chip plus its 128-bit unique ID.
+#pragma once
+#include "arm9.h"
+#include <string>
+#include <vector>
+
+namespace gpem {
+
+class SmartMedia {
+public:
+    // Accepts a .smc image (1 KB header + pages with spare areas). False if not recognised.
+    bool load(std::vector<u8> image);
+    void eject() { image_.clear(); }
+    bool present() const { return !image_.empty(); }
+    bool dirty() const { return dirty_; }
+    void clearDirty() { dirty_ = false; }
+    // The image including any writes, ready to be saved.
+    const std::vector<u8>& image() const { return image_; }
+
+    void command(u8 v);
+    void address(u8 v);
+    void write(u8 v);
+    u8 read();
+
+private:
+    enum class State { Idle, Read, Program, Erase, Status, Id, UidPrefix };
+    static constexpr u32 HEADER = 1024, PAGE = 528, DATA = 512;
+    u8* page(u32 n) { return &image_[HEADER + size_t(n) * PAGE]; }
+
+    std::vector<u8> image_, uid_;
+    u8 buffer_[PAGE] = {};
+    u32 pages_ = 0, pagesPerBlock_ = 32, rowCycles_ = 2;
+    State state_ = State::Idle;
+    u32 area_ = 0, col_ = 0, row_ = 0, addr_ = 0;
+    bool uidMode_ = false, dirty_ = false;
+    u8 status_ = 0xC0;
+};
+
+} // namespace gpem

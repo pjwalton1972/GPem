@@ -1,0 +1,29 @@
+name: build
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, name: macos-universal }
+          - { os: windows-latest, name: windows-x64 }
+          - { os: ubuntu-22.04, name: linux-x64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libpulse-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev libegl1-mesa-dev libgles2-mesa-dev libudev-dev libdbus-1-dev
+      - run: cmake -B build -DCMAKE_BUILD_TYPE=Release ${{ matrix.os == 'macos-latest' && '"-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0' || '' }}
+      - run: cmake --build build --config Release --parallel 4
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - shell: bash
+        run: |
+          mkdir out
+          case "$RUNNER_OS" in
+            macOS) codesign --force --deep -s - build/GPem.app; ditto -c -k --keepParent build/GPem.app out/GPem-${{ matrix.name }}.zip ;;
+            Windows) cp build/Release/GPem.exe out/ ;;
+            Linux) tar -C build -czf out/GPem-${{ matrix.name }}.tar.gz GPem ;;
+          esac
+      - uses: actions/upload-artifact@v4
+        with: { name: 'GPem-${{ matrix.name }}', path: out }

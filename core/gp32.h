@@ -1,0 +1,99 @@
+// GamePark GP32: S3C2400X01 (ARM920T), 512 KB flash, 8 MB SDRAM, SmartMedia, 320x240 LCD.
+#pragma once
+#include "arm9.h"
+#include "smartmedia.h"
+#include <map>
+#include <string>
+#include <vector>
+
+namespace gpem {
+
+class Gp32 : public Bus {
+public:
+    enum Button : u32 {
+        LEFT = 1, DOWN = 2, RIGHT = 4, UP = 8, L = 0x10, B = 0x20, A = 0x40, R = 0x80, START = 0x100, SELECT = 0x200
+    };
+    static constexpr int WIDTH = 320, HEIGHT = 240;
+    static constexpr u32 AUDIO_RATE = 44100;
+
+    Gp32();
+    bool loadFirmware(const std::vector<u8>& rom); // 512 KB flash dump
+    void reset();
+    void runFrame(); // 1/60 s of console time
+
+    void setButtons(u32 pressed) { buttons_ = pressed; }
+    void setTime(int year, int month, int day, int hour, int minute, int second);
+    const std::vector<u32>& frame() const { return frame_; } // 0xRRGGBB, WIDTH x HEIGHT
+    std::vector<int16_t>& audio() { return audio_; }          // interleaved stereo; caller clears
+    SmartMedia& card() { return card_; }
+    std::vector<u8>& eeprom() { return eeprom_; }
+    Arm9& cpu() { return cpu_; }
+    u32 fclk() const;
+    std::string trace; // unimplemented accesses and serial output, for debugging
+
+    u32 read(u32 pa, int bytes) override;
+    void write(u32 pa, u32 value, int bytes) override;
+    u8* hostPage(u32 pa, bool forWrite) override;
+
+private:
+    using Time = u64; // picoseconds
+    static constexpr Time NEVER = ~Time(0), SECOND = 1000000000000ull;
+    enum Irq { INT_TICK = 8, INT_TIMER0 = 10, INT_DMA0 = 17, INT_IIC = 27 };
+    struct Timer { bool on = false; Time next = NEVER, period = 0; };
+
+    u32 readIo(u32 a);
+    void writeIo(u32 a, u32 v, int bytes);
+    u32& io(u32 a) { return io_[a & 0x01FFFFFC]; }
+    u32 ioPeek(u32 a) const { auto i = io_.find(a & 0x01FFFFFC); return i == io_.end() ? 0 : i->second; }
+
+    Time now() const;
+    void reschedule() { cpu_.stop(); }
+    void runUntil(Time t);
+    void processEvents();
+    u32 hclk() const { return ioPeek(0x14800014) & 2 ? fclk() / 2 : fclk(); }
+    u32 pclk() const { return ioPeek(0x14800014) & 1 ? hclk() / 2 : hclk(); }
+
+    void request(int irq) { srcpnd_ |= 1u << irq; updateIrq(); }
+    void updateIrq();
+    Time timerPeriod(int n) const;
+    void writeTcon(u32 old, u32 v);
+    void timerExpired(int n);
+    void dmaLoad(int ch);
+    void dmaTransfer(int ch, bool all);
+    void iisTick();
+    void iisUpdate();
+    void iicTransfer();
+    void lcdUpdate();
+    u32 lcdLine() const;
+    void render();
+    void cardPins();
+
+    Arm9 cpu_;
+    SmartMedia card_;
+    std::vector<u8> rom_, ram_, eeprom_;
+    std::map<u32, u32> io_;
+    std::map<u32, int> seen_;
+    std::vector<u32> frame_;
+    std::vector<int16_t> audio_;
+    u32 palette_[256] = {};
+    u32 buttons_ = 0;
+
+    Time time_ = 0, frameEnd_ = 0;
+    u64 sliceCycles_ = 0;
+    Time psPerCycle_ = 0;
+
+    u32 srcpnd_ = 0, intpnd_ = 0;
+    Timer timer_[5], tick_;
+    Time iisNext_ = NEVER, iisPeriod_ = 0, iicNext_ = NEVER, vsyncNext_ = NEVER, lcdStart_ = 0, lineTime_ = 0;
+    u32 lcdLines_ = 1;
+    int iisHalf_ = 0;
+    int16_t left_ = 0, right_ = 0;
+    u64 audioPhase_ = 0;
+    int iicIndex_ = 0;
+    u32 iicAddress_ = 0;
+    bool cle_ = false, ale_ = false, nwe_ = true, nre_ = true, nce_ = true;
+    u8 cardData_ = 0;
+    s64 clockOffset_ = 0;
+};
+
+} // namespace gpem

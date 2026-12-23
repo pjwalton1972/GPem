@@ -1,0 +1,432 @@
+// S3C2400 register layout and the GP32's pin wiring were checked against MAME's
+// gp32.cpp (BSD-3-Clause, Tim Schuerewegen), reimplemented here.
+#include "gp32.h"
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+
+namespace gpem {
+
+// Average cost of an instruction in core clocks, until caches and wait states are modelled.
+static constexpr double CPI = 1.6;
+
+static inline u32 bits(u32 v, int hi, int lo) { return v >> lo & ((2u << (hi - lo)) - 1); }
+
+Gp32::Gp32()
+    : cpu_(*this, Arm9::Model::ARM920T), rom_(0x80000, 0xFF), ram_(0x800000), eeprom_(0x2000, 0xFF),
+      frame_(WIDTH * HEIGHT) {
+    setTime(2004, 1, 1, 12, 0, 0);
+    reset();
+}
+
+bool Gp32::loadFirmware(const std::vector<u8>& rom) {
+    if (rom.size() != rom_.size()) return false;
+    rom_ = rom;
+    cpu_.flushTlb();
+    return true;
+}
+
+void Gp32::reset() {
+    std::fill(ram_.begin(), ram_.end(), 0);
+    io_.clear();
+    io(0x14400008) = 0xFFFFFFFF;                // INTMSK: everything masked
+    io(0x14800004) = 0x5C080;                   // MPLLCON
+    srcpnd_ = intpnd_ = 0;
+    for (Timer& t : timer_) t = Timer();
+    tick_ = Timer();
+    iisNext_ = iicNext_ = vsyncNext_ = NEVER;
+    cle_ = ale_ = false;
+    nwe_ = nre_ = nce_ = true;
+    cpu_.reset();
+    sliceCycles_ = 0;
+    psPerCycle_ = 0;
+    updateIrq();
+}
+
+// ---------------------------------------------------------------- time
+
+u32 Gp32::fclk() const {
+    const u32 pll = ioPeek(0x14800004);
+    const u64 f = 12000000ull * (bits(pll, 19, 12) + 8) / ((bits(pll, 9, 4) + 2) << bits(pll, 1, 0));
+    return static_cast<u32>(std::max<u64>(f, 1000000));
+}
+
+Gp32::Time Gp32::now() const { return time_ + (cpu_.cycles() - sliceCycles_) * psPerCycle_; }
+
+void Gp32::runUntil(Time end) {
+    while (time_ < end) {
+        Time next = std::min({end, tick_.next, iisNext_, iicNext_, vsyncNext_});
+        for (const Timer& t : timer_) next = std::min(next, t.next);
+        if (next > time_) {
+            psPerCycle_ = static_cast<Time>(double(SECOND) / fclk() * CPI);
+            sliceCycles_ = cpu_.cycles();
+            cpu_.run((next - time_) / psPerCycle_ + 1);
+            time_ = now();
+            sliceCycles_ = cpu_.cycles();
+        }
+        processEvents();
+    }
+}
+
+void Gp32::runFrame() {
+    frameEnd_ += SECOND / 60;
+    const size_t before = audio_.size();
+    runUntil(frameEnd_);
+    // Keep the stream continuous while the sound hardware is switched off.
+    while (iisNext_ == NEVER && audio_.size() < before + AUDIO_RATE / 60 * 2) audio_.insert(audio_.end(), {0, 0});
+}
+
+void Gp32::processEvents() {
+    for (int i = 0; i < 5; i++) if (timer_[i].next <= time_) timerExpired(i);
+    if (tick_.next <= time_) { tick_.next += tick_.period; request(INT_TICK); }
+    while (iisNext_ <= time_) { iisNext_ += iisPeriod_; iisTick(); }
+    if (iicNext_ <= time_) { iicNext_ = NEVER; iicTransfer(); }
+    if (vsyncNext_ <= time_) { render(); vsyncNext_ += lineTime_ * lcdLines_; }
+}
+
+void Gp32::setTime(int y, int mo, int d, int h, int mi, int s) {
+    // Days since 1970-01-01 (Howard Hinnant's civil-date formula).
+    y -= mo <= 2;
+    const int era = y / 400, yoe = y - era * 400;
+    const int doy = (153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    const s64 days = s64(era) * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
+    clockOffset_ = days * 86400 + h * 3600 + mi * 60 + s - s64(time_ / SECOND);
+}
+
+// ---------------------------------------------------------------- memory map
+
+u8* Gp32::hostPage(u32 pa, bool forWrite) {
+    if (pa >> 25 == 0x0C >> 1) return &ram_[pa & 0x7FFC00];
+    if (pa < 0x80000 && !forWrite) return &rom_[pa & ~0x3FFu];
+    return nullptr;
+}
+
+u32 Gp32::read(u32 pa, int bytes) {
+    u32 v = 0;
+    if (pa >> 25 == 0x0C >> 1) std::memcpy(&v, &ram_[pa & 0x7FFFFF], bytes);
+    else if (pa < 0x80000) std::memcpy(&v, &rom_[pa], bytes);
+    else if (pa >> 25 == 0x14 >> 1) {
+        v = readIo(pa & ~3u) >> (pa & 3) * 8;
+        if (bytes < 4) v &= (1u << bytes * 8) - 1;
+    }
+    return v;
+}
+
+void Gp32::write(u32 pa, u32 v, int bytes) {
+    if (pa >> 25 == 0x0C >> 1) std::memcpy(&ram_[pa & 0x7FFFFF], &v, bytes);
+    else if (pa >> 25 == 0x14 >> 1) writeIo(pa, v, bytes);
+}
+
+static u32 bcd(u32 v) { return v / 10 << 4 | v % 10; }
+
+u32 Gp32::readIo(u32 a) {
+    switch (a) {
+        case 0x14400000: return srcpnd_;
+        case 0x14400010: return intpnd_;
+        case 0x14400014: { u32 n = 0; while (n < 31 && !(intpnd_ >> n & 1)) n++; return intpnd_ ? n : 0; }
+        case 0x14A00000: { // LCDCON1: LINECNT counts down through the visible lines
+            const u32 lineval = bits(ioPeek(0x14A00004), 23, 14), line = lcdLine();
+            return (ioPeek(a) & 0x3FFFF) | (line <= lineval ? lineval - line : 0) << 18;
+        }
+        case 0x14A00010: { // LCDCON5: VSTATUS
+            const u32 c2 = ioPeek(0x14A00004), active = bits(c2, 23, 14) + 1, line = lcdLine();
+            const u32 vs = line < active ? 2 : line < active + bits(c2, 13, 6) + 1 ? 3
+                         : line < active + bits(c2, 13, 6) + bits(c2, 5, 0) + 2 ? 0 : 1;
+            return (ioPeek(a) & 0x1FFFF) | vs << 19;
+        }
+        case 0x15000010: case 0x15004010: return ioPeek(a) | 6; // UTRSTAT: transmitter empty
+        case 0x15400004: return ioPeek(a) & ~0xFu;              // IICSTAT: acknowledged, no errors
+        case 0x15508000: return ioPeek(a) | 0x80;               // IISCON: transmit FIFO ready
+        case 0x1560000C: return (ioPeek(a) & ~0xFFFFu) | cardData_ | (~buttons_ & 0xFF) << 8;
+        case 0x15600024: // PDDAT: ready, nRE, nCE, not write protected
+            return (ioPeek(a) & ~0x3C0u) | 0x240 | (nre_ ? 0x100 : 0) | (nce_ ? 0x80 : 0);
+        case 0x15600030: // PEDAT: START/SELECT, CLE, ALE, nWE, card missing
+            return (ioPeek(a) & ~0xFCu) | (~buttons_ >> 8 & 3) << 6 | (cle_ ? 0x20 : 0) | (ale_ ? 0x10 : 0) |
+                   (nwe_ ? 8 : 0) | (card_.present() ? 0 : 4);
+        case 0x15800000: return ioPeek(a) | 0x8000; // ADCCON: conversion finished
+        case 0x15800004: return 0x3FF;              // ADCDAT: battery full
+        default: break;
+    }
+    if (a >= 0x14A00400 && a < 0x14A00800) return palette_[a >> 2 & 0xFF];
+    if (a >= 0x14600000 && a < 0x14600080) return ioPeek(a);
+    if (a >= 0x15700070 && a <= 0x15700088) {
+        const s64 t = clockOffset_ + s64(now() / SECOND), days = t / 86400, sec = t % 86400;
+        const s64 z = days + 719468, era = z / 146097, doe = z - era * 146097;
+        const s64 yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365, doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        const s64 mp = (5 * doy + 2) / 153, mon = mp < 10 ? mp + 3 : mp - 9, year = yoe + era * 400 + (mon <= 2);
+        const u32 f[7] = {u32(sec % 60), u32(sec / 60 % 60), u32(sec / 3600), u32((days + 4) % 7 + 1),
+                          u32(doy - (153 * mp + 2) / 5 + 1), u32(mon), u32(year % 100)};
+        return bcd(f[(a - 0x15700070) / 4]);
+    }
+    if (a >= 0x15100000 && a < 0x15100044) {
+        const u32 r = (a - 0x1510000C) / 4;
+        const int n = a >= 0x1510003C ? 4 : int(r / 3);
+        if (a >= 0x1510000C && (a == 0x15100040 || (n < 4 && r % 3 == 2))) { // TCNTOn
+            const Timer& t = timer_[n];
+            if (!t.on || !t.period) return 0;
+            const u32 count = ioPeek(n == 4 ? 0x1510003C : 0x1510000C + n * 12) & 0xFFFF;
+            const Time left = t.next > now() ? t.next - now() : 0;
+            return static_cast<u32>(double(left) / double(t.period) * count);
+        }
+    }
+    if (!io_.count(a & 0x01FFFFFC) && seen_[a]++ == 0) {
+        char s[64];
+        std::snprintf(s, sizeof s, "read  %08x pc %08x\n", a, cpu_.reg(15));
+        trace += s;
+    }
+    return ioPeek(a);
+}
+
+void Gp32::writeIo(u32 pa, u32 v, int bytes) {
+    const u32 a = pa & ~3u;
+    if (a == 0x15508010) { // IISFIF
+        for (int i = 0; i < (bytes == 4 ? 2 : 1); i++, v >>= 16) (iisHalf_++ & 1 ? right_ : left_) = static_cast<int16_t>(v);
+        return;
+    }
+    const u32 old = ioPeek(a);
+    if (bytes < 4) {
+        const u32 sh = (pa & 3) * 8, mask = ((1u << bytes * 8) - 1) << sh;
+        v = (a == 0x14400000 || a == 0x14400010 ? 0 : old & ~mask) | (v << sh & mask);
+    }
+    switch (a) { // write-one-to-clear
+        case 0x14400000: srcpnd_ &= ~v; updateIrq(); return;
+        case 0x14400010: intpnd_ &= ~v; updateIrq(); return;
+        default: break;
+    }
+    if (a >= 0x14A00400 && a < 0x14A00800) { palette_[a >> 2 & 0xFF] = v; return; }
+    io(a) = v;
+    switch (a) {
+        case 0x14400004: case 0x14400008: updateIrq(); break;
+        case 0x14800004: case 0x14800014: iisUpdate(); lcdUpdate(); reschedule(); break;
+        case 0x14A00000: case 0x14A00004: case 0x14A00008: case 0x14A0000C:
+            if ((a == 0x14A00000 ? (old ^ v) & 0x3FFFF : old ^ v)) { lcdUpdate(); reschedule(); }
+            break;
+        case 0x15100008: writeTcon(old, v); reschedule(); break;
+        case 0x15000020: case 0x15004020: trace += static_cast<char>(v); break;
+        case 0x15400000: // IICCON: clearing the pending bit continues the transfer
+            if (!(v & 0x10) && (ioPeek(0x15400004) & 0x20)) { iicNext_ = now() + SECOND / 20000; reschedule(); }
+            break;
+        case 0x15400004:
+            if (v & 0x20) { iicIndex_ = 0; iicNext_ = now() + SECOND / 20000; } else iicNext_ = NEVER;
+            reschedule();
+            break;
+        case 0x15508000: case 0x15508004: case 0x15508008: if (old != v) { iisUpdate(); reschedule(); } break;
+        case 0x15600024: case 0x15600030: cardPins(); break;
+        case 0x15700044: // TICNT
+            tick_.on = v & 0x80;
+            tick_.period = SECOND / 128 * ((v & 0x7F) + 1);
+            tick_.next = tick_.on ? now() + tick_.period : NEVER;
+            reschedule();
+            break;
+        default: break;
+    }
+    if (a >= 0x14600000 && a < 0x14600080 && (a & 0x1F) == 0x18) { // DMASKTRIG
+        const int ch = a >> 5 & 3;
+        if (v & 4) { io(a) = v & ~6u; return; }
+        if ((v & 2) && !(old & 2)) dmaLoad(ch);
+        if ((v & 3) == 3 && !(ioPeek(a - 0x10) & 1 << 23)) dmaTransfer(ch, true);
+        io(a) &= ~1u;
+    }
+}
+
+// ---------------------------------------------------------------- interrupts, timers
+
+void Gp32::updateIrq() {
+    const u32 mod = ioPeek(0x14400004), live = srcpnd_ & ~ioPeek(0x14400008);
+    if (!intpnd_ && (live & ~mod)) { const u32 l = live & ~mod; intpnd_ = l & (0 - l); }
+    cpu_.setIrq(intpnd_ != 0);
+    cpu_.setFiq((live & mod) != 0);
+}
+
+Gp32::Time Gp32::timerPeriod(int n) const {
+    const u32 cfg0 = ioPeek(0x15100000), mux = ioPeek(0x15100004) >> (n * 4) & 15;
+    const u32 prescale = (n < 2 ? cfg0 : cfg0 >> 8) & 0xFF;
+    const u32 count = ioPeek(n == 4 ? 0x1510003C : 0x1510000C + n * 12) & 0xFFFF;
+    const double hz = double(pclk()) / (prescale + 1) / (2 << std::min(mux, 3u));
+    return static_cast<Time>(double(SECOND) / hz * (count + 1));
+}
+
+void Gp32::writeTcon(u32 old, u32 v) {
+    static const int shift[5] = {0, 8, 12, 16, 20};
+    for (int i = 0; i < 5; i++) {
+        const bool on = v >> shift[i] & 1;
+        if (on && !(old >> shift[i] & 1)) {
+            timer_[i].period = timerPeriod(i);
+            timer_[i].next = now() + timer_[i].period;
+        } else if (!on) {
+            timer_[i].next = NEVER;
+        }
+        timer_[i].on = on;
+    }
+}
+
+void Gp32::timerExpired(int n) {
+    static const int reload[5] = {3, 11, 15, 19, 22}, start[5] = {0, 8, 12, 16, 20};
+    if (ioPeek(0x15100008) >> reload[n] & 1) {
+        timer_[n].period = timerPeriod(n);
+        timer_[n].next += timer_[n].period;
+    } else {
+        timer_[n].on = false;
+        timer_[n].next = NEVER;
+        io(0x15100008) &= ~(1u << start[n]);
+    }
+    if (bits(ioPeek(0x15100004), 23, 20) == u32(n + 1)) {
+        for (int ch : {0, 2, 3}) {
+            const u32 con = ioPeek(0x14600008 + ch * 32);
+            if ((ioPeek(0x14600018 + ch * 32) & 2) && (con & 1 << 23) && bits(con, 25, 24) == 3) dmaTransfer(ch, con & 1 << 26);
+        }
+    } else {
+        request(INT_TIMER0 + n);
+    }
+}
+
+// ---------------------------------------------------------------- DMA, audio
+
+void Gp32::dmaLoad(int ch) {
+    const u32 b = 0x14600000 + ch * 32;
+    io(b + 0x0C) = ioPeek(b + 8) & 0xFFFFF;
+    io(b + 0x10) = ioPeek(b) & 0x1FFFFFFF;
+    io(b + 0x14) = ioPeek(b + 4) & 0x1FFFFFFF;
+}
+
+void Gp32::dmaTransfer(int ch, bool all) {
+    const u32 b = 0x14600000 + ch * 32, con = ioPeek(b + 8);
+    const int size = 1 << std::min(bits(con, 21, 20), 2u), units = con & 1 << 27 ? 4 : 1;
+    const u32 srcStep = ioPeek(b) & 1 << 29 ? 0 : size, dstStep = ioPeek(b + 4) & 1 << 29 ? 0 : size;
+    u32 tc = ioPeek(b + 0x0C) & 0xFFFFF, src = ioPeek(b + 0x10), dst = ioPeek(b + 0x14);
+    while (tc) {
+        for (int i = 0; i < units; i++) { write(dst, read(src, size), size); src += srcStep; dst += dstStep; }
+        tc--;
+        if (!all) break;
+    }
+    io(b + 0x0C) = tc;
+    io(b + 0x10) = src;
+    io(b + 0x14) = dst;
+    if (tc) return;
+    if (con & 1 << 22) io(b + 0x18) &= ~2u; else dmaLoad(ch); // bit 22 set = don't reload
+    if (con & 1 << 28) request(INT_DMA0 + ch);
+}
+
+void Gp32::iisUpdate() {
+    if (!(ioPeek(0x15508000) & 1)) { iisNext_ = NEVER; return; }
+    const u32 divide = (bits(ioPeek(0x15508008), 9, 5) + 1) * (ioPeek(0x15508004) & 4 ? 384 : 256);
+    iisPeriod_ = SECOND * divide / pclk(); // one stereo frame
+    iisPeriod_ = std::max<Time>(iisPeriod_, SECOND / 200000);
+    if (iisNext_ == NEVER) { iisNext_ = now() + iisPeriod_; iisHalf_ = 0; }
+}
+
+void Gp32::iisTick() {
+    const u32 con = ioPeek(0x14600048);
+    if ((con & 1 << 23) && bits(con, 25, 24) == 0) {
+        // Fetch one stereo frame: two halfwords or one word.
+        for (int got = 0; got < 4 && (ioPeek(0x14600058) & 2);) {
+            dmaTransfer(2, false);
+            got += (1 << std::min(bits(con, 21, 20), 2u)) * (con & 1 << 27 ? 4 : 1);
+        }
+    }
+    audioPhase_ += iisPeriod_;
+    while (audioPhase_ >= SECOND / AUDIO_RATE) {
+        audioPhase_ -= SECOND / AUDIO_RATE;
+        audio_.push_back(left_);
+        audio_.push_back(right_);
+    }
+}
+
+// ---------------------------------------------------------------- EEPROM on the IIC bus
+
+void Gp32::iicTransfer() {
+    u32& data = io(0x1540000C);
+    const u32 mode = ioPeek(0x15400004) >> 6 & 3;
+    if (mode == 3) { // transmit: device, address high, address low, data...
+        const u32 v = data & 0xFF;
+        if (iicIndex_ == 1) iicAddress_ = v << 8;
+        else if (iicIndex_ == 2) iicAddress_ |= v;
+        else if (iicIndex_ > 2) eeprom_[iicAddress_++ & 0x1FFF] = static_cast<u8>(v);
+        iicIndex_++;
+    } else if (mode == 2) {
+        if (iicIndex_++ > 0) data = eeprom_[iicAddress_++ & 0x1FFF];
+    }
+    io(0x15400000) |= 0x10;
+    if (ioPeek(0x15400000) & 0x20) request(INT_IIC);
+}
+
+// ---------------------------------------------------------------- SmartMedia pins
+
+void Gp32::cardPins() {
+    const u32 d = ioPeek(0x15600024), e = ioPeek(0x15600030);
+    const bool nre = d & 0x100, nce = d & 0x80, nwe = e & 8;
+    cle_ = e & 0x20;
+    ale_ = e & 0x10;
+    if (!nce) {
+        if (nwe && !nwe_) { // latched on the rising edge
+            const u8 v = static_cast<u8>(ioPeek(0x1560000C));
+            if (cle_) card_.command(v); else if (ale_) card_.address(v); else card_.write(v);
+        }
+        if (!nre && nre_) cardData_ = card_.read();
+    }
+    nre_ = nre;
+    nce_ = nce;
+    nwe_ = nwe;
+}
+
+// ---------------------------------------------------------------- LCD
+
+void Gp32::lcdUpdate() {
+    const u32 c1 = ioPeek(0x14A00000), c2 = ioPeek(0x14A00004), c3 = ioPeek(0x14A00008), c4 = ioPeek(0x14A0000C);
+    if (!(c1 & 1)) { vsyncNext_ = NEVER; return; }
+    const u32 dots = bits(c4, 7, 0) + bits(c3, 25, 19) + bits(c3, 7, 0) + bits(c3, 18, 8) + 4;
+    const u32 active = bits(c2, 23, 14) + 1;
+    lcdLines_ = active + bits(c2, 5, 0) + bits(c2, 31, 24) + bits(c2, 13, 6) + 3;
+    lineTime_ = SECOND * dots * (bits(c1, 17, 8) + 1) * 2 / hclk();
+    if (vsyncNext_ == NEVER) lcdStart_ = now();
+    const Time frameTime = lineTime_ * lcdLines_;
+    vsyncNext_ = now() - (now() - lcdStart_) % frameTime + lineTime_ * active;
+    if (vsyncNext_ <= now()) vsyncNext_ += frameTime;
+}
+
+u32 Gp32::lcdLine() const {
+    if (vsyncNext_ == NEVER || !lineTime_) return 0;
+    const u32 active = bits(ioPeek(0x14A00004), 23, 14) + 1;
+    const Time frameTime = lineTime_ * lcdLines_;
+    // vsyncNext_ marks the end of the visible area
+    const Time since = (now() + frameTime * 2 - vsyncNext_) % frameTime;
+    return static_cast<u32>((since / lineTime_ + active) % lcdLines_);
+}
+
+static u32 colour(u32 c) { // RRRRRGGGGGBBBBBI, the I bit is every channel's lowest
+    const u32 i = c & 1;
+    auto widen = [i](u32 v) { v = v << 1 | i; return v << 2 | v >> 4; };
+    return widen(c >> 11 & 31) << 16 | widen(c >> 6 & 31) << 8 | widen(c >> 1 & 31);
+}
+
+void Gp32::render() {
+    const u32 mode = bits(ioPeek(0x14A00000), 4, 1), con5 = ioPeek(0x14A00010);
+    if (mode < 8 || mode > 12) return;
+    const int bpp = 1 << (mode - 8);
+    const u32 a1 = ioPeek(0x14A00014), a3 = ioPeek(0x14A0001C);
+    const u32 stride = (bits(a3, 10, 0) + bits(a3, 21, 11)) * 2;
+    u32 line = (a1 & 0x3FFFFFFF) << 1;
+    // Position of pixel 0 within a word depends on the byte and halfword swap bits.
+    const u32 byteFlip = con5 & 2 ? ((con5 & 1) ? 2 : 0) : (con5 & 1 ? 1 : 3);
+    u32 pens[256];
+    for (int i = 0; i < 256; i++) pens[i] = colour(palette_[i]);
+    // The panel is mounted sideways: each LCD line is a screen column, bottom to top.
+    for (int x = 0; x < WIDTH; x++, line += stride) {
+        for (int p = 0; p < HEIGHT; p++) {
+            u32 c;
+            if (bpp == 16) {
+                const u32 at = line + p * 2;
+                u16 v;
+                std::memcpy(&v, &ram_[(con5 & 1 ? at : at ^ 2) & 0x7FFFFE], 2);
+                c = colour(v);
+            } else {
+                const u32 bit = p * bpp;
+                const u8 v = ram_[((line + bit / 8) ^ byteFlip) & 0x7FFFFF];
+                c = pens[v >> (8 - bpp - bit % 8) & ((1 << bpp) - 1)];
+            }
+            frame_[(HEIGHT - 1 - p) * WIDTH + x] = c;
+        }
+    }
+}
+
+} // namespace gpem

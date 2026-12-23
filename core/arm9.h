@@ -1,0 +1,115 @@
+// GPem - ARM9TDMI-family CPU core (ARMv4T): ARM920T (MMU) and ARM940T (MPU).
+// No globals: the GP32 uses one ARM920T, the GP2X an ARM920T plus an ARM940T.
+#pragma once
+#include <cstdint>
+
+namespace gpem {
+
+using u8 = uint8_t;
+using u16 = uint16_t;
+using u32 = uint32_t;
+using u64 = uint64_t;
+using s32 = int32_t;
+using s64 = int64_t;
+
+// What a CPU sees on its physical side. Each console supplies one of these.
+struct Bus {
+    virtual ~Bus() = default;
+    virtual u32 read(u32 pa, int bytes) = 0;
+    virtual void write(u32 pa, u32 value, int bytes) = 0;
+    // Host address of the 1 KB page holding pa, or nullptr if accesses must go
+    // through read()/write() (I/O, or writes to ROM).
+    virtual u8* hostPage(u32 pa, bool forWrite) { (void)pa; (void)forWrite; return nullptr; }
+};
+
+class Arm9 {
+public:
+    enum class Model { ARM920T, ARM940T };
+    enum Mode : u32 { USR = 0x10, FIQ = 0x11, IRQ = 0x12, SVC = 0x13, ABT = 0x17, UND = 0x1B, SYS = 0x1F };
+
+    Arm9(Bus& bus, Model model);
+
+    void reset();
+    // Runs for at least `count` cycles. Timing is currently one cycle per instruction.
+    void run(u64 count);
+    void step() { run(1); }
+    // Makes run() return after the current instruction (called by devices from inside the bus).
+    void stop() { stopAt_ = 0; }
+
+    void setIrq(bool level) { irqLine_ = level; updateInterrupts(); }
+    void setFiq(bool level) { fiqLine_ = level; updateInterrupts(); }
+
+    u32 reg(int n) const { return n == 15 ? next_ : r_[n]; } // r15 = next instruction
+    void setReg(int n, u32 v) { if (n == 15) next_ = v; else r_[n] = v; }
+    u32 cpsr() const;
+    void setCpsr(u32 v);
+    u32 spsr() const { return spsr_[bank_]; }
+    void setSpsr(u32 v) { spsr_[bank_] = v; }
+    u64 cycles() const { return cycles_; }
+    bool halted() const { return halted_; }
+    u32 faultStatus() const { return dfsr_; }
+    u32 faultAddress() const { return far_; }
+
+    // Call if a device changes what hostPage() returns.
+    void flushTlb();
+
+private:
+    using ArmFn = void (*)(Arm9&, u32);
+    friend struct Ops;
+
+    enum Access { READ = 0, WRITE = 1, EXEC = 2 };
+    enum Vector { V_UND = 0x04, V_SWI = 0x08, V_PABT = 0x0C, V_DABT = 0x10, V_IRQ = 0x18, V_FIQ = 0x1C };
+    struct TlbEntry { u32 tag; u32 pa; u8* host; };
+    static constexpr u32 TLB_SIZE = 1024;
+
+    bool privileged() const { return mode_ != USR; }
+    static int bankOf(u32 mode);
+    void switchMode(u32 mode);
+    void updateInterrupts() { intr_ = (irqLine_ && !(ifMask_ & 0x80)) || (fiqLine_ && !(ifMask_ & 0x40)); }
+    void raise(Vector v, u32 mode, u32 lr);
+    void undefined() { raise(V_UND, UND, next_); }
+    void branch(u32 a) { next_ = a & (thumb_ ? ~1u : ~3u); }
+    void restoreCpsr() { if (bank_) setCpsr(spsr_[bank_]); }
+    u32 userReg(int n) const;
+    void setUserReg(int n, u32 v);
+
+    bool translate(u32 va, Access kind, bool priv, u32& pa, u32& status);
+    bool translateMmu(u32 mva, Access kind, bool priv, u32& pa, u32& status);
+    bool checkMpu(u32 va, Access kind, bool priv) const;
+    bool fill(TlbEntry& e, u32 va, Access kind, bool priv);
+    void dataAbort(u32 va, u32 status);
+    template <int B> bool load(u32 va, u32& out, bool priv);
+    template <int B> bool store(u32 va, u32 v, bool priv);
+    bool load32(u32 va, u32& out) { return load<4>(va, out, privileged()); }
+    bool store32(u32 va, u32 v) { return store<4>(va, v, privileged()); }
+    bool refillFetch(u32 va);
+
+    void execThumb(u32 op);
+    u32 cp15Read(u32 op);
+    void cp15Write(u32 op, u32 v);
+
+    Bus& bus_;
+    const Model model_;
+
+    u32 r_[16] = {};
+    u32 next_ = 0, cur_ = 0;
+    u32 n_ = 0, z_ = 0, c_ = 0, v_ = 0;
+    bool thumb_ = false, intr_ = false, halted_ = false, irqLine_ = false, fiqLine_ = false;
+    u32 ifMask_ = 0xC0, mode_ = SVC;
+    int bank_ = 0;
+    u64 cycles_ = 0, stopAt_ = 0;
+
+    // Banks: 0 usr/sys, 1 fiq, 2 irq, 3 svc, 4 abt, 5 und
+    u32 bank13_[6] = {}, bank14_[6] = {}, spsr_[6] = {};
+    u32 usr8_[5] = {}, fiq8_[5] = {};
+
+    // CP15
+    u32 control_ = 0, ttb_ = 0, dacr_ = 0, dfsr_ = 0, ifsr_ = 0, far_ = 0, pid_ = 0;
+    u32 lockdown_[2] = {}, cacheable_[2] = {}, bufferable_ = 0, mpuPerm_[2] = {}, mpuRegion_[2][8] = {};
+
+    u32 fetchTag_ = ~0u, fetchPa_ = 0;
+    u8* fetchHost_ = nullptr;
+    TlbEntry tlb_[2][3][TLB_SIZE];
+};
+
+} // namespace gpem
