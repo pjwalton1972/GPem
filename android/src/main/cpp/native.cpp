@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Pete Walton
 // JNI bridge: runs the console on its own thread, paced by the sound card, and
 // draws straight into the app's Surface.
 #include "../../../../core/gp32.h"

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Pete Walton
 // S3C2400 register layout and the GP32's pin wiring were checked against MAME's
 // gp32.cpp (BSD-3-Clause, Tim Schuerewegen), reimplemented here.
 #include "gp32.h"

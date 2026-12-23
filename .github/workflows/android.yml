@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pete Walton
 # Every push: core tests, the APK, and the APK on the "latest" release, to download
 # straight onto a phone or handheld. While the repository is private this runs on our
 # own Linux machine; once public, on GitHub's (never let a public repository use your own).

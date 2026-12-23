@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Pete Walton
 // Image layout and command set follow MAME's smartmed.cpp / nandflash.cpp
 // (BSD-3-Clause, Raphael Nabet), reimplemented here.
 #include "smartmedia.h"

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Pete Walton
 // GamePark GP32: S3C2400X01 (ARM920T), 512 KB flash, 8 MB SDRAM, SmartMedia, 320x240 LCD.
 #pragma once
 #include "arm9.h"

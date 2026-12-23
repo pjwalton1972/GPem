@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Pete Walton
 // GPem desktop front end (SDL3).
 #include "../core/gp32.h"
 #include <SDL3/SDL.h>

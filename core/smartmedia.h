@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Pete Walton
 // SmartMedia card: a small-page NAND flash chip plus its 128-bit unique ID.
 #pragma once
 #include "arm9.h"

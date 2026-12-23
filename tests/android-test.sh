@@ -1,4 +1,6 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pete Walton
 # Runs the APK in an Android emulator with GPem's own test program as firmware.
 set -ex
 mkdir -p shots

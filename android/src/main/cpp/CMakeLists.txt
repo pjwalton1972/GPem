@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pete Walton
 cmake_minimum_required(VERSION 3.22)
 project(gpem_android CXX)
 set(CMAKE_CXX_STANDARD 20)

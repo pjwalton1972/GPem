@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Pete Walton
 // SmartMedia: identify, erase, program, read back, spare area and unique ID.
 #include "../core/smartmedia.h"
 #include <cstdio>

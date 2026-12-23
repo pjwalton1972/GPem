@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Pete Walton
 // GPem - ARM9TDMI-family CPU core (ARMv4T): ARM920T (MMU) and ARM940T (MPU).
 // No globals: the GP32 uses one ARM920T, the GP2X an ARM920T plus an ARM940T.
 #pragma once

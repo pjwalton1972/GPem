@@ -45,3 +45,9 @@ port, save states, loading `.fxe`/`.gxb` files directly, a recompiler.
 
 Register layout and pin wiring were checked against MAME's GP32 driver and SmartMedia device
 (BSD-3-Clause, Tim Schuerewegen, Raphael Nabet). CPU tests by Julian Smolka (MIT), in `tests/gba-tests`.
+
+## Licence
+
+Copyright (C) 2026 Pete Walton. GPem is free software under the GNU General Public License,
+version 3 or later (see `LICENSE`). `tests/gba-tests` is under its own MIT licence.
+No GP32 firmware or games are included.

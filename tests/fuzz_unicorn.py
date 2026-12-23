@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pete Walton
 """Runs random ARMv4T instructions on GPem and on Unicorn (QEMU) and compares every
 register, the flags and memory. Needs: pip install unicorn. Usage: fuzz_unicorn.py lib [count] [seed]"""
 import ctypes, random, sys, collections

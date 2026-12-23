@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Pete Walton
 // Runs the console without a window. Usage:
 //   headless firmware.bin [card.smc|-] outprefix [frame:buttons ...] [frame:shot ...]
 // "120:A" presses A at frame 120 for 6 frames; "300:shot" writes outprefix-300.ppm.

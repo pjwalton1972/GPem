@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pete Walton
 # Needs clang and lld. Writes gpem-test.rom, a full 512 KB flash image.
 set -e
 cd "$(dirname "$0")"

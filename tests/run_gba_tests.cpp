@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Pete Walton
 // Runs jsmolka's gba-tests (MIT) for their ARM/Thumb coverage. Not a GBA emulator:
 // just enough memory map for the test code. Args: rom, result register.
 // The register holds the first failing test number, or 0.

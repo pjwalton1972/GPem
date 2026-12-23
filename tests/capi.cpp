@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Pete Walton
 // Flat C interface so the Python fuzzer can drive one CPU instruction at a time.
 #include "../core/arm9.h"
 #include <cstring>
