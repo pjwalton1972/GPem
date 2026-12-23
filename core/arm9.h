@@ -20,6 +20,9 @@ struct Bus {
     // Host address of the 1 KB page holding pa, or nullptr if accesses must go
     // through read()/write() (I/O, or writes to ROM).
     virtual u8* hostPage(u32 pa, bool forWrite) { (void)pa; (void)forWrite; return nullptr; }
+    // The CPU is in a loop that only waits. Returns how many cycles may pass before
+    // anything the loop has read (since the last call) could change by itself.
+    virtual u64 idleLimit() { return 0; }
 };
 
 class Arm9 {
@@ -83,6 +86,8 @@ private:
     bool load32(u32 va, u32& out) { return load<4>(va, out, privileged()); }
     bool store32(u32 va, u32 v) { return store<4>(va, v, privileged()); }
     bool refillFetch(u32 va);
+    void loopedBack();
+    bool onlyWaits(u32 from, u32 to) const;
 
     void execThumb(u32 op);
     u32 cp15Read(u32 op);
@@ -106,6 +111,9 @@ private:
     // CP15
     u32 control_ = 0, ttb_ = 0, dacr_ = 0, dfsr_ = 0, ifsr_ = 0, far_ = 0, pid_ = 0;
     u32 lockdown_[2] = {}, cacheable_[2] = {}, bufferable_ = 0, mpuPerm_[2] = {}, mpuRegion_[2][8] = {};
+
+    // Idle-loop detection (loopedBack)
+    u32 loopTo_ = ~0u, loopFrom_ = 0, loopCount_ = 0, loopRegs_[16] = {};
 
     u32 fetchTag_ = ~0u, fetchPa_ = 0;
     u8* fetchHost_ = nullptr;

@@ -33,6 +33,7 @@ public:
     u32 read(u32 pa, int bytes) override;
     void write(u32 pa, u32 value, int bytes) override;
     u8* hostPage(u32 pa, bool forWrite) override;
+    u64 idleLimit() override;
 
 private:
     using Time = u64; // picoseconds
@@ -81,7 +82,7 @@ private:
 
     Time time_ = 0, frameEnd_ = 0;
     u64 sliceCycles_ = 0;
-    Time psPerCycle_ = 0;
+    Time psPerCycle_ = 0, pollUntil_ = NEVER;
 
     u32 srcpnd_ = 0, intpnd_ = 0;
     Timer timer_[5], tick_;

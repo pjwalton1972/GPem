@@ -118,9 +118,25 @@ void Gp32::write(u32 pa, u32 v, int bytes) {
     else if (pa >> 25 == 0x14 >> 1) writeIo(pa, v, bytes);
 }
 
+// Registers that change with time alone, not at one of our events, lower pollUntil_ when read.
+u64 Gp32::idleLimit() {
+    const Time until = pollUntil_, t = now();
+    pollUntil_ = NEVER;
+    if (until == NEVER) return ~u64(0);
+    return until > t ? (until - t) / psPerCycle_ : 0;
+}
+
 static u32 bcd(u32 v) { return v / 10 << 4 | v % 10; }
 
 u32 Gp32::readIo(u32 a) {
+    if (a == 0x14A00000 || a == 0x14A00010) { // good until the next line starts
+        if (vsyncNext_ != NEVER && lineTime_) {
+            const Time left = (vsyncNext_ + lineTime_ - now() % lineTime_) % lineTime_;
+            pollUntil_ = std::min(pollUntil_, now() + left);
+        }
+    } else if ((a >= 0x1510000C && a < 0x15100044) || a >> 12 == 0x15700) { // timer counts, clock
+        pollUntil_ = 0;
+    }
     switch (a) {
         case 0x14400000: return srcpnd_;
         case 0x14400010: return intpnd_;

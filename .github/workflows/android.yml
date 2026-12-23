@@ -1,5 +1,7 @@
-# Every push: core tests, the APK, a try-out in an Android emulator, and then the
-# APK on the "latest" release, to download straight onto a phone or handheld.
+# Every push: core tests, the APK, and the APK on the "latest" release, to download
+# straight onto a phone or handheld. Runs on our own Linux machine; to use GitHub's
+# instead, set the repository variable LINUX_RUNNER to "ubuntu-latest" (with the quotes).
+# There it is also tried in an Android emulator, with screenshots on the ci-shots branch.
 name: Android
 on:
   push:
@@ -12,25 +14,31 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.LINUX_RUNNER || '["self-hosted","Linux","X64"]') }}
     steps:
       - uses: actions/checkout@v5
       - name: Core tests
         run: |
+          command -v cmake >/dev/null && command -v c++ >/dev/null || { echo "::notice::No cmake or C++ compiler here, so the core tests were skipped"; exit 0; }
           cmake -B build -DGPEM_APP=OFF && cmake --build build -j4
           ctest --test-dir build --output-on-failure
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
+      - uses: android-actions/setup-android@v3
+        if: env.ANDROID_HOME == ''
+        with: { packages: platform-tools }
       - name: Build
         run: |
           ./gradlew :android:assembleRelease --no-daemon
           cp android/build/outputs/apk/release/android-release.apk GPem.apk
       - name: Allow KVM
+        if: runner.environment == 'github-hosted'
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: Try it in an emulator
+        if: runner.environment == 'github-hosted'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 33
@@ -39,7 +47,7 @@ jobs:
           disable-animations: true
           script: tests/android-test.sh GPem.apk
       - name: Screenshots to the ci-shots branch
-        if: always()
+        if: always() && runner.environment == 'github-hosted'
         run: |
           [ -d shots ] || exit 0
           cd shots && git init -q -b ci-shots && git add -A

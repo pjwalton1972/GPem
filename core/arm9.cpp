@@ -233,6 +233,56 @@ bool Arm9::refillFetch(u32 va) {
     return true;
 }
 
+// ---------------------------------------------------------------- idle loops
+
+// Called after a short backward branch. If a whole pass of a loop that writes nothing
+// leaves every register and flag as it was, the next pass can't differ either until
+// something outside the CPU changes, so time can jump ahead to then.
+void Arm9::loopedBack() {
+    if (next_ != loopTo_ || cur_ != loopFrom_) {
+        loopTo_ = next_;
+        loopFrom_ = cur_;
+        loopCount_ = 0;
+        return;
+    }
+    constexpr u32 SETTLE = 16, GIVE_UP = 0x80000000u;
+    if (loopCount_ >= GIVE_UP || ++loopCount_ < SETTLE) return;
+    if (loopCount_ == SETTLE && !onlyWaits(next_, cur_)) { loopCount_ = GIVE_UP; return; }
+    const u32 flags = cpsr();
+    bool same = loopCount_ > SETTLE && loopRegs_[15] == flags;
+    for (int i = 0; i < 15; i++) {
+        same = same && loopRegs_[i] == r_[i];
+        loopRegs_[i] = r_[i];
+    }
+    loopRegs_[15] = flags;
+    const u64 limit = bus_.idleLimit();
+    if (same) {
+        loopCount_ = SETTLE + 1;
+        if (stopAt_ > cycles_) cycles_ += limit < stopAt_ - cycles_ ? limit : stopAt_ - cycles_;
+    } else if (loopCount_ > SETTLE + 64) {
+        loopCount_ = GIVE_UP; // it's counting or searching, not waiting
+    }
+}
+
+bool Arm9::onlyWaits(u32 from, u32 to) const {
+    if (!fetchHost_ || from >> 10 != fetchTag_ || to >> 10 != fetchTag_) return false;
+    for (u32 a = from; a <= to; a += thumb_ ? 2 : 4) {
+        u32 op = 0;
+        std::memcpy(&op, fetchHost_ + (a & 0x3FF), thumb_ ? 2 : 4);
+        if (thumb_) {
+            const u32 t = op >> 11;
+            if ((op >> 9 >= 0x28 && op >> 9 <= 0x2A) || t == 12 || t == 14 || t == 16 || t == 18 || t == 22 || t == 24 ||
+                t >= 29 || op >> 8 == 0xDF || op >> 8 == 0x47) return false;
+        } else {
+            const u32 k = op >> 25 & 7;
+            const bool isLoad = op >> 20 & 1;
+            if ((k == 0 && (op & 0x90) == 0x90 && !isLoad) || (k >= 2 && k <= 4 && !isLoad) || k >= 6 ||
+                (k == 5 && op & 1 << 24)) return false;
+        }
+    }
+    return true;
+}
+
 // ---------------------------------------------------------------- CP15
 
 u32 Arm9::cp15Read(u32 op) {
@@ -478,7 +528,9 @@ struct Ops {
 
     static void b(C& c, u32 i) {
         if (i & 1 << 24) c.r_[14] = c.next_;
-        c.branch(c.r_[15] + static_cast<u32>(static_cast<s32>(i << 8) >> 6));
+        const s32 off = static_cast<s32>(i << 8) >> 6;
+        c.branch(c.r_[15] + static_cast<u32>(off));
+        if (off < -8 && off > -72) c.loopedBack();
     }
     static void swi(C& c, u32) { c.raise(C::V_SWI, C::SVC, c.next_); }
     static void cp(C& c, u32 i) {
@@ -645,10 +697,19 @@ void Arm9::execThumb(u32 op) {
             const u32 cc = op >> 8 & 15;
             if (cc == 15) raise(V_SWI, SVC, next_);
             else if (cc == 14) undefined();
-            else if (condition(cc, n_, z_, c_, v_)) branch(r[15] + static_cast<u32>(static_cast<s32>(op << 24) >> 23));
+            else if (condition(cc, n_, z_, c_, v_)) {
+                const s32 off = static_cast<s32>(op << 24) >> 23;
+                branch(r[15] + static_cast<u32>(off));
+                if (off < -4 && off > -40) loopedBack();
+            }
             break;
         }
-        case 28: branch(r[15] + static_cast<u32>(static_cast<s32>(op << 21) >> 20)); break;
+        case 28: {
+            const s32 off = static_cast<s32>(op << 21) >> 20;
+            branch(r[15] + static_cast<u32>(off));
+            if (off < -4 && off > -40) loopedBack();
+            break;
+        }
         case 29: undefined(); break; // BLX suffix is ARMv5
         case 30: r[14] = r[15] + static_cast<u32>(static_cast<s32>(op << 21) >> 9); break;
         default: { const u32 ret = next_ | 1; branch(r[14] + (op & 0x7FF) * 2); r[14] = ret; }
