@@ -5,6 +5,8 @@
 set -ex
 mkdir -p shots
 trap 'adb logcat -d > shots/logcat.txt || true' EXIT
+# no "Viewing full screen" tip over the pictures
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb install -r "$1"
 adb shell am start -W -n uk.gpem/.MainActivity
 sleep 4
