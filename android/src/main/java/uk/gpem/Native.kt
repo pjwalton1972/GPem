@@ -1,0 +1,35 @@
+package uk.gpem
+
+import android.view.Surface
+
+/** The emulator core (native.cpp). */
+object Native {
+    init { System.loadLibrary("gpem") }
+
+    external fun loadFirmware(path: String): Boolean
+    external fun loadEeprom(path: String)
+    external fun insertCard(path: String, savePath: String): Boolean
+    external fun reset(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int, holdB: Int)
+    external fun setRunning(on: Boolean)
+    external fun setSurface(surface: Surface?)
+    external fun setScale(k: Int)
+    external fun setButtons(buttons: Int)
+    external fun setFast(on: Boolean)
+    external fun save(): Boolean
+    external fun fps(): Float
+    external fun frameMs(): Float
+}
+
+/** The GP32's buttons, as the core numbers them. */
+object Gp {
+    const val LEFT = 1
+    const val DOWN = 2
+    const val RIGHT = 4
+    const val UP = 8
+    const val L = 0x10
+    const val B = 0x20
+    const val A = 0x40
+    const val R = 0x80
+    const val START = 0x100
+    const val SELECT = 0x200
+}

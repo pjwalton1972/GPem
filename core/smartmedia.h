@@ -14,6 +14,7 @@ public:
     bool present() const { return !image_.empty(); }
     bool dirty() const { return dirty_; }
     void clearDirty() { dirty_ = false; }
+    void markDirty() { dirty_ = true; }
     // The image including any writes, ready to be saved.
     const std::vector<u8>& image() const { return image_; }
 

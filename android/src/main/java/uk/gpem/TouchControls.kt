@@ -1,0 +1,164 @@
+package uk.gpem
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.Rect
+import android.graphics.RectF
+import android.view.MotionEvent
+import android.view.View
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.min
+
+/** On-screen buttons. Sits over the whole window; the game's picture shows through. */
+@SuppressLint("ViewConstructor")
+class TouchControls(
+    context: Context,
+    private val onButtons: (Int) -> Unit,
+    private val onMenu: () -> Unit,
+    private val onTouch: () -> Unit,
+) : View(context) {
+    private class Key(val label: String, val bit: Int, val box: RectF, val round: Boolean)
+
+    private val dp = resources.displayMetrics.density
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f * dp; color = 0x90FFFFFF.toInt() }
+    private val letters = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; color = 0xD0FFFFFF.toInt(); isFakeBoldText = true }
+    private var keys = listOf<Key>()
+    private val menuBox = RectF()
+    private var padX = 0f
+    private var padY = 0f
+    private var padR = 0f
+    private var held = 0
+    private var menuTouch = -1
+    private val cross = Path()
+
+    /** Whether the buttons are drawn and work (hidden while a gamepad is in use). */
+    var shown = true
+        set(v) { if (field != v) { field = v; press(0); invalidate() } }
+
+    /** Free area for the controls: the window less any cut-outs; and the picture's place. */
+    fun arrange(area: Rect, picture: Rect) {
+        if (area.isEmpty) return
+        val portrait = area.height() > area.width()
+        val m = 14 * dp
+        val u = if (portrait) min(area.width() / 6.4f, 74 * dp) else min(area.height() / 5.2f, 74 * dp)
+        val l = area.left + m
+        val r = area.right - m
+        val bottom = area.bottom - m
+        padR = u * 1.25f
+        val top: Float
+        if (portrait) {
+            top = min(picture.bottom + m, bottom - u * 5.4f)
+            val spare = maxOf(0f, bottom - top - u * 5.4f)
+            padY = top + u * 1.0f + padR + m + spare * 0.45f
+        } else {
+            top = area.top + m
+            padY = area.top + area.height() * 0.56f
+        }
+        padX = l + padR
+        val d = u * 0.56f
+        val shoulderH = u * 0.72f
+        val bx = r - u * 1.25f
+        fun circle(x: Float, y: Float) = RectF(x - d, y - d, x + d, y + d)
+        val pillW = u * 1.15f
+        val pillH = u * 0.5f
+        val py = if (portrait) padY + padR + u * 0.45f else bottom - pillH
+        val mid = area.exactCenterX()
+        val selectX = if (portrait) mid - pillW - m / 2 else l + padR - pillW / 2
+        val startX = if (portrait) mid + m / 2 else bx - pillW / 2
+        keys = listOf(
+            Key("L", Gp.L, RectF(l, top, l + u * 1.7f, top + shoulderH), false),
+            Key("R", Gp.R, RectF(r - u * 1.7f, top, r, top + shoulderH), false),
+            Key("B", Gp.B, circle(bx - u * 0.62f, padY + u * 0.5f), true),
+            Key("A", Gp.A, circle(bx + u * 0.62f, padY - u * 0.5f), true),
+            Key("SELECT", Gp.SELECT, RectF(selectX, py, selectX + pillW, py + pillH), false),
+            Key("START", Gp.START, RectF(startX, py, startX + pillW, py + pillH), false),
+        )
+        val s = 40 * dp
+        if (portrait) menuBox.set(mid - s / 2, top, mid + s / 2, top + s)
+        else menuBox.set(l + u * 1.7f + m, top, l + u * 1.7f + m + s, top + s)
+        val a = padR
+        val w = padR * 0.36f
+        cross.reset()
+        cross.addRoundRect(padX - a, padY - w, padX + a, padY + w, w * 0.4f, w * 0.4f, Path.Direction.CW)
+        val upright = Path()
+        upright.addRoundRect(padX - w, padY - a, padX + w, padY + a, w * 0.4f, w * 0.4f, Path.Direction.CW)
+        cross.op(upright, Path.Op.UNION)
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        if (!shown) return
+        fill.color = 0x48A8B4CC
+        canvas.drawPath(cross, fill)
+        canvas.drawPath(cross, line)
+        if (held and 15 != 0) {
+            val x = padX + padR * 0.62f * ((if (held and Gp.RIGHT != 0) 1 else 0) - (if (held and Gp.LEFT != 0) 1 else 0))
+            val y = padY + padR * 0.62f * ((if (held and Gp.DOWN != 0) 1 else 0) - (if (held and Gp.UP != 0) 1 else 0))
+            fill.color = 0xA0FFB43A.toInt()
+            canvas.drawCircle(x, y, padR * 0.28f, fill)
+        }
+        for (k in keys) {
+            fill.color = if (held and k.bit != 0) 0xB0FFB43A.toInt() else 0x48A8B4CC
+            val c = if (k.round) k.box.width() / 2 else k.box.height() * 0.4f
+            canvas.drawRoundRect(k.box, c, c, fill)
+            canvas.drawRoundRect(k.box, c, c, line)
+            letters.textSize = if (k.label.length > 1) k.box.height() * 0.4f else k.box.height() * 0.46f
+            canvas.drawText(k.label, k.box.centerX(), k.box.centerY() - (letters.ascent() + letters.descent()) / 2, letters)
+        }
+        val w = menuBox.width() * 0.28f
+        for (i in -1..1) canvas.drawLine(menuBox.centerX() - w, menuBox.centerY() + i * w * 0.62f, menuBox.centerX() + w, menuBox.centerY() + i * w * 0.62f, line)
+    }
+
+    private fun press(b: Int) {
+        if (b == held) return
+        if (b and held.inv() != 0) performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+        held = b
+        onButtons(b)
+        invalidate()
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        val action = e.actionMasked
+        if (!shown) {
+            if (action == MotionEvent.ACTION_DOWN) onTouch()
+            return true
+        }
+        if (action == MotionEvent.ACTION_CANCEL) { menuTouch = -1; press(0); return true }
+        val index = e.actionIndex
+        if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
+            if (menuBox.contains(e.getX(index), e.getY(index))) menuTouch = e.getPointerId(index)
+        }
+        val lifting = if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) index else -1
+        if (lifting >= 0 && e.getPointerId(lifting) == menuTouch) {
+            menuTouch = -1
+            if (menuBox.contains(e.getX(lifting), e.getY(lifting))) { press(0); onMenu(); return true }
+        }
+        var b = 0
+        for (i in 0 until e.pointerCount) {
+            if (i == lifting || e.getPointerId(i) == menuTouch) continue
+            val x = e.getX(i)
+            val y = e.getY(i)
+            val dx = x - padX
+            val dy = y - padY
+            val dist = hypot(dx, dy)
+            if (dist < padR * 1.45f) {
+                if (dist > padR * 0.22f) {
+                    // Eight directions: a diagonal wherever the two parts are within 67.5 degrees of each other.
+                    if (abs(dx) > abs(dy) * 0.414f) b = b or (if (dx > 0) Gp.RIGHT else Gp.LEFT)
+                    if (abs(dy) > abs(dx) * 0.414f) b = b or (if (dy > 0) Gp.DOWN else Gp.UP)
+                }
+                continue
+            }
+            val near = 8 * dp
+            for (k in keys) if (x > k.box.left - near && x < k.box.right + near && y > k.box.top - near && y < k.box.bottom + near) b = b or k.bit
+        }
+        press(b)
+        return true
+    }
+}

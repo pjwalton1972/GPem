@@ -1,0 +1,61 @@
+package uk.gpem
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Rect
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.ViewGroup
+import kotlin.math.min
+
+enum class Fit(val label: String) {
+    SHARP("Largest, sharp pixels"),
+    SMOOTH("Largest, smooth"),
+    WHOLE("Exact multiple (2x, 3x...)"),
+}
+
+/** Holds the picture at 4:3 within whatever space it is given. */
+@SuppressLint("ViewConstructor")
+class GameScreen(context: Context, private val placed: (Rect) -> Unit) : ViewGroup(context), SurfaceHolder.Callback {
+    private val surface = SurfaceView(context)
+    val picture = Rect()
+    var safe = Rect() // insets to keep clear of
+        set(v) { if (field != v) { field = Rect(v); requestLayout() } }
+    var fit = Fit.SHARP
+        set(v) { field = v; requestLayout() }
+
+    init {
+        surface.holder.addCallback(this)
+        surface.isFocusable = false
+        addView(surface)
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.getSize(heightMeasureSpec))
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val w = r - l
+        val h = b - t
+        if (w <= 0 || h <= 0) return
+        val portrait = h > w
+        // Portrait: at the top, below any camera hole. Landscape: the middle, at full height.
+        val availableH = if (portrait) h - safe.top else h
+        var scale = min(w / 320f, availableH / 240f)
+        if (fit == Fit.WHOLE && scale >= 1) scale = scale.toInt().toFloat()
+        val pw = (320 * scale).toInt()
+        val ph = (240 * scale).toInt()
+        val x = (w - pw) / 2
+        val y = if (portrait) safe.top else (h - ph) / 2
+        picture.set(x, y, x + pw, y + ph)
+        surface.measure(MeasureSpec.makeMeasureSpec(pw, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(ph, MeasureSpec.EXACTLY))
+        surface.layout(x, y, x + pw, y + ph)
+        // Sharp: draw at a whole multiple first, so that the final stretch barely softens the edges.
+        Native.setScale(if (fit == Fit.SMOOTH) 1 else min(5, kotlin.math.ceil(scale).toInt()))
+        placed(picture)
+    }
+
+    override fun surfaceCreated(holder: SurfaceHolder) = Native.setSurface(holder.surface)
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
+    override fun surfaceDestroyed(holder: SurfaceHolder) = Native.setSurface(null)
+}

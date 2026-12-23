@@ -28,7 +28,8 @@ bool Gp32::loadFirmware(const std::vector<u8>& rom) {
 
 void Gp32::reset() {
     std::fill(ram_.begin(), ram_.end(), 0);
-    io_.clear();
+    io_.assign(32 << 14, 0);
+    known_.assign(32 << 14, false);
     io(0x14400008) = 0xFFFFFFFF;                // INTMSK: everything masked
     io(0x14800004) = 0x5C080;                   // MPLLCON
     srcpnd_ = intpnd_ = 0;
@@ -169,7 +170,8 @@ u32 Gp32::readIo(u32 a) {
             return static_cast<u32>(double(left) / double(t.period) * count);
         }
     }
-    if (!io_.count(a & 0x01FFFFFC) && seen_[a]++ == 0) {
+    if (!known_[ioIndex(a)]) {
+        known_[ioIndex(a)] = true;
         char s[64];
         std::snprintf(s, sizeof s, "read  %08x pc %08x\n", a, cpu_.reg(15));
         trace += s;
@@ -195,6 +197,7 @@ void Gp32::writeIo(u32 pa, u32 v, int bytes) {
     }
     if (a >= 0x14A00400 && a < 0x14A00800) { palette_[a >> 2 & 0xFF] = v; return; }
     io(a) = v;
+    known_[ioIndex(a)] = true;
     switch (a) {
         case 0x14400004: case 0x14400008: updateIrq(); break;
         case 0x14800004: case 0x14800014: iisUpdate(); lcdUpdate(); reschedule(); break;

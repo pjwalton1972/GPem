@@ -1,0 +1,536 @@
+package uk.gpem
+
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Rect
+import android.hardware.display.DisplayManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.provider.OpenableColumns
+import android.provider.Settings
+import android.view.Gravity
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.Window
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.TextView
+import android.widget.Toast
+import java.io.File
+import java.util.Calendar
+import java.util.Locale
+import kotlin.concurrent.thread
+
+@Suppress("DEPRECATION") // the flags work on every version we support
+fun hideSystemUi(w: Window) {
+    w.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or
+        View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+        View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+}
+
+class MainActivity : Activity() {
+    private lateinit var prefs: SharedPreferences
+    private lateinit var folders: Folders
+    private lateinit var root: FrameLayout
+    private lateinit var screen: GameScreen
+    private lateinit var controls: TouchControls
+    private lateinit var panel: ListPanel
+    private lateinit var speed: TextView
+    private val handler = Handler(Looper.getMainLooper())
+
+    private var second: SecondScreen? = null
+    private var resumed = false
+    private var haveFirmware = false
+    private var started = false      // storage is open and the console set up
+    private var busy = false         // copying a card in
+    private var card = ""            // name of the card inserted
+    private var pendingOpen: Intent? = null
+    private var panelBack: () -> Unit = {}
+    private var browsing: File? = null
+
+    private var touchButtons = 0
+    private var keyButtons = 0
+    private var stickButtons = 0
+    private var triggerFast = false
+    private var menuFast = false
+    private var menuStick = 0        // which way the stick is held, in the menu
+
+    private var padSeen = false
+
+    // ------------------------------------------------------------ life cycle
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prefs = getSharedPreferences("settings", Context.MODE_PRIVATE)
+        folders = Folders(this)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        root = FrameLayout(this)
+        root.setBackgroundColor(Color.BLACK)
+        controls = TouchControls(this, { touchButtons = it; sendButtons() }, { openMenu() }, { padSeen = false; updateControls() })
+        screen = GameScreen(this) { arrange() }
+        screen.fit = runCatching { Fit.valueOf(prefs.getString("fit", "")!!) }.getOrDefault(Fit.SHARP)
+        speed = TextView(this).apply {
+            setTextColor(0xFFFFB43A.toInt())
+            setShadowLayer(3f, 1f, 1f, Color.BLACK)
+            textSize = 13f
+            setPadding(12, 4, 12, 4)
+        }
+        panel = ListPanel(this) { panelBack() }
+        panel.visibility = View.GONE
+        val all = FrameLayout.LayoutParams.MATCH_PARENT
+        root.addView(screen, FrameLayout.LayoutParams(all, all))
+        root.addView(controls, FrameLayout.LayoutParams(all, all))
+        root.addView(speed, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        root.addView(panel, FrameLayout.LayoutParams(all, all))
+        root.setOnApplyWindowInsetsListener { _, insets ->
+            val c = insets.displayCutout
+            screen.safe = if (c == null) Rect() else Rect(c.safeInsetLeft, c.safeInsetTop, c.safeInsetRight, c.safeInsetBottom)
+            panel.setPadding(screen.safe.left, screen.safe.top, screen.safe.right, screen.safe.bottom)
+            arrange()
+            insets
+        }
+        setContentView(root)
+        hideSystemUi(window)
+        updateControls()
+        if (intent?.action == Intent.ACTION_VIEW && savedInstanceState == null) pendingOpen = intent
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == Intent.ACTION_VIEW) { pendingOpen = intent; if (started && resumed) openPending() }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        resumed = true
+        hideSystemUi(window)
+        placeScreen()
+        if (!allowed()) askForStorage() else if (!started) start() else { openPending(); updateRunning() }
+        handler.removeCallbacks(tick)
+        handler.post(tick)
+    }
+
+    override fun onPause() {
+        resumed = false
+        handler.removeCallbacks(tick)
+        releaseAll()
+        updateRunning()
+        if (started) save()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        second?.dismiss()
+        second = null
+        super.onDestroy()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemUi(window)
+    }
+
+    private val tick = object : Runnable {
+        var n = 0
+        override fun run() {
+            handler.postDelayed(this, 1000)
+            speed.visibility = if (prefs.getBoolean("speed", false) && haveFirmware && panel.visibility != View.VISIBLE) View.VISIBLE else View.GONE
+            speed.text = speedText()
+            // Games write to the card as you play: keep up with them, off the main thread.
+            if (started && ++n % 10 == 0) thread { Native.save() }
+        }
+    }
+
+    private fun speedText(): String {
+        val ms = Native.frameMs()
+        return String.format(Locale.UK, "%.0f fps, %.1f ms a frame (%.0f%% of the time)", Native.fps(), ms, ms * 6)
+    }
+
+    private fun save() {
+        if (!Native.save()) toast("Couldn't write the saves in ${folders.saves}")
+    }
+
+    private fun updateRunning() = Native.setRunning(resumed && haveFirmware && !busy && panel.visibility != View.VISIBLE)
+
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+
+    // ------------------------------------------------------------ storage
+
+    private fun allowed() = if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
+        else checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+
+    private fun askForStorage() {
+        panelBack = { finish() }
+        showPanel("Welcome to GPem", "GPem reads your GP32 firmware and cards from this device's storage, and keeps saves in a GPem folder there. It needs your permission to do that.", listOf(
+            Row("Allow access to files") {
+                if (Build.VERSION.SDK_INT >= 30) {
+                    val ours = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))
+                    try { startActivity(ours) } catch (e: Exception) {
+                        // Some handhelds only have the general list.
+                        try { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+                        catch (e: Exception) { toast("Allow All files access for GPem in Android's settings") }
+                    }
+                } else {
+                    requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE, Manifest.permission.READ_EXTERNAL_STORAGE), 1)
+                }
+            },
+            Row("Close GPem") { finish() },
+        ))
+    }
+
+    private fun start() {
+        started = true
+        folders.make()
+        Native.loadEeprom(folders.eeprom.path)
+        haveFirmware = folders.firmware.exists() && Native.loadFirmware(folders.firmware.path)
+        if (!haveFirmware) { browse(folders.root); return }
+        closePanel()
+        val last = prefs.getString("card", null)?.let { File(it) }
+        when {
+            pendingOpen != null -> openPending()
+            last != null && last.exists() -> insert(Item(prefs.getString("cardName", last.name)!!, Kind.CARD, last, prefs.getString("cardEntry", null)))
+            else -> restart()
+        }
+        updateRunning()
+    }
+
+    private fun openPending() {
+        val uri = pendingOpen?.data ?: return
+        pendingOpen = null
+        if (uri.scheme == "file") {
+            val f = File(uri.path ?: return)
+            choose(Item(f.name, if (f.name.endsWith(".zip", true)) Kind.ZIP else Folders.kind(f.name, f.length()) ?: Kind.CARD, f))
+            return
+        }
+        // Another app's file: take a copy.
+        busy = true
+        updateRunning()
+        thread {
+            val got = runCatching {
+                val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "card.smc"
+                val f = File(File(cacheDir, "opened").apply { mkdirs() }, Folders.safeName(name))
+                contentResolver.openInputStream(uri)!!.use { i -> f.outputStream().use { o -> i.copyTo(o, 1 shl 16) } }
+                f
+            }.getOrNull()
+            runOnUiThread {
+                busy = false
+                if (got == null) toast("Couldn't open that file")
+                else choose(Item(got.name, if (got.name.endsWith(".zip", true)) Kind.ZIP else Folders.kind(got.name, got.length()) ?: Kind.CARD, got))
+                updateRunning()
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ console
+
+    private fun restart() {
+        val c = Calendar.getInstance()
+        Native.reset(c[Calendar.YEAR], c[Calendar.MONTH] + 1, c[Calendar.DAY_OF_MONTH], c[Calendar.HOUR_OF_DAY], c[Calendar.MINUTE], c[Calendar.SECOND],
+            if (prefs.getBoolean("holdB", true)) 40 else 0)
+    }
+
+    private fun choose(item: Item) {
+        when (item.kind) {
+            Kind.UP, Kind.FOLDER -> browse(item.file)
+            Kind.ZIP -> {
+                val inside = Folders.inside(item.file)
+                when (inside.size) {
+                    0 -> toast("No GP32 card (.smc) or 512 KB firmware (.bin) in that zip")
+                    1 -> choose(inside[0])
+                    else -> {
+                        panelBack = { browse(item.file.parentFile ?: folders.root) }
+                        showPanel(item.name, "Choose one", inside.map { i -> Row(i.name, label(i)) { choose(i) } })
+                    }
+                }
+            }
+            Kind.FIRMWARE -> installFirmware(item)
+            Kind.CARD -> if (haveFirmware) insert(item) else { toast("Choose your GP32 firmware first, then the game"); if (panel.visibility != View.VISIBLE) browse(folders.root) }
+        }
+    }
+
+    private fun installFirmware(item: Item) {
+        val ok = runCatching {
+            val source = if (item.entry != null) folders.extract(item.file, item.entry) else item.file
+            if (!Native.loadFirmware(source.path)) return@runCatching false
+            if (source.canonicalPath != folders.firmware.canonicalPath) source.copyTo(folders.firmware, overwrite = true)
+            true
+        }.getOrDefault(false)
+        if (!ok) { toast("Couldn't use that firmware"); return }
+        val first = !haveFirmware
+        haveFirmware = true
+        restart()
+        if (first && card.isEmpty()) {
+            toast("Firmware installed. Now choose a game card")
+            browse(browsing ?: folders.root)
+        } else {
+            closePanel()
+            toast("Firmware installed")
+        }
+    }
+
+    private fun insert(item: Item) {
+        busy = true
+        updateRunning()
+        val saved = File(folders.saves, item.name)
+        thread {
+            val ok = runCatching {
+                val source = when {
+                    saved.exists() -> saved
+                    item.entry != null -> folders.extract(item.file, item.entry)
+                    else -> item.file
+                }
+                Native.insertCard(source.path, saved.path)
+            }.getOrDefault(false)
+            runOnUiThread {
+                busy = false
+                if (ok) {
+                    card = item.name.substringBeforeLast('.')
+                    prefs.edit().putString("card", item.file.path).putString("cardName", item.name).putString("cardEntry", item.entry).apply()
+                    restart()
+                    closePanel()
+                } else {
+                    toast("${item.name} isn't a GP32 card image GPem can read")
+                    if (card.isEmpty() && panel.visibility != View.VISIBLE) restart()
+                }
+                updateRunning()
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ menu and browser
+
+    private fun showPanel(title: String, text: String, rows: List<Row>, select: Int = 0) {
+        releaseAll()
+        panel.show(title, text, rows, select)
+        updateRunning()
+    }
+
+    private fun closePanel() {
+        panel.visibility = View.GONE
+        updateRunning()
+    }
+
+    private fun openMenu(select: Int = 0) {
+        if (!started) return
+        panelBack = { if (haveFirmware) closePanel() }
+        if (panel.visibility != View.VISIBLE) save()
+        val touch = prefs.getString("touch", "auto") ?: "auto"
+        val rows = mutableListOf<Row>()
+        fun again() = openMenu(panel.selection)
+        fun toggle(title: String, key: String, default: Boolean, detail: String = "", changed: () -> Unit = {}) {
+            val on = prefs.getBoolean(key, default)
+            rows += Row("$title: ${if (on) "on" else "off"}", detail) { prefs.edit().putBoolean(key, !on).apply(); changed(); again() }
+        }
+        if (haveFirmware) rows += Row("Resume") { closePanel() }
+        rows += Row("Open a card or firmware", "Games (.smc), firmware (.bin), or a zip of either") { browse(browsing ?: folders.root) }
+        if (haveFirmware) rows += Row("Reset the GP32") { restart(); closePanel() }
+        rows += Row("Fast forward: ${if (menuFast) "on" else "off"}", "Or hold R2") { menuFast = !menuFast; sendButtons(); again() }
+        rows += Row("Picture: ${screen.fit.label}") {
+            screen.fit = Fit.entries[(screen.fit.ordinal + 1) % Fit.entries.size]
+            prefs.edit().putString("fit", screen.fit.name).apply()
+            again()
+        }
+        if (otherDisplay() != null) toggle("Game on the second screen", "second", false) { placeScreen() }
+        rows += Row("Touch controls: " + mapOf("auto" to "automatic", "on" to "always", "off" to "never")[touch], "Automatic hides them while you use real buttons") {
+            prefs.edit().putString("touch", mapOf("auto" to "on", "on" to "off", "off" to "auto")[touch]).apply()
+            updateControls()
+            again()
+        }
+        toggle("Swap A and B", "swapAB", false, "If your controller has them the other way round")
+        toggle("Hold B at switch-on", "holdB", true, "Goes past a multi-firmware's boot selector to the GamePark menu")
+        toggle("Show speed", "speed", false)
+        rows += Row("Close GPem") { finish() }
+        val v = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""
+        val about = listOf(card, if (haveFirmware) "Last speed: " + speedText() else "").filter { it.isNotEmpty() }.joinToString("\n")
+        showPanel("GPem $v", about, rows, select)
+    }
+
+    private fun label(i: Item) = when (i.kind) { Kind.CARD -> "Game card"; Kind.FIRMWARE -> "Firmware"; Kind.ZIP -> "Zip"; else -> "" }
+
+    /** GPem's own file browser. */
+    private fun browse(dir: File) {
+        browsing = dir
+        val volumes = folders.volumes()
+        val atTop = volumes.any { it == dir }
+        val rows = mutableListOf<Row>()
+        if (!atTop) dir.parentFile?.let { up -> rows += Row("..  (up a folder)") { browse(up) } }
+        else for (v in volumes) if (v != dir) rows += Row(if (v == volumes[0]) "Internal storage" else "SD card  ${v.name}") { browse(v) }
+        val files = dir.listFiles()?.filter { !it.name.startsWith(".") }.orEmpty().sortedBy { it.name.lowercase() }
+        for (f in files) if (f.isDirectory) rows += Row("${f.name}/") { browse(f) }
+        for (f in files) if (f.isFile) {
+            val kind = if (f.name.endsWith(".zip", true)) Kind.ZIP else Folders.kind(f.name, f.length()) ?: continue
+            val item = Item(f.name, kind, f)
+            rows += Row(f.name, label(item)) { choose(item) }
+        }
+        panelBack = { if (haveFirmware) openMenu() else if (!atTop) dir.parentFile?.let { browse(it) } else finish() }
+        val what = if (haveFirmware) "Choose a game card (.smc), or a zip with one in"
+            else "First, choose your GP32 firmware: a 512 KB .bin file, or a zip with one in"
+        showPanel(dir.path, what, rows, if (rows.size > 1 && !atTop) 1 else 0)
+    }
+
+    // ------------------------------------------------------------ screens and controls
+
+    private fun otherDisplay() = (getSystemService(Context.DISPLAY_SERVICE) as DisplayManager)
+        .getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).firstOrNull()
+
+    /** Puts the picture on whichever screen is chosen. */
+    private fun placeScreen() {
+        val display = if (prefs.getBoolean("second", false)) otherDisplay() else null
+        if (display == null) {
+            if (second != null) {
+                (screen.parent as? FrameLayout)?.removeView(screen)
+                second?.dismiss()
+                second = null
+                root.addView(screen, 0, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            }
+            return
+        }
+        if (second?.isShowing == true && second?.display?.displayId == display.displayId) return
+        (screen.parent as? FrameLayout)?.removeView(screen)
+        second?.dismiss()
+        val holder = FrameLayout(this).apply { setBackgroundColor(Color.BLACK); addView(screen) }
+        val s = SecondScreen(this, display, holder, ::dispatchKeyEvent, ::dispatchGenericMotionEvent)
+        try {
+            s.show()
+            second = s
+        } catch (e: WindowManager.InvalidDisplayException) {
+            holder.removeView(screen)
+            second = null
+            root.addView(screen, 0)
+        }
+    }
+
+    private fun arrange() {
+        if (!::controls.isInitialized || !::screen.isInitialized || root.width == 0) return
+        val s = screen.safe
+        controls.arrange(Rect(s.left, s.top, root.width - s.right, root.height - s.bottom), if (second == null) screen.picture else Rect())
+    }
+
+    private fun updateControls() {
+        controls.shown = when (prefs.getString("touch", "auto")) { "on" -> true; "off" -> false; else -> !padSeen }
+    }
+
+    private fun usedPad() {
+        if (!padSeen) { padSeen = true; updateControls() }
+    }
+
+    private fun sendButtons() {
+        Native.setButtons(touchButtons or keyButtons or stickButtons)
+        Native.setFast(triggerFast || menuFast)
+    }
+
+    private fun releaseAll() {
+        touchButtons = 0
+        keyButtons = 0
+        stickButtons = 0
+        triggerFast = false
+        sendButtons()
+    }
+
+    private fun buttonFor(code: Int): Int {
+        val swap = prefs.getBoolean("swapAB", false)
+        return when (code) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> Gp.LEFT
+            KeyEvent.KEYCODE_DPAD_RIGHT -> Gp.RIGHT
+            KeyEvent.KEYCODE_DPAD_UP -> Gp.UP
+            KeyEvent.KEYCODE_DPAD_DOWN -> Gp.DOWN
+            KeyEvent.KEYCODE_BUTTON_A -> if (swap) Gp.B else Gp.A
+            KeyEvent.KEYCODE_BUTTON_B -> if (swap) Gp.A else Gp.B
+            KeyEvent.KEYCODE_X -> Gp.A
+            KeyEvent.KEYCODE_Z -> Gp.B
+            KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_A -> Gp.L
+            KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_S -> Gp.R
+            KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_ENTER -> Gp.START
+            KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_DEL -> Gp.SELECT
+            else -> 0
+        }
+    }
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        val down = e.action == KeyEvent.ACTION_DOWN
+        val first = down && e.repeatCount == 0
+        if (panel.visibility == View.VISIBLE) {
+            when (e.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP -> if (down) panel.move(-1)
+                KeyEvent.KEYCODE_DPAD_DOWN -> if (down) panel.move(1)
+                KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_PAGE_UP -> if (down) panel.move(-8)
+                KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_PAGE_DOWN -> if (down) panel.move(8)
+                KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BUTTON_START -> if (first && !busy) panel.choose()
+                KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BUTTON_L2 -> if (first && !busy) panel.back()
+                else -> return super.dispatchKeyEvent(e)
+            }
+            return true
+        }
+        val b = buttonFor(e.keyCode)
+        if (b != 0) {
+            usedPad()
+            keyButtons = if (down) keyButtons or b else keyButtons and b.inv()
+            sendButtons()
+            return true
+        }
+        when (e.keyCode) {
+            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BUTTON_L2, KeyEvent.KEYCODE_BUTTON_MODE, KeyEvent.KEYCODE_MENU -> if (first) openMenu()
+            KeyEvent.KEYCODE_BUTTON_R2, KeyEvent.KEYCODE_TAB -> { triggerFast = down; sendButtons() }
+            // The rest of a gamepad's buttons do nothing, rather than whatever Android falls back to.
+            KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_BUTTON_THUMBL, KeyEvent.KEYCODE_BUTTON_THUMBR -> {}
+            else -> return super.dispatchKeyEvent(e)
+        }
+        return true
+    }
+
+    override fun dispatchGenericMotionEvent(e: MotionEvent): Boolean {
+        if (e.source and InputDevice.SOURCE_JOYSTICK != InputDevice.SOURCE_JOYSTICK || e.action != MotionEvent.ACTION_MOVE) return super.dispatchGenericMotionEvent(e)
+        var b = 0
+        fun read(ax: Int, ay: Int) {
+            val x = e.getAxisValue(ax)
+            val y = e.getAxisValue(ay)
+            if (x < -0.45f) b = b or Gp.LEFT
+            if (x > 0.45f) b = b or Gp.RIGHT
+            if (y < -0.45f) b = b or Gp.UP
+            if (y > 0.45f) b = b or Gp.DOWN
+        }
+        read(MotionEvent.AXIS_X, MotionEvent.AXIS_Y)
+        read(MotionEvent.AXIS_HAT_X, MotionEvent.AXIS_HAT_Y)
+        if (panel.visibility == View.VISIBLE) {
+            if (b != menuStick) {
+                menuStick = b
+                handler.removeCallbacks(menuRepeat)
+                if (b != 0) { menuMove(); handler.postDelayed(menuRepeat, 400) }
+            }
+            return true
+        }
+        menuStick = 0
+        if (b != 0) usedPad()
+        if (b != stickButtons) { stickButtons = b; sendButtons() }
+        val r2 = maxOf(e.getAxisValue(MotionEvent.AXIS_RTRIGGER), e.getAxisValue(MotionEvent.AXIS_GAS)) > 0.5f
+        if (r2 != axisFast) { axisFast = r2; triggerFast = r2; sendButtons() }
+        return true
+    }
+    private var axisFast = false
+
+    private fun menuMove() {
+        if (menuStick and Gp.UP != 0) panel.move(-1)
+        else if (menuStick and Gp.DOWN != 0) panel.move(1)
+        else if (menuStick and Gp.LEFT != 0) panel.move(-8)
+        else if (menuStick and Gp.RIGHT != 0) panel.move(8)
+    }
+    private val menuRepeat: Runnable = object : Runnable {
+        override fun run() {
+            if (menuStick == 0 || panel.visibility != View.VISIBLE) return
+            menuMove()
+            handler.postDelayed(this, 110)
+        }
+    }
+}

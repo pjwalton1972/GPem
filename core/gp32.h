@@ -2,7 +2,6 @@
 #pragma once
 #include "arm9.h"
 #include "smartmedia.h"
-#include <map>
 #include <string>
 #include <vector>
 
@@ -43,8 +42,10 @@ private:
 
     u32 readIo(u32 a);
     void writeIo(u32 a, u32 v, int bytes);
-    u32& io(u32 a) { return io_[a & 0x01FFFFFC]; }
-    u32 ioPeek(u32 a) const { auto i = io_.find(a & 0x01FFFFFC); return i == io_.end() ? 0 : i->second; }
+    // One slot per register: bits 24-20 pick the peripheral, bits 15-2 the register.
+    static constexpr u32 ioIndex(u32 a) { return (a >> 20 & 31) << 14 | (a >> 2 & 0x3FFF); }
+    u32& io(u32 a) { return io_[ioIndex(a)]; }
+    u32 ioPeek(u32 a) const { return io_[ioIndex(a)]; }
 
     Time now() const;
     void reschedule() { cpu_.stop(); }
@@ -71,8 +72,8 @@ private:
     Arm9 cpu_;
     SmartMedia card_;
     std::vector<u8> rom_, ram_, eeprom_;
-    std::map<u32, u32> io_;
-    std::map<u32, int> seen_;
+    std::vector<u32> io_;
+    std::vector<bool> known_; // registers already written or reported
     std::vector<u32> frame_;
     std::vector<int16_t> audio_;
     u32 palette_[256] = {};

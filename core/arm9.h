@@ -59,7 +59,7 @@ private:
 
     enum Access { READ = 0, WRITE = 1, EXEC = 2 };
     enum Vector { V_UND = 0x04, V_SWI = 0x08, V_PABT = 0x0C, V_DABT = 0x10, V_IRQ = 0x18, V_FIQ = 0x1C };
-    struct TlbEntry { u32 tag; u32 pa; u8* host; };
+    struct TlbEntry { u32 tag = ~0u, pa = 0; u8* host = nullptr; };
     static constexpr u32 TLB_SIZE = 1024;
 
     bool privileged() const { return mode_ != USR; }

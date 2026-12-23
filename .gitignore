@@ -4,3 +4,10 @@ build/
 *.smc
 *.fxe
 *.gxb
+
+.gradle/
+local.properties
+.cxx/
+.idea/
+android/build/
+shots/

@@ -215,15 +215,21 @@ template <int B> inline bool Arm9::store(u32 va, u32 v, bool priv) {
 }
 
 bool Arm9::refillFetch(u32 va) {
-    u32 pa = 0, status = 0;
-    if (!translate(va, EXEC, privileged(), pa, status)) {
-        ifsr_ = status;
-        raise(V_PABT, ABT, va + 4);
-        return false;
+    TlbEntry& e = tlb_[privileged()][EXEC][va >> 10 & (TLB_SIZE - 1)];
+    if (e.tag != va >> 10) {
+        u32 pa = 0, status = 0;
+        if (!translate(va, EXEC, privileged(), pa, status)) {
+            ifsr_ = status;
+            raise(V_PABT, ABT, va + 4);
+            return false;
+        }
+        e.tag = va >> 10;
+        e.pa = pa & ~0x3FFu;
+        e.host = bus_.hostPage(e.pa, false);
     }
-    fetchTag_ = va >> 10;
-    fetchPa_ = pa & ~0x3FFu;
-    fetchHost_ = bus_.hostPage(fetchPa_, false);
+    fetchTag_ = e.tag;
+    fetchPa_ = e.pa;
+    fetchHost_ = e.host;
     return true;
 }
 

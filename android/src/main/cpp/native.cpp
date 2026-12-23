@@ -1,0 +1,307 @@
+// JNI bridge: runs the console on its own thread, paced by the sound card, and
+// draws straight into the app's Surface.
+#include "../../../../core/gp32.h"
+#include <aaudio/AAudio.h>
+#include <android/log.h>
+#include <android/native_window_jni.h>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <jni.h>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <sys/resource.h>
+#include <thread>
+#include <unistd.h>
+
+using namespace gpem;
+using Clock = std::chrono::steady_clock;
+
+namespace {
+
+std::vector<u8> slurp(const std::string& p) {
+    std::ifstream f(p, std::ios::binary);
+    return {std::istreambuf_iterator<char>(f), {}};
+}
+
+bool spit(const std::string& p, const std::vector<u8>& d) {
+    const std::string tmp = p + ".tmp"; // so that a crash can't leave half a save
+    FILE* f = std::fopen(tmp.c_str(), "wb");
+    if (!f) return false;
+    bool ok = std::fwrite(d.data(), 1, d.size(), f) == d.size();
+    ok = std::fflush(f) == 0 && fsync(fileno(f)) == 0 && ok;
+    ok = std::fclose(f) == 0 && ok;
+    return ok && std::rename(tmp.c_str(), p.c_str()) == 0;
+}
+
+// Single producer (emulator), single consumer (audio callback).
+class Ring {
+public:
+    static constexpr u32 SIZE = 16384; // stereo frames
+    u32 queued() const { return head_.load(std::memory_order_acquire) - tail_.load(std::memory_order_acquire); }
+    void push(const int16_t* s, u32 n) {
+        n = std::min(n, SIZE - queued());
+        const u32 h = head_.load(std::memory_order_relaxed);
+        for (u32 i = 0; i < n; i++) std::memcpy(&data_[((h + i) % SIZE) * 2], s + i * 2, 4);
+        head_.store(h + n, std::memory_order_release);
+    }
+    void pull(int16_t* out, u32 n) {
+        const u32 have = std::min(n, queued()), t = tail_.load(std::memory_order_relaxed);
+        for (u32 i = 0; i < have; i++) std::memcpy(out + i * 2, &data_[((t + i) % SIZE) * 2], 4);
+        std::memset(out + have * 2, 0, (n - have) * 4);
+        tail_.store(t + have, std::memory_order_release);
+    }
+
+private:
+    int16_t data_[SIZE * 2] = {};
+    std::atomic<u32> head_{0}, tail_{0};
+};
+
+struct Engine {
+    std::unique_ptr<Gp32> gp = std::make_unique<Gp32>();
+    std::mutex machine;                       // guards gp, cardPath, eepromPath
+    std::string cardPath, eepromPath;
+    std::vector<u8> savedEeprom;
+    std::mutex saving;
+
+    std::mutex state;
+    std::condition_variable wake;
+    bool running = false, firmware = false;
+    std::atomic<bool> stop{false};
+    std::thread thread;
+
+    std::mutex windowLock;
+    ANativeWindow* window = nullptr;
+    int windowScale = 0;
+    std::atomic<int> scale{1};
+
+    std::atomic<u32> buttons{0};
+    std::atomic<int> holdFrames{0};
+    std::atomic<bool> fast{false}, audioLost{false};
+    std::atomic<float> frameMs{0}, fps{0};
+    Ring ring;
+    AAudioStream* stream = nullptr;
+
+    Engine() { thread = std::thread([this] { loop(); }); }
+
+    static aaudio_data_callback_result_t onAudio(AAudioStream*, void* self, void* out, int32_t n) {
+        static_cast<Engine*>(self)->ring.pull(static_cast<int16_t*>(out), u32(n));
+        return AAUDIO_CALLBACK_RESULT_CONTINUE;
+    }
+    static void onError(AAudioStream*, void* self, aaudio_result_t) { static_cast<Engine*>(self)->audioLost = true; }
+
+    void openAudio() {
+        AAudioStreamBuilder* b = nullptr;
+        if (AAudio_createStreamBuilder(&b) != AAUDIO_OK) return;
+        AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_I16);
+        AAudioStreamBuilder_setChannelCount(b, 2);
+        AAudioStreamBuilder_setSampleRate(b, int(Gp32::AUDIO_RATE));
+        AAudioStreamBuilder_setPerformanceMode(b, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
+        AAudioStreamBuilder_setUsage(b, AAUDIO_USAGE_GAME);
+        AAudioStreamBuilder_setDataCallback(b, onAudio, this);
+        AAudioStreamBuilder_setErrorCallback(b, onError, this);
+        if (AAudioStreamBuilder_openStream(b, &stream) == AAUDIO_OK) {
+            AAudioStream_setBufferSizeInFrames(stream, AAudioStream_getFramesPerBurst(stream) * 2);
+            if (AAudioStream_requestStart(stream) != AAUDIO_OK) closeAudio();
+        } else {
+            stream = nullptr;
+        }
+        AAudioStreamBuilder_delete(b);
+    }
+    void closeAudio() {
+        if (stream) { AAudioStream_requestStop(stream); AAudioStream_close(stream); }
+        stream = nullptr;
+    }
+
+    void present(const std::vector<u32>& frame) {
+        std::lock_guard<std::mutex> l(windowLock);
+        if (!window) return;
+        const int k = scale;
+        if (k != windowScale) {
+            ANativeWindow_setBuffersGeometry(window, Gp32::WIDTH * k, Gp32::HEIGHT * k, WINDOW_FORMAT_RGBX_8888);
+            windowScale = k;
+        }
+        ANativeWindow_Buffer b;
+        if (ANativeWindow_lock(window, &b, nullptr) != 0) return;
+        if (b.width >= Gp32::WIDTH * k && b.height >= Gp32::HEIGHT * k) {
+            u32* out = static_cast<u32*>(b.bits);
+            for (int y = 0; y < Gp32::HEIGHT; y++) {
+                u32* row = out;
+                const u32* in = &frame[size_t(y) * Gp32::WIDTH];
+                for (int x = 0; x < Gp32::WIDTH; x++) {
+                    const u32 c = in[x], v = 0xFF000000u | (c & 0xFF) << 16 | (c & 0xFF00) | c >> 16;
+                    for (int i = 0; i < k; i++) *row++ = v;
+                }
+                for (int i = 1; i < k; i++) std::memcpy(out + size_t(i) * b.stride, out, size_t(Gp32::WIDTH) * k * 4);
+                out += size_t(b.stride) * k;
+            }
+        }
+        ANativeWindow_unlockAndPost(window);
+    }
+
+    void loop() {
+        setpriority(PRIO_PROCESS, 0, -10);
+        const auto period = std::chrono::nanoseconds(16666667);
+        auto due = Clock::now(), second = Clock::now();
+        int frames = 0;
+        double spent = 0;
+        std::vector<u32> picture;
+        while (!stop) {
+            {
+                std::unique_lock<std::mutex> l(state);
+                if (!(running && firmware)) {
+                    l.unlock();
+                    closeAudio();
+                    l.lock();
+                    wake.wait(l, [this] { return stop || (running && firmware); });
+                    if (stop) break;
+                    l.unlock();
+                    openAudio();
+                    due = second = Clock::now();
+                    frames = 0;
+                    spent = 0;
+                }
+            }
+            if (audioLost.exchange(false)) { closeAudio(); openAudio(); }
+            if (!fast) {
+                if (stream) {
+                    // The sound card is the clock: keep about 45 ms queued.
+                    for (int i = 0; i < 100 && ring.queued() > Gp32::AUDIO_RATE * 45 / 1000; i++)
+                        std::this_thread::sleep_for(std::chrono::microseconds(500));
+                } else {
+                    due += period;
+                    if (due < Clock::now() - period * 4) due = Clock::now();
+                    std::this_thread::sleep_until(due);
+                }
+            }
+            const auto t0 = Clock::now();
+            {
+                std::lock_guard<std::mutex> l(machine);
+                u32 b = buttons;
+                if (holdFrames > 0) { holdFrames--; b |= Gp32::B; }
+                gp->setButtons(b);
+                gp->runFrame();
+                auto& a = gp->audio();
+                if (!fast || ring.queued() < 2000) ring.push(a.data(), u32(a.size() / 2));
+                a.clear();
+                gp->trace.clear();
+                picture = gp->frame();
+            }
+            spent += std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
+            if (!fast || frames % 4 == 0) present(picture);
+            frames++;
+            const double elapsed = std::chrono::duration<double>(Clock::now() - second).count();
+            if (elapsed >= 1) {
+                fps = float(frames / elapsed);
+                frameMs = float(spent / frames);
+                frames = 0;
+                spent = 0;
+                second = Clock::now();
+            }
+        }
+        closeAudio();
+    }
+
+    // Writes the card (if the console changed it) and the console's own memory.
+    bool save() {
+        std::lock_guard<std::mutex> s(saving);
+        std::vector<u8> card, eeprom;
+        std::string cp, ep;
+        {
+            std::lock_guard<std::mutex> l(machine);
+            cp = cardPath;
+            ep = eepromPath;
+            if (gp->card().present() && gp->card().dirty() && !cp.empty()) { card = gp->card().image(); gp->card().clearDirty(); }
+            if (gp->eeprom() != savedEeprom) eeprom = gp->eeprom();
+        }
+        bool ok = true;
+        if (!card.empty() && !spit(cp, card)) {
+            ok = false;
+            std::lock_guard<std::mutex> l(machine);
+            if (cardPath == cp) gp->card().markDirty();
+        }
+        if (!eeprom.empty() && !ep.empty()) { if (spit(ep, eeprom)) savedEeprom = eeprom; else ok = false; }
+        return ok;
+    }
+};
+
+Engine& engine() { static Engine* e = new Engine; return *e; }
+
+std::string text(JNIEnv* env, jstring s) {
+    const char* c = env->GetStringUTFChars(s, nullptr);
+    std::string r(c);
+    env->ReleaseStringUTFChars(s, c);
+    return r;
+}
+
+} // namespace
+
+#define JNI(type, name) extern "C" JNIEXPORT type JNICALL Java_uk_gpem_Native_##name
+
+JNI(jboolean, loadFirmware)(JNIEnv* env, jobject, jstring path) {
+    Engine& e = engine();
+    const std::vector<u8> d = slurp(text(env, path));
+    bool ok;
+    { std::lock_guard<std::mutex> l(e.machine); ok = e.gp->loadFirmware(d); }
+    if (ok) { { std::lock_guard<std::mutex> l(e.state); e.firmware = true; } e.wake.notify_all(); }
+    return ok;
+}
+
+JNI(void, loadEeprom)(JNIEnv* env, jobject, jstring path) {
+    Engine& e = engine();
+    std::lock_guard<std::mutex> l(e.machine);
+    e.eepromPath = text(env, path);
+    std::vector<u8> d = slurp(e.eepromPath);
+    if (d.size() == e.gp->eeprom().size()) e.gp->eeprom() = d;
+    e.savedEeprom = e.gp->eeprom();
+}
+
+// Loads a card image; changes are written to savePath, never to path.
+JNI(jboolean, insertCard)(JNIEnv* env, jobject, jstring path, jstring savePath) {
+    Engine& e = engine();
+    e.save();
+    std::vector<u8> d = slurp(text(env, path));
+    std::lock_guard<std::mutex> l(e.machine);
+    if (!e.gp->card().load(std::move(d))) return false;
+    e.cardPath = text(env, savePath);
+    return true;
+}
+
+JNI(void, reset)(JNIEnv*, jobject, jint y, jint mo, jint d, jint h, jint mi, jint s, jint holdB) {
+    Engine& e = engine();
+    std::lock_guard<std::mutex> l(e.machine);
+    e.gp->reset();
+    e.gp->setTime(y, mo, d, h, mi, s);
+    e.holdFrames = holdB;
+}
+
+JNI(void, setRunning)(JNIEnv*, jobject, jboolean on) {
+    Engine& e = engine();
+    { std::lock_guard<std::mutex> l(e.state); e.running = on; }
+    e.wake.notify_all();
+}
+
+JNI(void, setSurface)(JNIEnv* env, jobject, jobject surface) {
+    Engine& e = engine();
+    std::vector<u32> picture;
+    { std::lock_guard<std::mutex> l(e.machine); picture = e.gp->frame(); }
+    {
+        std::lock_guard<std::mutex> l(e.windowLock);
+        if (e.window) ANativeWindow_release(e.window);
+        e.window = surface ? ANativeWindow_fromSurface(env, surface) : nullptr;
+        e.windowScale = 0;
+    }
+    e.present(picture); // so the picture is there even when paused
+}
+
+JNI(void, setScale)(JNIEnv*, jobject, jint k) { engine().scale = std::max(1, std::min(6, int(k))); }
+JNI(void, setButtons)(JNIEnv*, jobject, jint b) { engine().buttons = u32(b); }
+JNI(void, setFast)(JNIEnv*, jobject, jboolean on) { engine().fast = on; }
+JNI(jboolean, save)(JNIEnv*, jobject) { return engine().save(); }
+JNI(jfloat, fps)(JNIEnv*, jobject) { return engine().fps; }
+JNI(jfloat, frameMs)(JNIEnv*, jobject) { return engine().frameMs; }

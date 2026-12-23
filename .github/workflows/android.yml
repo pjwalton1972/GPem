@@ -1,0 +1,54 @@
+# Every push: core tests, the APK, a try-out in an Android emulator, and then the
+# APK on the "latest" release, to download straight onto a phone or handheld.
+name: Android
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: android
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Core tests
+        run: |
+          cmake -B build -DGPEM_APP=OFF && cmake --build build -j4
+          ctest --test-dir build --output-on-failure
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build
+        run: |
+          ./gradlew :android:assembleRelease --no-daemon
+          cp android/build/outputs/apk/release/android-release.apk GPem.apk
+      - name: Allow KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Try it in an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: tests/android-test.sh GPem.apk
+      - name: Screenshots to the ci-shots branch
+        if: always()
+        run: |
+          [ -d shots ] || exit 0
+          cd shots && git init -q -b ci-shots && git add -A
+          git -c user.name=ci -c user.email=ci@localhost commit -qm "Run ${{ github.run_number }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-shots
+      - name: Publish latest release
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest GPem.apk --prerelease --target "$GITHUB_SHA" \
+            --title "Latest build 0.2.${{ github.run_number }} ($(git rev-parse --short HEAD))" \
+            --notes "Open GPem.apk on your phone or handheld to install it. It installs over the last build."

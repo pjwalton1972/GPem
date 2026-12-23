@@ -17,6 +17,12 @@ Multi-firmwares may want a button held at power-on: hold it while pressing F5.
 
 Changes to a card are saved to a copy in GPem's own settings folder. Your original image is never modified.
 
+## Android
+
+Every push to `main` builds `GPem.apk` and puts it on the repo's `latest` release.
+Put your firmware and games (zips are fine) in a `GPem` folder on the device, or anywhere else, and choose them in the app.
+Saves are kept in `GPem/saves`. Back or L2 opens the menu, R2 fast-forwards.
+
 ## Building
 
     cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build && ctest --test-dir build
@@ -28,7 +34,7 @@ Changes to a card are saved to a copy in GPem's own settings folder. Your origin
 - `core/arm9.*` ARM920T/ARM940T CPU, MMU and MPU. No globals, so the GP2X can use two.
 - `core/gp32.*` the console: S3C2400 peripherals, LCD, sound, EEPROM.
 - `core/smartmedia.*` the memory card.
-- `app/` SDL3 front end. `tests/` CPU tests, a headless runner and a fuzzer that compares against Unicorn/QEMU.
+- `android/` Android app. `desktop/` SDL3 app. `tests/` CPU tests, a headless runner and a fuzzer that compares against Unicorn/QEMU.
 
 ## Not done yet
 
