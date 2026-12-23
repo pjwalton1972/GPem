@@ -29,7 +29,6 @@ adb push a.zip /sdcard/GPem/a.zip
 adb push b.zip /sdcard/GPem/b.zip
 adb shell am start -W -n uk.gpem/.MainActivity
 sleep 4
-adb shell input keyevent KEYCODE_DPAD_DOWN # past saves/, to a.zip
 adb shell input keyevent KEYCODE_BUTTON_A
 sleep 1
 adb exec-out screencap -p > shots/2a-program-zip.png

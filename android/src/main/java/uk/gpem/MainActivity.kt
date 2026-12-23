@@ -103,7 +103,13 @@ class MainActivity : Activity() {
             arrange()
             insets
         }
+        // Something must hold the focus even in touch mode, or Android swallows the first
+        // D-pad press after each touch while it looks for something to focus.
+        root.isFocusable = true
+        root.isFocusableInTouchMode = true
+        root.defaultFocusHighlightEnabled = false
         setContentView(root)
+        root.requestFocus()
         hideSystemUi(window)
         updateControls()
         if (intent?.action == Intent.ACTION_VIEW && savedInstanceState == null) pendingOpen = intent
@@ -371,6 +377,7 @@ class MainActivity : Activity() {
         else for (v in volumes) if (v != dir) rows += Row(if (v == volumes[0]) "Internal storage" else "SD card  ${v.name}") { browse(v) }
         val files = dir.listFiles()?.filter { !it.name.startsWith(".") }.orEmpty().sortedBy { it.name.lowercase() }
         for (f in files) if (f.isDirectory) rows += Row("${f.name}/") { browse(f) }
+        val firstFile = rows.size
         for (f in files) if (f.isFile) {
             val kind = if (f.name.endsWith(".zip", true)) Kind.ZIP else Folders.kind(f.name, f.length()) ?: continue
             val item = Item(f.name, kind, f)
@@ -379,7 +386,7 @@ class MainActivity : Activity() {
         panelBack = { if (haveFirmware) openMenu() else if (!atTop) dir.parentFile?.let { browse(it) } else finish() }
         val what = if (haveFirmware) "Choose a game card (.smc), or a zip with one in"
             else "First, choose your GP32 firmware: a 512 KB .bin file, or a zip with one in"
-        showPanel(dir.path, what, rows, if (rows.size > 1 && !atTop) 1 else 0)
+        showPanel(dir.path, what, rows, if (rows.size > firstFile) firstFile else if (rows.size > 1 && !atTop) 1 else 0)
     }
 
     // ------------------------------------------------------------ screens and controls
