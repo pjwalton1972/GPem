@@ -53,6 +53,20 @@ class Folders(private val context: Context) {
             else -> null
         }
 
+        /** Why a zip has nothing for us, in words that help. */
+        fun whyEmpty(zip: File): String = try {
+            ZipFile(zip).use { z ->
+                val names = z.entries().asSequence().filter { !it.isDirectory }.map { it.name.lowercase() }.toList()
+                when {
+                    names.any { it.endsWith(".fxe") || it.endsWith(".gxb") } ->
+                        "That zip holds a GP32 program (.fxe), not a ROM. GPem needs a firmware dump, a 512 KB .bin file, or a game card, an .smc file"
+                    names.any { it.endsWith(".bin") } -> "The .bin in that zip isn't 512 KB, so it isn't a whole GP32 firmware"
+                    names.any { it.endsWith(".zip") } -> "There's another zip inside that one: unpack it first"
+                    else -> "No GP32 card (.smc) or firmware (.bin) in that zip"
+                }
+            }
+        } catch (e: Exception) { "Couldn't read that zip: it may be damaged or only partly copied" }
+
         /** The cards and firmware inside a zip. */
         fun inside(zip: File): List<Item> = try {
             ZipFile(zip).use { z ->

@@ -17,7 +17,33 @@ adb shell am start -W -n uk.gpem/.MainActivity
 sleep 4
 adb exec-out screencap -p > shots/2-no-firmware.png
 adb shell am force-stop uk.gpem
-adb push tests/testrom/gpem-test.rom /sdcard/GPem/firmware.bin
+# firmware from inside zips, chosen with the buttons: first one with only a program in it
+python3 - <<'PY'
+import zipfile
+rom = open("tests/testrom/gpem-test.rom", "rb").read()
+with zipfile.ZipFile("a.zip", "w", zipfile.ZIP_DEFLATED) as z: z.writestr("up/firmware.fxe", b"fxe " + rom[:9000])
+with zipfile.ZipFile("b.zip", "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("read me.txt", "x"); z.writestr("one.bin", rom); z.writestr("two.bin", rom)
+PY
+adb push a.zip /sdcard/GPem/a.zip
+adb push b.zip /sdcard/GPem/b.zip
+adb shell am start -W -n uk.gpem/.MainActivity
+sleep 4
+adb shell input keyevent KEYCODE_DPAD_DOWN # past saves/, to a.zip
+adb shell input keyevent KEYCODE_BUTTON_A
+sleep 1
+adb exec-out screencap -p > shots/2a-program-zip.png
+adb shell input keyevent KEYCODE_DPAD_DOWN
+adb shell input keyevent KEYCODE_BUTTON_A
+sleep 1
+adb exec-out screencap -p > shots/2b-zip-list.png
+adb shell input keyevent KEYCODE_BUTTON_A
+sleep 2
+adb exec-out screencap -p > shots/2c-installed.png
+adb shell ls -l /sdcard/GPem
+adb pull /sdcard/GPem/firmware.bin got.bin
+cmp got.bin tests/testrom/gpem-test.rom
+adb shell am force-stop uk.gpem
 adb logcat -c
 adb shell am start -W -n uk.gpem/.MainActivity
 sleep 6

@@ -249,7 +249,7 @@ class MainActivity : Activity() {
             Kind.ZIP -> {
                 val inside = Folders.inside(item.file)
                 when (inside.size) {
-                    0 -> toast("No GP32 card (.smc) or 512 KB firmware (.bin) in that zip")
+                    0 -> panel.setNote(Folders.whyEmpty(item.file)).also { if (panel.visibility != View.VISIBLE) toast(Folders.whyEmpty(item.file)) }
                     1 -> choose(inside[0])
                     else -> {
                         panelBack = { browse(item.file.parentFile ?: folders.root) }
