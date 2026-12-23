@@ -1,6 +1,6 @@
 # Every push: core tests, the APK, and the APK on the "latest" release, to download
-# straight onto a phone or handheld. Runs on our own Linux machine; to use GitHub's
-# instead, set the repository variable LINUX_RUNNER to "ubuntu-latest" (with the quotes).
+# straight onto a phone or handheld. While the repository is private this runs on our
+# own Linux machine; once public, on GitHub's (never let a public repository use your own).
 # There it is also tried in an Android emulator, with screenshots on the ci-shots branch.
 name: Android
 on:
@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
-    runs-on: ${{ fromJSON(vars.LINUX_RUNNER || '["self-hosted","Linux","X64"]') }}
+    runs-on: ${{ fromJSON(github.event.repository.private && '["self-hosted","Linux","X64"]' || '"ubuntu-latest"') }}
     steps:
       - uses: actions/checkout@v5
       - name: Core tests
