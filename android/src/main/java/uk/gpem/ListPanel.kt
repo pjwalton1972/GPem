@@ -63,7 +63,7 @@ class ListPanel(context: Context, private val onBack: () -> Unit) : LinearLayout
             setPadding(px(6), 0, px(6), px(10))
             clipToPadding = false
             adapter = this@ListPanel.adapter
-            setOnItemClickListener { _, _, position, _ -> selected = position; adapter.notifyDataSetChanged(); choose() }
+            setOnItemClickListener { _, _, position, _ -> selected = position; this@ListPanel.adapter.notifyDataSetChanged(); choose() }
         }
         addView(heading)
         addView(note)
