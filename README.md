@@ -46,7 +46,7 @@ Saves are kept in `GPem/saves`, and save states (five for each game) in `GPem/st
 
 ## Not done yet
 
-Cycle-accurate timing (instructions have one average cost), USB PC-Link, RF multiplayer, serial
+Exact memory timing (instructions and caches are timed, memory speeds are estimates), USB PC-Link, RF multiplayer, serial
 port, a recompiler. The firmware's card functions for programs cover reading and writing
 through the SDK's own library; USB calls answer "not connected".
 

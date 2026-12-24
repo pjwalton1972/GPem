@@ -91,6 +91,7 @@ while sum(done.values()) < N:
             uc.ctl_remove_cache(0, SIZE); uc.emu_start(pc | T, 0xFFFFFFF0, count=1)
             want = [uc.reg_read(r) for r in REGS]; wc = uc.reg_read(UC_ARM_REG_CPSR); ref = bytes(uc.mem_read(0, SIZE))
         except UcError: continue
+        if want[15] >= SIZE and name != 'branch': ref = None; continue # ran on, right out of memory
         arr = (ctypes.c_uint32 * 16)(*regs, pc); c = ctypes.c_uint32(cp); lib.run_one(arr, ctypes.byref(c)); got = list(arr)
         # Unicorn occasionally ignores count=1 and runs on. Follow it: the states must meet.
         for extra in range(2000):

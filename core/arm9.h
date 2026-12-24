@@ -4,6 +4,7 @@
 // No globals: the GP32 uses one ARM920T, the GP2X an ARM920T plus an ARM940T.
 #pragma once
 #include <cstdint>
+#include <vector>
 
 namespace gpem {
 
@@ -22,6 +23,11 @@ struct Bus {
     // Host address of the 1 KB page holding pa, or nullptr if accesses must go
     // through read()/write() (I/O, or writes to ROM).
     virtual u8* hostPage(u32 pa, bool forWrite) { (void)pa; (void)forWrite; return nullptr; }
+    // What an access costs, in bus clocks. Memory that can be cached says which of
+    // memoryPages() 1 KB pages it is; the rest gives -1.
+    struct Timing { int page = -1; u8 read = 1, next = 1, write = 1, fill = 1; }; // next: in a burst
+    virtual Timing timing(u32 pa) { (void)pa; return {}; }
+    virtual u32 memoryPages() const { return 0; }
     // The CPU is in a loop that only waits. Returns how many cycles may pass before
     // anything the loop has read (since the last call) could change by itself.
     virtual u64 idleLimit() { return 0; }
@@ -35,9 +41,11 @@ public:
     Arm9(Bus& bus, Model model);
 
     void reset();
-    // Runs for at least `count` cycles. Timing is currently one cycle per instruction.
+    // Runs for at least `count` CPU clocks.
     void run(u64 count);
     void step() { run(1); }
+    // CPU clocks in each bus clock.
+    void setBusRatio(u32 n) { ratio_ = n; }
     // Makes run() return after the current instruction (called by devices from inside the bus).
     void stop() { stopAt_ = 0; }
 
@@ -62,6 +70,13 @@ public:
         s(lockdown_); s(cacheable_); s(bufferable_); s(mpuPerm_); s(mpuRegion_);
         s(loopTo_); s(loopFrom_); s(loopCount_); s(loopRegs_);
     }
+    template <class S> void cacheState(S& s) { s.block(lines_.data(), lines_.size()); s(victims_); s(next_way_); s(fetchLine_); }
+    // After loading: whatever a file says, every position has to be a real one.
+    void checkCaches() {
+        for (auto& c : victims_) for (auto& set : c) for (int& v : set) if (v < -1 || v >= static_cast<int>(lines_.size())) v = -1;
+        for (auto& c : next_way_) for (u8& w : c) w &= 63;
+    }
+    void forgetCaches() { emptyCaches(true, true); }
     void stateLoaded() { bank_ = bankOf(mode_); flushTlb(); updateInterrupts(); }
 
     // Call if a device changes what hostPage() returns.
@@ -73,7 +88,13 @@ private:
 
     enum Access { READ = 0, WRITE = 1, EXEC = 2 };
     enum Vector { V_UND = 0x04, V_SWI = 0x08, V_PABT = 0x0C, V_DABT = 0x10, V_IRQ = 0x18, V_FIQ = 0x1C };
-    struct TlbEntry { u32 tag = ~0u, pa = 0; u8* host = nullptr; };
+    struct TlbEntry {
+        u32 tag = ~0u, pa = 0;
+        u8* host = nullptr;
+        int line = -1;       // its first line in lines_, or -1 if not cached
+        u8 read = 1, next = 1, write = 1, fill = 1;
+        bool back = false;   // write-back, rather than write-through
+    };
     static constexpr u32 TLB_SIZE = 1024;
 
     bool privileged() const { return mode_ != USR; }
@@ -87,14 +108,18 @@ private:
     u32 userReg(int n) const;
     void setUserReg(int n, u32 v);
 
-    bool translate(u32 va, Access kind, bool priv, u32& pa, u32& status);
-    bool translateMmu(u32 mva, Access kind, bool priv, u32& pa, u32& status);
-    bool checkMpu(u32 va, Access kind, bool priv) const;
+    bool translate(u32 va, Access kind, bool priv, u32& pa, u32& status, u32& cb);
+    bool translateMmu(u32 mva, Access kind, bool priv, u32& pa, u32& status, u32& cb);
+    bool checkMpu(u32 va, Access kind, bool priv, u32& cb) const;
+    void describe(TlbEntry& e, u32 va, u32 pa, Access kind, u32 cb);
+    void cacheMiss(int line, bool data, u32 fill);
+    void emptyCaches(bool code, bool data);
+    void loadUse(u32 rd, u32 stall);
     bool fill(TlbEntry& e, u32 va, Access kind, bool priv);
     void dataAbort(u32 va, u32 status);
-    template <int B> bool load(u32 va, u32& out, bool priv);
+    template <int B, bool Burst = false> bool load(u32 va, u32& out, bool priv);
     template <int B> bool store(u32 va, u32 v, bool priv);
-    bool load32(u32 va, u32& out) { return load<4>(va, out, privileged()); }
+    template <bool Burst> bool load32(u32 va, u32& out) { return load<4, Burst>(va, out, privileged()); }
     bool store32(u32 va, u32 v) { return store<4>(va, v, privileged()); }
     bool refillFetch(u32 va);
     void loopedBack();
@@ -129,6 +154,16 @@ private:
     u32 fetchTag_ = ~0u, fetchPa_ = 0;
     u8* fetchHost_ = nullptr;
     TlbEntry tlb_[2][3][TLB_SIZE];
+
+    // Caches, for timing only (memory is always up to date): 8 sets of 64 lines each,
+    // replaced in turn. lines_ has flags for every 32 bytes of cacheable memory.
+    enum : u8 { IN_CODE = 1, IN_DATA = 2, DIRTY = 4 };
+    std::vector<u8> lines_;
+    int victims_[2][8][64];
+    u8 next_way_[2][8] = {};
+    u32 fetchLine_ = ~0u, ratio_ = 1;
+    int fetchCached_ = -1;
+    u8 fetchRead_ = 1, fetchFill_ = 1;
 };
 
 } // namespace gpem

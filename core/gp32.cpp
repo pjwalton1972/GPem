@@ -10,9 +10,6 @@
 
 namespace gpem {
 
-// Average cost of an instruction in core clocks, until caches and wait states are modelled.
-static constexpr double CPI = 1.6;
-
 static inline u32 bits(u32 v, int hi, int lo) { return v >> lo & ((2u << (hi - lo)) - 1); }
 
 Gp32::Gp32()
@@ -52,6 +49,7 @@ void Gp32::reset() {
     cle_ = ale_ = false;
     nwe_ = nre_ = nce_ = true;
     cpu_.reset();
+    clockChanged();
     sliceCycles_ = 0;
     psPerCycle_ = 0;
     updateIrq();
@@ -83,7 +81,7 @@ template <class S> void Gp32::state(S& s) {
 }
 
 // Header: name, version, firmware, check on everything after the header.
-static const char STATE_NAME[8] = {'G', 'P', 'e', 'm', 'S', 't', 'a', '1'};
+static const char STATE_NAME[8] = {'G', 'P', 'e', 'm', 'S', 't', 'a', '2'};
 static constexpr size_t STATE_HEADER = 24;
 
 std::vector<u8> Gp32::saveState() {
@@ -93,13 +91,14 @@ std::vector<u8> Gp32::saveState() {
     w(firmwareId());
     w(u64(0));
     state(w);
+    cpu_.cacheState(w);
     const u64 check = hash(w.out.data() + STATE_HEADER, w.out.size() - STATE_HEADER);
     std::memcpy(&w.out[16], &check, 8);
     return std::move(w.out);
 }
 
 Gp32::Load Gp32::loadState(const std::vector<u8>& d) {
-    if (d.size() < STATE_HEADER || std::memcmp(d.data(), STATE_NAME, 8)) return Load::Bad;
+    if (d.size() < STATE_HEADER || std::memcmp(d.data(), STATE_NAME, 7) || d[7] < '1' || d[7] > '2') return Load::Bad;
     u64 firmware, check;
     std::memcpy(&firmware, &d[8], 8);
     std::memcpy(&check, &d[16], 8);
@@ -108,8 +107,11 @@ Gp32::Load Gp32::loadState(const std::vector<u8>& d) {
     const std::vector<u8> before = saveState();
     StateReader r(d.data() + STATE_HEADER, d.size() - STATE_HEADER);
     state(r);
+    if (d[7] >= '2') { cpu_.cacheState(r); cpu_.checkCaches(); }
+    else cpu_.forgetCaches(); // version 1 had none
     const bool good = r.finished();
-    if (!good) { StateReader back(before.data() + STATE_HEADER, before.size() - STATE_HEADER); state(back); }
+    if (!good) { StateReader back(before.data() + STATE_HEADER, before.size() - STATE_HEADER); state(back); cpu_.cacheState(back); }
+    clockChanged();
     cpu_.stateLoaded();
     card_.stateLoaded();
     audio_.clear();
@@ -126,12 +128,14 @@ u32 Gp32::fclk() const {
 
 Gp32::Time Gp32::now() const { return time_ + (cpu_.cycles() - sliceCycles_) * psPerCycle_; }
 
+void Gp32::clockChanged() { cpu_.setBusRatio(ioPeek(0x14800014) & 2 ? 2 : 1); }
+
 void Gp32::runUntil(Time end) {
     while (time_ < end) {
         Time next = std::min({end, tick_.next, iisNext_, iicNext_, vsyncNext_});
         for (const Timer& t : timer_) next = std::min(next, t.next);
         if (next > time_) {
-            psPerCycle_ = static_cast<Time>(double(SECOND) / fclk() * CPI);
+            psPerCycle_ = static_cast<Time>(double(SECOND) / fclk());
             sliceCycles_ = cpu_.cycles();
             cpu_.run((next - time_) / psPerCycle_ + 1);
             time_ = now();
@@ -168,13 +172,26 @@ void Gp32::setTime(int y, int mo, int d, int h, int mi, int s) {
 
 // ---------------------------------------------------------------- memory map
 
+// Bus clocks, from the settings GamePark's firmware gives the memory controller: 16-bit
+// SDRAM needing 2 clocks each to close a row, open one and answer; 16-bit flash with 6 or so
+// a halfword. The registers are on a bus at half the speed.
+Bus::Timing Gp32::timing(u32 pa) {
+    pa &= 0x1FFFFFFF;
+    if (pa >> 25 == 0x0C >> 1) return {static_cast<int>(pa >> 10 & 0x1FFF), 8, 2, 3, 22};
+    if (pa < 0x80000) return {static_cast<int>(0x2000 + (pa >> 10)), 12, 12, 12, 96};
+    return {-1, 5, 5, 4, 1};
+}
+
+// Only 29 address lines leave the CPU, so everything repeats above 0x20000000.
 u8* Gp32::hostPage(u32 pa, bool forWrite) {
+    pa &= 0x1FFFFFFF;
     if (pa >> 25 == 0x0C >> 1) return &ram_[pa & 0x7FFC00];
     if (pa < 0x80000 && !forWrite) return &rom_[pa & ~0x3FFu];
     return nullptr;
 }
 
 u32 Gp32::read(u32 pa, int bytes) {
+    pa &= 0x1FFFFFFF;
     u32 v = 0;
     if (pa >> 25 == 0x0C >> 1) std::memcpy(&v, &ram_[pa & 0x7FFFFF], bytes);
     else if (pa < 0x80000) std::memcpy(&v, &rom_[pa], bytes);
@@ -186,6 +203,7 @@ u32 Gp32::read(u32 pa, int bytes) {
 }
 
 void Gp32::write(u32 pa, u32 v, int bytes) {
+    pa &= 0x1FFFFFFF;
     if (pa >> 25 == 0x0C >> 1) std::memcpy(&ram_[pa & 0x7FFFFF], &v, bytes);
     else if (pa >> 25 == 0x14 >> 1) writeIo(pa, v, bytes);
 }
@@ -293,7 +311,7 @@ void Gp32::writeIo(u32 pa, u32 v, int bytes) {
     known_[ioIndex(a)] = true;
     switch (a) {
         case 0x14400004: case 0x14400008: updateIrq(); break;
-        case 0x14800004: case 0x14800014: iisUpdate(); lcdUpdate(); reschedule(); break;
+        case 0x14800004: case 0x14800014: clockChanged(); iisUpdate(); lcdUpdate(); reschedule(); break;
         case 0x14A00000: case 0x14A00004: case 0x14A00008: case 0x14A0000C:
             if ((a == 0x14A00000 ? (old ^ v) & 0x3FFFF : old ^ v)) { lcdUpdate(); reschedule(); }
             break;

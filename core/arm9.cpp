@@ -30,6 +30,9 @@ void Arm9::reset() {
     }
     next_ = cur_ = 0;
     cycles_ = 0;
+    lines_.assign(size_t(bus_.memoryPages()) * 32, 0);
+    for (auto& c : victims_) for (auto& set : c) for (int& v : set) v = -1;
+    std::memset(next_way_, 0, sizeof next_way_);
     flushTlb();
     updateInterrupts();
 }
@@ -97,6 +100,7 @@ void Arm9::raise(Vector vec, u32 mode, u32 lr) {
     r_[14] = lr;
     thumb_ = false;
     ifMask_ |= vec == V_FIQ ? 0xC0 : 0x80;
+    cycles_ += 2;
     updateInterrupts();
     next_ = (control_ & 0x2000 ? 0xFFFF0000u : 0u) + vec;
 }
@@ -121,7 +125,7 @@ static bool permitted(u32 ap, bool write, bool priv, u32 control) {
     }
 }
 
-bool Arm9::translateMmu(u32 mva, Access kind, bool priv, u32& pa, u32& status) {
+bool Arm9::translateMmu(u32 mva, Access kind, bool priv, u32& pa, u32& status, u32& cb) {
     const u32 l1 = bus_.read((ttb_ & ~0x3FFFu) | (mva >> 20) << 2, 4);
     const u32 type = l1 & 3, domain = l1 >> 5 & 15;
     const u32 dac = dacr_ >> (domain * 2) & 3;
@@ -131,11 +135,13 @@ bool Arm9::translateMmu(u32 mva, Access kind, bool priv, u32& pa, u32& status) {
         if (!(dac & 1)) { status = domain << 4 | 0x9; return false; }
         if (dac == 1 && !permitted(l1 >> 10 & 3, write, priv, control_)) { status = domain << 4 | 0xD; return false; }
         pa = (l1 & 0xFFF00000u) | (mva & 0xFFFFF);
+        cb = l1 >> 2 & 3;
         return true;
     }
     const u32 l2 = type == 1 ? bus_.read((l1 & ~0x3FFu) | (mva >> 12 & 0xFF) << 2, 4)
                              : bus_.read((l1 & ~0xFFFu) | (mva >> 10 & 0x3FF) << 2, 4);
     u32 ap;
+    cb = l2 >> 2 & 3;
     switch (l2 & 3) {
         case 1: pa = (l2 & 0xFFFF0000u) | (mva & 0xFFFF); ap = l2 >> (4 + (mva >> 14 & 3) * 2) & 3; break;
         case 2: pa = (l2 & 0xFFFFF000u) | (mva & 0xFFF); ap = l2 >> (4 + (mva >> 10 & 3) * 2) & 3; break;
@@ -147,7 +153,7 @@ bool Arm9::translateMmu(u32 mva, Access kind, bool priv, u32& pa, u32& status) {
     return true;
 }
 
-bool Arm9::checkMpu(u32 va, Access kind, bool priv) const {
+bool Arm9::checkMpu(u32 va, Access kind, bool priv, u32& cb) const {
     const int side = kind == EXEC;
     for (int i = 7; i >= 0; i--) { // highest-numbered matching region wins
         const u32 rg = mpuRegion_[side][i];
@@ -155,29 +161,88 @@ bool Arm9::checkMpu(u32 va, Access kind, bool priv) const {
         const u32 mask = static_cast<u32>((u64(2) << (rg >> 1 & 31)) - 1);
         if ((va ^ rg) & ~mask & 0xFFFFF000u) continue;
         const u32 ap = mpuPerm_[side] >> (i * 2) & 3;
+        cb = (cacheable_[side] >> i & 1) << 1 | (bufferable_ >> i & 1);
         return ap != 0 && permitted(ap, kind == WRITE, priv, 0);
     }
     return false;
 }
 
-bool Arm9::translate(u32 va, Access kind, bool priv, u32& pa, u32& status) {
+bool Arm9::translate(u32 va, Access kind, bool priv, u32& pa, u32& status, u32& cb) {
+    cb = kind == EXEC ? 2 : 0; // with no translation, only code is cached
     if (model_ == Model::ARM940T) {
         pa = va;
         status = 0;
-        return !(control_ & 1) || checkMpu(va, kind, priv);
+        return !(control_ & 1) || checkMpu(va, kind, priv, cb);
     }
     const u32 mva = va < 0x02000000u ? va | pid_ : va;
     if (!(control_ & 1)) { pa = mva; return true; }
-    return translateMmu(mva, kind, priv, pa, status);
+    return translateMmu(mva, kind, priv, pa, status, cb);
 }
 
 bool Arm9::fill(TlbEntry& e, u32 va, Access kind, bool priv) {
-    u32 pa = 0, status = 0;
-    if (!translate(va, kind, priv, pa, status)) { dataAbort(va, status); return false; }
+    u32 pa = 0, status = 0, cb = 0;
+    if (!translate(va, kind, priv, pa, status, cb)) { dataAbort(va, status); return false; }
+    describe(e, va, pa, kind, cb);
+    return true;
+}
+
+void Arm9::describe(TlbEntry& e, u32 va, u32 pa, Access kind, u32 cb) {
     e.tag = va >> 10;
     e.pa = pa & ~0x3FFu;
     e.host = bus_.hostPage(e.pa, kind == WRITE);
-    return true;
+    const Bus::Timing t = bus_.timing(e.pa);
+    const bool cached = (cb & 2) && t.page >= 0 && (control_ & (kind == EXEC ? 0x1000 : 4));
+    e.line = cached ? t.page * 32 : -1;
+    e.back = cb & 1;
+    e.read = t.read;
+    e.next = t.next;
+    e.write = t.write;
+    e.fill = t.fill;
+}
+
+void Arm9::cacheMiss(int line, bool data, u32 fill) {
+    u8& way = next_way_[data][line & 7];
+    int& victim = victims_[data][line & 7][way];
+    way = (way + 1) & 63;
+    cycles_ += u64(fill) * ratio_;
+    if (victim >= 0) {
+        u8& old = lines_[victim];
+        if (data && (old & DIRTY)) cycles_ += u64(fill) * ratio_; // written back first
+        old &= data ? ~(IN_DATA | DIRTY) : ~IN_CODE;
+    }
+    victim = line;
+    lines_[line] |= data ? IN_DATA : IN_CODE;
+}
+
+void Arm9::emptyCaches(bool code, bool data) {
+    for (int c = 0; c < 2; c++) {
+        if (!(c ? data : code)) continue;
+        for (auto& set : victims_[c]) for (int& v : set) {
+            if (v >= 0) lines_[v] &= c ? ~(IN_DATA | DIRTY) : ~IN_CODE;
+            v = -1;
+        }
+    }
+    fetchLine_ = ~0u;
+}
+
+// A register just loaded isn't ready for the next instruction: that waits if it needs it.
+inline void Arm9::loadUse(u32 rd, u32 stall) {
+    const u32 at = next_ & 0x3FF;
+    if (!fetchHost_ || next_ >> 10 != fetchTag_) return;
+    bool uses;
+    if (thumb_) {
+        u16 op;
+        std::memcpy(&op, fetchHost_ + at, 2);
+        uses = op < 0x2000 ? (op >> 3 & 7) == rd || (op >= 0x1800 && !(op & 0x400) && (op >> 6 & 7) == rd)
+             : op < 0x4000 ? (op >> 8 & 7) == rd && op >= 0x2800
+             : op < 0xA000 && ((op >> 3 & 7) == rd || (op & 7) == rd);
+    } else {
+        u32 op;
+        std::memcpy(&op, fetchHost_ + at, 4);
+        const u32 k = op >> 25 & 7;
+        uses = k < 5 && ((op >> 16 & 15) == rd || ((k == 0 || k == 3) && ((op & 15) == rd || ((op & 0x10) && (op >> 8 & 15) == rd))));
+    }
+    if (uses) cycles_ += stall;
 }
 
 void Arm9::dataAbort(u32 va, u32 status) {
@@ -187,13 +252,19 @@ void Arm9::dataAbort(u32 va, u32 status) {
 }
 
 // ARM9 ignores the low address bits; LDR's rotation is applied by the caller.
-template <int B> inline bool Arm9::load(u32 va, u32& out, bool priv) {
+template <int B, bool Burst> inline bool Arm9::load(u32 va, u32& out, bool priv) {
     if (B > 1 && (va & (B - 1))) {
         if ((control_ & 2) && model_ == Model::ARM920T) { dataAbort(va, 1); return false; }
         va &= ~u32(B - 1);
     }
     TlbEntry& e = tlb_[priv][READ][va >> 10 & (TLB_SIZE - 1)];
     if (e.tag != va >> 10 && !fill(e, va, READ, priv)) return false;
+    if (e.line >= 0) {
+        const int l = e.line + int(va >> 5 & 31);
+        if (!(lines_[l] & IN_DATA)) cacheMiss(l, true, e.fill);
+    } else {
+        cycles_ += u64(Burst ? e.next : e.read) * ratio_;
+    }
     if (e.host) {
         if (B == 4) std::memcpy(&out, e.host + (va & 0x3FF), 4);
         else if (B == 2) { u16 t; std::memcpy(&t, e.host + (va & 0x3FF), 2); out = t; }
@@ -211,6 +282,8 @@ template <int B> inline bool Arm9::store(u32 va, u32 v, bool priv) {
     }
     TlbEntry& e = tlb_[priv][WRITE][va >> 10 & (TLB_SIZE - 1)];
     if (e.tag != va >> 10 && !fill(e, va, WRITE, priv)) return false;
+    if (e.line >= 0 && e.back && (lines_[e.line + int(va >> 5 & 31)] & IN_DATA)) lines_[e.line + int(va >> 5 & 31)] |= DIRTY;
+    else cycles_ += u64(B == 4 ? e.write : (e.write + 1) / 2) * ratio_; // through the write buffer
     if (e.host) std::memcpy(e.host + (va & 0x3FF), &v, B); // little-endian hosts only
     else bus_.write(e.pa | (va & 0x3FF), B == 4 ? v : v & ((1u << (B * 8 % 32)) - 1), B);
     return true;
@@ -219,16 +292,18 @@ template <int B> inline bool Arm9::store(u32 va, u32 v, bool priv) {
 bool Arm9::refillFetch(u32 va) {
     TlbEntry& e = tlb_[privileged()][EXEC][va >> 10 & (TLB_SIZE - 1)];
     if (e.tag != va >> 10) {
-        u32 pa = 0, status = 0;
-        if (!translate(va, EXEC, privileged(), pa, status)) {
+        u32 pa = 0, status = 0, cb = 0;
+        if (!translate(va, EXEC, privileged(), pa, status, cb)) {
             ifsr_ = status;
             raise(V_PABT, ABT, va + 4);
             return false;
         }
-        e.tag = va >> 10;
-        e.pa = pa & ~0x3FFu;
-        e.host = bus_.hostPage(e.pa, false);
+        describe(e, va, pa, EXEC, cb);
     }
+    fetchCached_ = e.line;
+    fetchRead_ = e.read;
+    fetchFill_ = e.fill;
+    fetchLine_ = ~0u;
     fetchTag_ = e.tag;
     fetchPa_ = e.pa;
     fetchHost_ = e.host;
@@ -314,8 +389,9 @@ void Arm9::cp15Write(u32 op, u32 v) {
         case 3: if (mpu) bufferable_ = v; else { dacr_ = v; flushTlb(); } break;
         case 5: if (mpu) { mpuPerm_[side] = v; flushTlb(); } else (side ? ifsr_ : dfsr_) = v & 0xFF; break;
         case 6: if (mpu) { mpuRegion_[side][crm & 7] = v; flushTlb(); } else far_ = v; break;
-        case 7: // Caches aren't modelled, so only wait-for-interrupt has an effect.
-            if ((crm == 0 && op2 == 4) || (crm == 8 && op2 == 2)) halted_ = true;
+        case 7:
+            if ((crm == 0 && op2 == 4) || (crm == 8 && op2 == 2)) halted_ = true; // wait for an interrupt
+            else if (op2 == 0 && crm >= 5 && crm <= 7) emptyCaches(crm != 6, crm != 5);
             break;
         case 8: if (!mpu) flushTlb(); break;
         case 9: lockdown_[side] = v; break;
@@ -380,6 +456,7 @@ struct Ops {
             b = shiftImm(SH - 1, c.r_[rm], i >> 7 & 31, carry);
         } else {
             if (rn == 15) a += 4;
+            c.cycles_++;
             b = shiftReg(SH - 5, c.r_[rm] + (rm == 15 ? 4 : 0), c.r_[i >> 8 & 15] & 0xFF, carry);
         }
         u32 res;
@@ -404,13 +481,20 @@ struct Ops {
             if (rd == 15) {
                 if (S) c.restoreCpsr();
                 c.branch(res);
+                c.cycles_ += 2;
             } else {
                 c.r_[rd] = res;
             }
         }
     }
 
+    // The multiplier takes 8 bits of the second operand a clock, stopping when only sign is left.
+    static u32 multiplyTime(u32 v, bool sign) {
+        if (sign && v >> 31) v = ~v;
+        return v < 0x100 ? 1 : v < 0x10000 ? 2 : v < 0x1000000 ? 3 : 4;
+    }
     static void mul(C& c, u32 i) {
+        c.cycles_ += 1 + multiplyTime(c.r_[i >> 8 & 15], true);
         const u32 rd = i >> 16 & 15;
         u32 v = c.r_[i & 15] * c.r_[i >> 8 & 15];
         if (i & 1 << 21) v += c.r_[i >> 12 & 15];
@@ -419,6 +503,7 @@ struct Ops {
     }
     static void mull(C& c, u32 i) {
         const u32 hi = i >> 16 & 15, lo = i >> 12 & 15, a = c.r_[i & 15], b = c.r_[i >> 8 & 15];
+        c.cycles_ += 2 + multiplyTime(b, i & 1 << 22);
         u64 v = i & 1 << 22 ? static_cast<u64>(s64(s32(a)) * s32(b)) : u64(a) * b;
         if (i & 1 << 21) v += u64(c.r_[hi]) << 32 | c.r_[lo];
         c.r_[lo] = static_cast<u32>(v);
@@ -428,6 +513,7 @@ struct Ops {
     static void swp(C& c, u32 i) {
         const u32 a = c.r_[i >> 16 & 15], src = c.r_[i & 15];
         const bool p = c.privileged();
+        c.cycles_++;
         u32 v;
         if (i & 1 << 22) {
             if (!c.load<1>(a, v, p) || !c.store<1>(a, src, p)) return;
@@ -443,6 +529,7 @@ struct Ops {
     }
     static void msr(C& c, u32 i) {
         const u32 v = i & 1 << 25 ? ror(i & 0xFF, i >> 7 & 30) : c.r_[i & 15];
+        if (i & 0x70000) c.cycles_ += 2;
         u32 mask = i & 1 << 19 ? 0xF0000000u : 0;
         if (i & 1 << 22) {
             if (i & 1 << 16) mask |= 0xFF;
@@ -456,6 +543,7 @@ struct Ops {
         const u32 a = c.r_[i & 15];
         c.thumb_ = a & 1;
         c.branch(a);
+        c.cycles_ += 2;
     }
 
     // F = bits 25-20: I P U B W L
@@ -471,7 +559,7 @@ struct Ops {
             if (B) { if (!c.load<1>(a, v, priv)) return; }
             else { if (!c.load<4>(a, v, priv)) return; v = ror(v, (a & 3) * 8); }
             if ((!P || W) && rn != 15) c.r_[rn] = moved;
-            if (rd == 15) c.branch(v); else c.r_[rd] = v;
+            if (rd == 15) { c.branch(v); c.cycles_ += 4; } else { c.r_[rd] = v; c.loadUse(rd, B ? 2 : 1); }
         } else {
             const u32 v = c.r_[rd] + (rd == 15 ? 4 : 0);
             if (!(B ? c.store<1>(a, v, priv) : c.store<4>(a, v, priv))) return;
@@ -496,7 +584,7 @@ struct Ops {
             return;
         }
         if ((!P || W) && rn != 15) c.r_[rn] = moved;
-        if (L) { if (rd == 15) c.branch(v); else c.r_[rd] = v; }
+        if (L) { if (rd == 15) { c.branch(v); c.cycles_ += 4; } else { c.r_[rd] = v; c.loadUse(rd, 2); } }
     }
 
     static void ldm(C& c, u32 i) {
@@ -508,12 +596,21 @@ struct Ops {
         const u32 moved = U ? base + count * 4 : base - count * 4;
         u32 a = U ? base + (P ? 4 : 0) : moved + (P ? 0 : 4);
         const bool user = S && !(L && (list & 0x8000));
+        c.cycles_ += count > 1 ? count - 1 : 1;
         if (L) {
             u32 tmp[16];
-            for (int r = 0; r < 16; r++) if (list >> r & 1) { if (!c.load32(a, tmp[r])) return; a += 4; }
+            bool burst = false;
+            for (int r = 0; r < 16; r++) if (list >> r & 1) {
+                if (!(burst ? c.load32<true>(a, tmp[r]) : c.load32<false>(a, tmp[r]))) return;
+                a += 4;
+                burst = true;
+            }
             if (W && rn != 15) c.r_[rn] = moved;
             for (int r = 0; r < 15; r++) if (list >> r & 1) { if (user) c.setUserReg(r, tmp[r]); else c.r_[r] = tmp[r]; }
-            if (list & 0x8000) { if (S) c.restoreCpsr(); c.branch(tmp[15]); }
+            // If the base is loaded too, ARM9 keeps the stepped address, unless it was the last
+            // or only register. (Confirmed on GP32s. Thumb always keeps the loaded value.)
+            if (W && !c.thumb_ && !user && (list >> rn & 1) && (list == 1u << rn || list >> rn > 1)) c.r_[rn] = moved;
+            if (list & 0x8000) { if (S) c.restoreCpsr(); c.branch(tmp[15]); c.cycles_ += 3; }
         } else {
             bool first = true;
             for (int r = 0; r < 16; r++) if (list >> r & 1) {
@@ -530,6 +627,7 @@ struct Ops {
 
     static void b(C& c, u32 i) {
         if (i & 1 << 24) c.r_[14] = c.next_;
+        c.cycles_ += 2;
         const s32 off = static_cast<s32>(i << 8) >> 6;
         c.branch(c.r_[15] + static_cast<u32>(off));
         if (off < -8 && off > -72) c.loopedBack();
@@ -615,6 +713,8 @@ void Arm9::execThumb(u32 op) {
     const u32 d = op & 7, s = op >> 3 & 7, o = op >> 6 & 7, imm5 = op >> 6 & 31, imm8 = op & 0xFF, h = op >> 8 & 7;
     const bool priv = privileged();
     u32 v;
+    static const u8 extra[32] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 2};
+    cycles_ += extra[op >> 11];
     switch (op >> 11) {
         case 0: case 1: case 2: r[d] = Ops::shiftImm(op >> 11, r[s], imm5, c_); Ops::nz(*this, r[d]); break;
         case 3: {
@@ -630,36 +730,37 @@ void Arm9::execThumb(u32 op) {
             if (op & 0x400) { // high registers / BX
                 const u32 rd = d | (op >> 4 & 8), a = r[op >> 3 & 15];
                 switch (op >> 8 & 3) {
-                    case 0: if (rd == 15) branch(r[15] + a); else r[rd] += a; break;
+                    case 0: if (rd == 15) { branch(r[15] + a); cycles_ += 2; } else r[rd] += a; break;
                     case 1: Ops::sub(*this, r[rd], a, 1, true); break;
-                    case 2: if (rd == 15) branch(a); else r[rd] = a; break;
+                    case 2: if (rd == 15) { branch(a); cycles_ += 2; } else r[rd] = a; break;
                     default:
                         if (op & 0x80) { undefined(); break; } // BLX is ARMv5
                         thumb_ = a & 1;
                         branch(a);
+                        cycles_ += 2;
                 }
                 break;
             }
             switch (op >> 6 & 15) {
                 case 0: Ops::nz(*this, r[d] &= r[s]); break;
                 case 1: Ops::nz(*this, r[d] ^= r[s]); break;
-                case 2: r[d] = Ops::shiftReg(0, r[d], r[s] & 0xFF, c_); Ops::nz(*this, r[d]); break;
-                case 3: r[d] = Ops::shiftReg(1, r[d], r[s] & 0xFF, c_); Ops::nz(*this, r[d]); break;
-                case 4: r[d] = Ops::shiftReg(2, r[d], r[s] & 0xFF, c_); Ops::nz(*this, r[d]); break;
+                case 2: cycles_++; r[d] = Ops::shiftReg(0, r[d], r[s] & 0xFF, c_); Ops::nz(*this, r[d]); break;
+                case 3: cycles_++; r[d] = Ops::shiftReg(1, r[d], r[s] & 0xFF, c_); Ops::nz(*this, r[d]); break;
+                case 4: cycles_++; r[d] = Ops::shiftReg(2, r[d], r[s] & 0xFF, c_); Ops::nz(*this, r[d]); break;
                 case 5: r[d] = Ops::add(*this, r[d], r[s], c_, true); break;
                 case 6: r[d] = Ops::sub(*this, r[d], r[s], c_, true); break;
-                case 7: r[d] = Ops::shiftReg(3, r[d], r[s] & 0xFF, c_); Ops::nz(*this, r[d]); break;
+                case 7: cycles_++; r[d] = Ops::shiftReg(3, r[d], r[s] & 0xFF, c_); Ops::nz(*this, r[d]); break;
                 case 8: Ops::nz(*this, r[d] & r[s]); break;
                 case 9: r[d] = Ops::sub(*this, 0, r[s], 1, true); break;
                 case 10: Ops::sub(*this, r[d], r[s], 1, true); break;
                 case 11: Ops::add(*this, r[d], r[s], 0, true); break;
                 case 12: Ops::nz(*this, r[d] |= r[s]); break;
-                case 13: Ops::nz(*this, r[d] *= r[s]); break;
+                case 13: cycles_ += 1 + Ops::multiplyTime(r[d], true); Ops::nz(*this, r[d] *= r[s]); break;
                 case 14: Ops::nz(*this, r[d] &= ~r[s]); break;
                 default: Ops::nz(*this, r[d] = ~r[s]); break;
             }
             break;
-        case 9: if (load<4>((r[15] & ~3u) + imm8 * 4, v, priv)) r[h] = v; break;
+        case 9: if (load<4>((r[15] & ~3u) + imm8 * 4, v, priv)) { r[h] = v; loadUse(h, 1); } break;
         case 10: case 11: {
             const u32 a = r[s] + r[o];
             switch (op >> 9 & 7) {
@@ -675,13 +776,13 @@ void Arm9::execThumb(u32 op) {
             break;
         }
         case 12: store<4>(r[s] + imm5 * 4, r[d], priv); break;
-        case 13: { const u32 a = r[s] + imm5 * 4; if (load<4>(a, v, priv)) r[d] = ror(v, (a & 3) * 8); break; }
+        case 13: { const u32 a = r[s] + imm5 * 4; if (load<4>(a, v, priv)) { r[d] = ror(v, (a & 3) * 8); loadUse(d, 1); } break; }
         case 14: store<1>(r[s] + imm5, r[d], priv); break;
-        case 15: if (load<1>(r[s] + imm5, v, priv)) r[d] = v; break;
+        case 15: if (load<1>(r[s] + imm5, v, priv)) { r[d] = v; loadUse(d, 2); } break;
         case 16: store<2>(r[s] + imm5 * 2, r[d], priv); break;
-        case 17: if (load<2>(r[s] + imm5 * 2, v, priv)) r[d] = v; break;
+        case 17: if (load<2>(r[s] + imm5 * 2, v, priv)) { r[d] = v; loadUse(d, 2); } break;
         case 18: store<4>(r[13] + imm8 * 4, r[h], priv); break;
-        case 19: { const u32 a = r[13] + imm8 * 4; if (load<4>(a, v, priv)) r[h] = ror(v, (a & 3) * 8); break; }
+        case 19: { const u32 a = r[13] + imm8 * 4; if (load<4>(a, v, priv)) { r[h] = ror(v, (a & 3) * 8); loadUse(h, 1); } break; }
         case 20: r[h] = (r[15] & ~3u) + imm8 * 4; break;
         case 21: r[h] = r[13] + imm8 * 4; break;
         case 22:
@@ -700,6 +801,7 @@ void Arm9::execThumb(u32 op) {
             if (cc == 15) raise(V_SWI, SVC, next_);
             else if (cc == 14) undefined();
             else if (condition(cc, n_, z_, c_, v_)) {
+                cycles_ += 2;
                 const s32 off = static_cast<s32>(op << 24) >> 23;
                 branch(r[15] + static_cast<u32>(off));
                 if (off < -4 && off > -40) loopedBack();
@@ -735,6 +837,11 @@ void Arm9::run(u64 count) {
         cur_ = next_;
         if (cur_ >> 10 != fetchTag_ && !refillFetch(cur_)) continue;
         const u32 at = cur_ & 0x3FF;
+        if (cur_ >> 5 != fetchLine_) {
+            fetchLine_ = cur_ >> 5;
+            if (fetchCached_ >= 0 && !(lines_[fetchCached_ + (at >> 5)] & IN_CODE)) cacheMiss(fetchCached_ + int(at >> 5), false, fetchFill_);
+        }
+        if (fetchCached_ < 0) cycles_ += u64(fetchRead_) * ratio_;
         if (thumb_) {
             u32 op;
             if (fetchHost_) { u16 t; std::memcpy(&t, fetchHost_ + at, 2); op = t; }

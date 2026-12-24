@@ -43,6 +43,8 @@ public:
     void write(u32 pa, u32 value, int bytes) override;
     u8* hostPage(u32 pa, bool forWrite) override;
     u64 idleLimit() override;
+    Timing timing(u32 pa) override;
+    u32 memoryPages() const override { return 0x2200; } // 8 MB of RAM, then the flash
 
 private:
     using Time = u64; // picoseconds
@@ -62,6 +64,7 @@ private:
     Time now() const;
     void reschedule() { cpu_.stop(); }
     void runUntil(Time t);
+    void clockChanged();
     void processEvents();
     u32 hclk() const { return ioPeek(0x14800014) & 2 ? fclk() / 2 : fclk(); }
     u32 pclk() const { return ioPeek(0x14800014) & 1 ? hclk() / 2 : hclk(); }

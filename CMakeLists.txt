@@ -36,7 +36,7 @@ add_library(gpem_fuzz SHARED tests/capi.cpp)
 target_link_libraries(gpem_fuzz gpem_core)
 set(G ${CMAKE_SOURCE_DIR}/tests/gba-tests)
 # Trailing numbers are tests of behaviour specific to the GBA's ARM7.
-add_test(NAME arm COMMAND run_gba_tests ${G}/arm.gba 12 234 408 409 410 411)
+add_test(NAME arm COMMAND run_gba_tests ${G}/arm.gba 12 234 408 409 410 411 516)
 add_test(NAME thumb COMMAND run_gba_tests ${G}/thumb.gba 7 211 212 219 220 221)
 
 if(GPEM_APP)
