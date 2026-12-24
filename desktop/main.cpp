@@ -92,6 +92,20 @@ struct App {
         say("Card inserted");
         restart();
     }
+    void state(bool saving) { // one slot for each card
+        if (cardName.empty()) return;
+        const fs::path f = dir / "states" / utf8((cardName + ".state").c_str());
+        if (saving) { say(spit(f, gp->saveState()) ? "State saved" : "Couldn't save the state"); return; }
+        const std::vector<u8> d = slurp(f);
+        if (d.empty()) { say("No state saved for this card"); return; }
+        Gp32::Load r = gp->loadState(d);
+        if (r == Gp32::Load::OtherFirmware) { // saved on the other one
+            gp->useOwnFirmware();
+            r = gp->loadState(d);
+            if (r == Gp32::Load::OtherFirmware && gp->loadFirmware(original)) r = gp->loadState(d);
+        }
+        say(r == Gp32::Load::Done ? "State loaded" : r == Gp32::Load::Bad ? "That state is no good" : "That state needs another firmware");
+    }
     static void SDLCALL picked(void* self, const char* const* files, int) {
         if (!files || !*files) return; // may arrive on another thread
         SDL_Event e;
@@ -150,6 +164,8 @@ struct App {
                         restart();
                         break;
                     }
+                    case SDLK_F6: state(true); break;
+                    case SDLK_F7: state(false); break;
                     case SDLK_P: paused = !paused; if (paused) save(); break;
                     case SDLK_F11: SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN)); break;
                     default: break;
@@ -201,6 +217,7 @@ int main(int argc, char** argv) {
     SDL_free(pref);
     std::error_code ec;
     fs::create_directories(app.dir / "cards", ec);
+    fs::create_directories(app.dir / "states", ec);
     if (std::vector<u8> e = slurp(app.dir / "eeprom.bin"); e.size() == app.gp->eeprom().size()) app.gp->eeprom() = e;
     app.original = slurp(app.dir / "firmware.bin");
     if (app.original.size() != 0x80000) app.original.clear();

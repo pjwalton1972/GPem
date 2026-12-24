@@ -23,6 +23,17 @@ public:
     // Whether a protected GamePark game (.GXE) is on it: those need an original firmware.
     bool hasProtectedGame() const;
 
+    // Everything on the card is part of a state, so that a game never finds it changed underneath.
+    template <class S> void state(S& s) {
+        u32 size = static_cast<u32>(image_.size());
+        s(size);
+        if (size != image_.size()) image_.resize(size <= HEADER + size_t(0x40000) * PAGE ? size : 0);
+        s.block(image_.data(), image_.size());
+        s(buffer_); s(pages_); s(pagesPerBlock_); s(rowCycles_); s(state_);
+        s(area_); s(col_); s(row_); s(addr_); s(uidMode_); s(uidRead_); s(status_);
+    }
+    void stateLoaded();
+
     void command(u8 v);
     void address(u8 v);
     void write(u8 v);
@@ -31,6 +42,7 @@ public:
 private:
     enum class State { Idle, Read, Program, Erase, Status, Id, UidPrefix };
     static constexpr u32 HEADER = 1024, PAGE = 528, DATA = 512;
+    void makeUid();
     u8* page(u32 n) { return &image_[HEADER + size_t(n) * PAGE]; }
 
     std::vector<u8> image_, uid_;

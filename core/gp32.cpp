@@ -3,6 +3,7 @@
 // S3C2400 register layout and the GP32's pin wiring were checked against MAME's
 // gp32.cpp (BSD-3-Clause, Tim Schuerewegen), reimplemented here.
 #include "gp32.h"
+#include "state.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -54,6 +55,65 @@ void Gp32::reset() {
     sliceCycles_ = 0;
     psPerCycle_ = 0;
     updateIrq();
+}
+
+// ---------------------------------------------------------------- save states
+
+static u64 hash(const u8* p, size_t n) {
+    u64 h = 0xCBF29CE484222325u;
+    for (; n >= 8; p += 8, n -= 8) { u64 w; std::memcpy(&w, p, 8); h = (h ^ w) * 0x100000001B3u; h ^= h >> 29; }
+    while (n--) h = (h ^ *p++) * 0x100000001B3u;
+    return h;
+}
+
+u64 Gp32::firmwareId() const { return hash(rom_.data(), rom_.size()); }
+
+template <class S> void Gp32::state(S& s) {
+    cpu_.state(s);
+    card_.state(s);
+    s.block(ram_.data(), ram_.size());
+    s.block(eeprom_.data(), eeprom_.size());
+    s.block(reinterpret_cast<u8*>(io_.data()), io_.size() * sizeof(u32));
+    s.block(reinterpret_cast<u8*>(frame_.data()), frame_.size() * sizeof(u32));
+    s(palette_); s(time_); s(frameEnd_); s(sliceCycles_); s(psPerCycle_); s(pollUntil_);
+    s(srcpnd_); s(intpnd_); s(iisNext_); s(iisPeriod_); s(iicNext_); s(vsyncNext_); s(lcdStart_); s(lineTime_);
+    for (Timer* t : {&timer_[0], &timer_[1], &timer_[2], &timer_[3], &timer_[4], &tick_}) { s(t->on); s(t->next); s(t->period); }
+    s(lcdLines_); s(dotSync_); s(dotBack_); s(dotActive_); s(dots_); s(iisHalf_); s(left_); s(right_); s(audioPhase_);
+    s(iicIndex_); s(iicAddress_); s(cle_); s(ale_); s(nwe_); s(nre_); s(nce_); s(cardData_); s(clockOffset_);
+}
+
+// Header: name, version, firmware, check on everything after the header.
+static const char STATE_NAME[8] = {'G', 'P', 'e', 'm', 'S', 't', 'a', '1'};
+static constexpr size_t STATE_HEADER = 24;
+
+std::vector<u8> Gp32::saveState() {
+    StateWriter w;
+    w.out.reserve(26 << 20);
+    w(STATE_NAME);
+    w(firmwareId());
+    w(u64(0));
+    state(w);
+    const u64 check = hash(w.out.data() + STATE_HEADER, w.out.size() - STATE_HEADER);
+    std::memcpy(&w.out[16], &check, 8);
+    return std::move(w.out);
+}
+
+Gp32::Load Gp32::loadState(const std::vector<u8>& d) {
+    if (d.size() < STATE_HEADER || std::memcmp(d.data(), STATE_NAME, 8)) return Load::Bad;
+    u64 firmware, check;
+    std::memcpy(&firmware, &d[8], 8);
+    std::memcpy(&check, &d[16], 8);
+    if (check != hash(d.data() + STATE_HEADER, d.size() - STATE_HEADER)) return Load::Bad;
+    if (firmware != firmwareId()) return Load::OtherFirmware;
+    const std::vector<u8> before = saveState();
+    StateReader r(d.data() + STATE_HEADER, d.size() - STATE_HEADER);
+    state(r);
+    const bool good = r.finished();
+    if (!good) { StateReader back(before.data() + STATE_HEADER, before.size() - STATE_HEADER); state(back); }
+    cpu_.stateLoaded();
+    card_.stateLoaded();
+    audio_.clear();
+    return good ? Load::Done : Load::Bad;
 }
 
 // ---------------------------------------------------------------- time

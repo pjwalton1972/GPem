@@ -19,7 +19,10 @@ class Folders(private val context: Context) {
     /** Cards with the games' own saves on them; the originals are left alone. */
     val saves get() = File(root, "saves")
 
-    fun make() { saves.mkdirs() }
+    private val states get() = File(root, "states")
+    fun state(card: String, slot: Int) = File(states, "$card.$slot.state")
+
+    fun make() { saves.mkdirs(); states.mkdirs() }
 
     /** Internal storage, then any SD cards. */
     fun volumes(): List<File> {

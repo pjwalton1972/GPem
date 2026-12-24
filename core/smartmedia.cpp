@@ -3,6 +3,7 @@
 // Image layout and command set follow MAME's smartmed.cpp / nandflash.cpp
 // (BSD-3-Clause, Raphael Nabet), reimplemented here.
 #include "smartmedia.h"
+#include <algorithm>
 #include <cstring>
 
 namespace gpem {
@@ -24,16 +25,27 @@ bool SmartMedia::load(std::vector<u8> image) {
     pages_ = pages;
     pagesPerBlock_ = block;
     rowCycles_ = pages > 0x10000 ? 3 : 2;
+    makeUid();
+    state_ = State::Idle;
+    dirty_ = uidMode_ = uidRead_ = false;
+    status_ = 0xC0;
+    return true;
+}
+
+void SmartMedia::makeUid() {
     uid_.resize(272);
     for (int i = 0; i < 128; i++) { // eight copies of the ID, each followed by its complement
         uid_[i / 16 * 32 + i % 16] = image_[256 + i % 16];
         uid_[i / 16 * 32 + 16 + i % 16] = image_[256 + i % 16] ^ 0xFF;
     }
     std::memcpy(&uid_[256], &image_[272], 16);
-    state_ = State::Idle;
-    dirty_ = uidMode_ = uidRead_ = false;
-    status_ = 0xC0;
-    return true;
+}
+
+void SmartMedia::stateLoaded() {
+    if (!present()) return;
+    makeUid();
+    col_ = std::min(col_, PAGE - 1);
+    dirty_ = true; // the saved card must follow
 }
 
 bool SmartMedia::hasProtectedGame() const {

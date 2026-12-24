@@ -18,7 +18,7 @@ need a dump of it. GPem then uses it for those games by itself. No firmware dump
 | L / R | A / S | Shoulders |
 | Start / Select | Enter / Backspace | Start / Back |
 
-F1 open file, F2 choose the firmware, F5 reset, P pause, F11 full screen, hold Tab to fast-forward.
+F1 open file, F2 choose the firmware, F5 reset, F6 save state, F7 load it, P pause, F11 full screen, hold Tab to fast-forward.
 A GamePark multi-firmware may want a button held at power-on: hold it while pressing F5.
 
 Changes to a card are saved to a copy in GPem's own settings folder. Your original image is never modified.
@@ -27,7 +27,7 @@ Changes to a card are saved to a copy in GPem's own settings folder. Your origin
 
 Every push to `main` builds `GPem.apk` and puts it on the repo's `latest` release.
 Put your games (zips are fine) in a `GPem` folder on the device, or anywhere else, and choose them in the app.
-Saves are kept in `GPem/saves`. Back or L2 opens the menu, R2 fast-forwards.
+Saves are kept in `GPem/saves`, and save states (five for each game) in `GPem/states`. Back or L2 opens the menu, R2 fast-forwards.
 
 ## Building
 
@@ -47,7 +47,7 @@ Saves are kept in `GPem/saves`. Back or L2 opens the menu, R2 fast-forwards.
 ## Not done yet
 
 Cycle-accurate timing (instructions have one average cost), USB PC-Link, RF multiplayer, serial
-port, save states, a recompiler. The firmware's card functions for programs cover reading and writing
+port, a recompiler. The firmware's card functions for programs cover reading and writing
 through the SDK's own library; USB calls answer "not connected".
 
 ## Credits

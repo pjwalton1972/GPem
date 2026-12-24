@@ -69,6 +69,19 @@ adb exec-out screencap -p > shots/5-after-keys.png
 adb shell input keyevent KEYCODE_BACK
 sleep 2
 adb exec-out screencap -p > shots/6-menu.png
+# save a state (menu: Resume, Open, Reset, Save, Load), move left, load it: the box comes back
+down() { for i in $(seq $1); do adb shell input keyevent KEYCODE_DPAD_DOWN; done; }
+down 3; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1
+adb exec-out screencap -p > shots/7-states.png
+adb shell input keyevent KEYCODE_BUTTON_A; sleep 4
+adb exec-out screencap -p > shots/8-saved.png
+adb shell ls -l /sdcard/GPem/states | grep "0game.1.state"
+for i in $(seq 8); do adb shell input keyevent --longpress KEYCODE_DPAD_LEFT; done
+adb exec-out screencap -p > shots/9-moved.png
+adb shell input keyevent KEYCODE_BACK; sleep 1
+down 4; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1
+adb shell input keyevent KEYCODE_BUTTON_A; sleep 4
+adb exec-out screencap -p > shots/a-loaded.png
 adb shell pidof uk.gpem
 adb logcat -d | grep -E "FATAL EXCEPTION|Fatal signal" && exit 1
 # the picture: blue at the top left corner of the gradient, and not a black screen

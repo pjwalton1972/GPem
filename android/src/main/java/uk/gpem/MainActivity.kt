@@ -30,7 +30,9 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import android.widget.Toast
 import java.io.File
+import java.text.DateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 import kotlin.concurrent.thread
 
@@ -348,6 +350,10 @@ class MainActivity : Activity() {
         rows += Row("Resume") { closePanel() }
         rows += Row("Open", "Cards (.smc), programs (.fxe, .gxb), firmware (.bin), or a zip of them") { browse(browsing ?: folders.root) }
         rows += Row("Reset the GP32") { restart(); closePanel() }
+        if (card.isNotEmpty()) {
+            rows += Row("Save state", "Keep this exact moment, to come back to") { openStates(true) }
+            rows += Row("Load state") { openStates(false) }
+        }
         rows += Row("Fast forward: ${if (menuFast) "on" else "off"}", "Or hold R2") { menuFast = !menuFast; sendButtons(); again() }
         rows += Row("Picture: ${screen.fit.label}") {
             screen.fit = Fit.entries[(screen.fit.ordinal + 1) % Fit.entries.size]
@@ -375,6 +381,39 @@ class MainActivity : Activity() {
         val v = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""
         val about = listOf(card, (if (usingOriginal) "GamePark firmware" else "GPem firmware"), "Last speed: " + speedText()).filter { it.isNotEmpty() }.joinToString("\n")
         showPanel("GPem $v", about, rows, select)
+    }
+
+    private fun openStates(saving: Boolean) {
+        val slots = (1..5).map { folders.state(card, it) }
+        val newest = slots.indices.filter { slots[it].exists() }.maxByOrNull { slots[it].lastModified() }
+        val rows = slots.mapIndexed { i, f ->
+            val used = if (f.exists()) DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(f.lastModified())) else "Empty"
+            Row("Slot ${i + 1}", used) {
+                if (saving) stateJob { val ok = Native.saveState(f.path); { if (ok) closePanel(); toast(if (ok) "Saved in slot ${i + 1}" else "Couldn't save: is the storage full?") } }
+                else if (!f.exists()) panel.setNote("Slot ${i + 1} is empty")
+                else stateJob {
+                    val r = Native.loadState(f.path);
+                    {
+                        if (r >= 0) { usingOriginal = r == 1; closePanel() }
+                        else panel.setNote(if (r == -1) "That was saved with a GamePark firmware that isn't installed now" else "That state is damaged, or from another version of GPem")
+                    }
+                }
+            }
+        }
+        // Start on the newest to load, or the first empty (or else oldest) to save over.
+        val start = if (!saving) newest ?: 0 else slots.indexOfFirst { !it.exists() }.takeIf { it >= 0 } ?: slots.indices.minByOrNull { slots[it].lastModified() } ?: 0
+        panelBack = { openMenu() }
+        showPanel(if (saving) "Save state" else "Load state", if (saving) card else "$card\nThis also puts the card, and any saves on it, back as they were", rows, start)
+    }
+
+    /** Runs the work off the main thread, then what it returns on it. */
+    private fun stateJob(work: () -> () -> Unit) {
+        busy = true
+        updateRunning()
+        thread {
+            val then = work()
+            runOnUiThread { busy = false; then(); updateRunning() }
+        }
     }
 
     private fun label(i: Item) = when (i.kind) { Kind.CARD -> "Game card"; Kind.PROGRAM -> "Program"; Kind.FIRMWARE -> "Firmware"; Kind.ZIP -> "Zip"; else -> "" }

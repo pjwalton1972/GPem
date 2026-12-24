@@ -12,6 +12,7 @@
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <fstream>
 #include <iterator>
 #include <jni.h>
@@ -70,6 +71,7 @@ struct Engine {
     std::mutex machine;                       // guards gp, original and the paths
     std::string cardPath, eepromPath;
     std::vector<u8> original;                 // a GamePark firmware dump, if there is one
+    bool real = false;                        // the original is in use
     std::vector<u8> savedEeprom;
     std::mutex saving;
 
@@ -298,9 +300,47 @@ JNI(jboolean, reset)(JNIEnv*, jobject, jint firmware, jint y, jint mo, jint d, j
     std::lock_guard<std::mutex> l(e.machine);
     const bool real = !e.original.empty() && (firmware == 2 || (firmware == 0 && e.gp->card().hasProtectedGame()));
     if (!real || !e.gp->loadFirmware(e.original)) e.gp->useOwnFirmware();
+    e.real = real;
     e.gp->reset();
     e.gp->setTime(y, mo, d, h, mi, s);
     e.holdFrames = real ? holdB : 0;
+    return real;
+}
+
+JNI(jboolean, saveState)(JNIEnv* env, jobject, jstring path) {
+    Engine& e = engine();
+    std::vector<u8> d;
+    { std::lock_guard<std::mutex> l(e.machine); d = e.gp->saveState(); }
+    return spit(text(env, path), d);
+}
+
+// 0 or 1: loaded, on GPem's firmware or the original. -1: needs a firmware we don't have. -2: no good.
+JNI(jint, loadState)(JNIEnv* env, jobject, jstring path) {
+    Engine& e = engine();
+    const std::vector<u8> d = slurp(text(env, path));
+    std::vector<u32> picture;
+    int real = 0;
+    {
+        std::lock_guard<std::mutex> l(e.machine);
+        Gp32::Load r = e.gp->loadState(d);
+        real = e.real;
+        if (r == Gp32::Load::OtherFirmware) { // then it was saved on the other one
+            real = !e.real;
+            if (real && e.original.empty()) return -1;
+            if (real) e.gp->loadFirmware(e.original); else e.gp->useOwnFirmware();
+            r = e.gp->loadState(d);
+            if (r != Gp32::Load::Done) { if (e.real) e.gp->loadFirmware(e.original); else e.gp->useOwnFirmware(); }
+        }
+        if (r != Gp32::Load::Done) return r == Gp32::Load::Bad ? -2 : -1;
+        e.real = real;
+        e.holdFrames = 0;
+        const std::time_t t = std::time(nullptr);
+        std::tm now{};
+        localtime_r(&t, &now);
+        e.gp->setTime(now.tm_year + 1900, now.tm_mon + 1, now.tm_mday, now.tm_hour, now.tm_min, now.tm_sec);
+        picture = e.gp->frame();
+    }
+    e.present(picture);
     return real;
 }
 

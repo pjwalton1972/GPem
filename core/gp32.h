@@ -23,6 +23,12 @@ public:
     void reset();
     void runFrame(); // 1/60 s of console time
 
+    // The whole console and its card. Loading needs the same firmware in place, and
+    // changes nothing if the data is no good.
+    enum class Load { Done, OtherFirmware, Bad };
+    std::vector<u8> saveState();
+    Load loadState(const std::vector<u8>& data);
+
     void setButtons(u32 pressed) { buttons_ = pressed; }
     void setTime(int year, int month, int day, int hour, int minute, int second);
     const std::vector<u32>& frame() const { return frame_; } // 0xRRGGBB, WIDTH x HEIGHT
@@ -44,6 +50,8 @@ private:
     enum Irq { INT_TICK = 8, INT_TIMER0 = 10, INT_DMA0 = 17, INT_IIC = 27 };
     struct Timer { bool on = false; Time next = NEVER, period = 0; };
 
+    template <class S> void state(S& s);
+    u64 firmwareId() const;
     u32 readIo(u32 a);
     void writeIo(u32 a, u32 v, int bytes);
     // One slot per register: bits 24-20 pick the peripheral, bits 15-2 the register.

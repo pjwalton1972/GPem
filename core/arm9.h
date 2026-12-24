@@ -55,6 +55,15 @@ public:
     u32 faultStatus() const { return dfsr_; }
     u32 faultAddress() const { return far_; }
 
+    template <class S> void state(S& s) {
+        s(r_); s(next_); s(cur_); s(n_); s(z_); s(c_); s(v_); s(thumb_); s(halted_); s(irqLine_); s(fiqLine_);
+        s(ifMask_); s(mode_); s(cycles_); s(bank13_); s(bank14_); s(spsr_); s(usr8_); s(fiq8_);
+        s(control_); s(ttb_); s(dacr_); s(dfsr_); s(ifsr_); s(far_); s(pid_);
+        s(lockdown_); s(cacheable_); s(bufferable_); s(mpuPerm_); s(mpuRegion_);
+        s(loopTo_); s(loopFrom_); s(loopCount_); s(loopRegs_);
+    }
+    void stateLoaded() { bank_ = bankOf(mode_); flushTlb(); updateInterrupts(); }
+
     // Call if a device changes what hostPage() returns.
     void flushTlb();
 
