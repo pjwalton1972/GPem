@@ -19,6 +19,7 @@ public:
 
     Gp32();
     bool loadFirmware(const std::vector<u8>& rom); // 512 KB flash dump
+    void useOwnFirmware();                         // GPem's, from firmware/: the default
     void reset();
     void runFrame(); // 1/60 s of console time
 
@@ -69,6 +70,7 @@ private:
     void iicTransfer();
     void lcdUpdate();
     u32 lcdLine() const;
+    u32 lcdDotPhase(Time& changes) const;
     void render();
     void cardPins();
 
@@ -89,7 +91,7 @@ private:
     u32 srcpnd_ = 0, intpnd_ = 0;
     Timer timer_[5], tick_;
     Time iisNext_ = NEVER, iisPeriod_ = 0, iicNext_ = NEVER, vsyncNext_ = NEVER, lcdStart_ = 0, lineTime_ = 0;
-    u32 lcdLines_ = 1;
+    u32 lcdLines_ = 1, dotSync_ = 1, dotBack_ = 1, dotActive_ = 1, dots_ = 4;
     int iisHalf_ = 0;
     int16_t left_ = 0, right_ = 0;
     u64 audioPhase_ = 0;

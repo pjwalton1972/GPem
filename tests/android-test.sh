@@ -17,11 +17,15 @@ adb shell am start -W -n uk.gpem/.MainActivity
 sleep 4
 adb exec-out screencap -p > shots/2-no-firmware.png
 adb shell am force-stop uk.gpem
-# firmware from inside zips, chosen with the buttons: first one with only a program in it
+# firmware from inside zips, chosen with the buttons: first one with nothing in it
 python3 - <<'PY'
 import zipfile
-rom = open("tests/testrom/gpem-test.rom", "rb").read()
-with zipfile.ZipFile("a.zip", "w", zipfile.ZIP_DEFLATED) as z: z.writestr("up/firmware.fxe", b"fxe " + rom[:9000])
+inc = open("core/firmware_image.inc").read().split("\n", 1)[1]
+rom = bytes(int(x) for x in inc.replace("\n", "").split(",") if x)
+rom += b"\xff" * (0x80000 - len(rom))
+open("original.rom", "wb").write(rom)
+program = open("tests/testrom/gpem-test.gxb", "rb").read()
+with zipfile.ZipFile("a.zip", "w", zipfile.ZIP_DEFLATED) as z: z.writestr("notes/read me.txt", "nothing here")
 with zipfile.ZipFile("b.zip", "w", zipfile.ZIP_DEFLATED) as z:
     z.writestr("read me.txt", "x"); z.writestr("one.bin", rom); z.writestr("two.bin", rom)
 PY
@@ -31,7 +35,7 @@ adb shell am start -W -n uk.gpem/.MainActivity
 sleep 4
 adb shell input keyevent KEYCODE_BUTTON_A
 sleep 1
-adb exec-out screencap -p > shots/2a-program-zip.png
+adb exec-out screencap -p > shots/2a-empty-zip.png
 adb shell input keyevent KEYCODE_DPAD_DOWN
 adb shell input keyevent KEYCODE_BUTTON_A
 sleep 1
@@ -41,10 +45,19 @@ sleep 2
 adb exec-out screencap -p > shots/2c-installed.png
 adb shell ls -l /sdcard/GPem
 adb pull /sdcard/GPem/firmware.bin got.bin
-cmp got.bin tests/testrom/gpem-test.rom
+cmp got.bin original.rom
 adb shell am force-stop uk.gpem
+# a homebrew zip: a program with its data in a folder around both
+python3 - <<'PY'
+import zipfile
+with zipfile.ZipFile("0game.zip", "w") as z:
+    z.write("tests/testrom/gpem-test.gxb", "Test Game v1/test game.gxb"); z.writestr("Test Game v1/data/level one.dat", b"x" * 70000)
+PY
+adb push 0game.zip /sdcard/GPem/0game.zip
 adb logcat -c
 adb shell am start -W -n uk.gpem/.MainActivity
+sleep 4
+adb shell input keyevent KEYCODE_BUTTON_A
 sleep 6
 adb exec-out screencap -p > shots/3-portrait.png
 adb shell settings put system accelerometer_rotation 0

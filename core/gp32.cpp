@@ -17,6 +17,7 @@ static inline u32 bits(u32 v, int hi, int lo) { return v >> lo & ((2u << (hi - l
 Gp32::Gp32()
     : cpu_(*this, Arm9::Model::ARM920T), rom_(0x80000, 0xFF), ram_(0x800000), eeprom_(0x2000, 0xFF),
       frame_(WIDTH * HEIGHT) {
+    useOwnFirmware();
     setTime(2004, 1, 1, 12, 0, 0);
     reset();
 }
@@ -26,6 +27,15 @@ bool Gp32::loadFirmware(const std::vector<u8>& rom) {
     rom_ = rom;
     cpu_.flushTlb();
     return true;
+}
+
+void Gp32::useOwnFirmware() {
+    static const u8 image[] = {
+#include "firmware_image.inc"
+    };
+    std::fill(rom_.begin(), rom_.end(), 0xFF);
+    std::memcpy(rom_.data(), image, sizeof image);
+    cpu_.flushTlb();
 }
 
 void Gp32::reset() {
@@ -131,7 +141,11 @@ u64 Gp32::idleLimit() {
 static u32 bcd(u32 v) { return v / 10 << 4 | v % 10; }
 
 u32 Gp32::readIo(u32 a) {
-    if (a == 0x14A00000 || a == 0x14A00010) { // good until the next line starts
+    if (a == 0x14A00010) {
+        Time changes = 0;
+        lcdDotPhase(changes);
+        pollUntil_ = std::min(pollUntil_, changes);
+    } else if (a == 0x14A00000) { // good until the next line starts
         if (vsyncNext_ != NEVER && lineTime_) {
             const Time left = (vsyncNext_ + lineTime_ - now() % lineTime_) % lineTime_;
             pollUntil_ = std::min(pollUntil_, now() + left);
@@ -147,11 +161,12 @@ u32 Gp32::readIo(u32 a) {
             const u32 lineval = bits(ioPeek(0x14A00004), 23, 14), line = lcdLine();
             return (ioPeek(a) & 0x3FFFF) | (line <= lineval ? lineval - line : 0) << 18;
         }
-        case 0x14A00010: { // LCDCON5: VSTATUS
+        case 0x14A00010: { // LCDCON5: VSTATUS and HSTATUS (sync, back porch, active, front porch)
             const u32 c2 = ioPeek(0x14A00004), active = bits(c2, 23, 14) + 1, line = lcdLine();
             const u32 vs = line < active ? 2 : line < active + bits(c2, 13, 6) + 1 ? 3
                          : line < active + bits(c2, 13, 6) + bits(c2, 5, 0) + 2 ? 0 : 1;
-            return (ioPeek(a) & 0x1FFFF) | vs << 19;
+            Time changes = 0;
+            return (ioPeek(a) & 0x1FFFF) | lcdDotPhase(changes) << 17 | vs << 19;
         }
         case 0x15000010: case 0x15004010: return ioPeek(a) | 6; // UTRSTAT: transmitter empty
         case 0x15400004: return ioPeek(a) & ~0xFu;              // IICSTAT: acknowledged, no errors
@@ -395,10 +410,13 @@ void Gp32::cardPins() {
 void Gp32::lcdUpdate() {
     const u32 c1 = ioPeek(0x14A00000), c2 = ioPeek(0x14A00004), c3 = ioPeek(0x14A00008), c4 = ioPeek(0x14A0000C);
     if (!(c1 & 1)) { vsyncNext_ = NEVER; return; }
-    const u32 dots = bits(c4, 7, 0) + bits(c3, 25, 19) + bits(c3, 7, 0) + bits(c3, 18, 8) + 4;
+    dotSync_ = bits(c4, 7, 0) + 1;
+    dotBack_ = bits(c3, 25, 19) + 1;
+    dotActive_ = bits(c3, 18, 8) + 1;
+    dots_ = dotSync_ + dotBack_ + dotActive_ + bits(c3, 7, 0) + 1;
     const u32 active = bits(c2, 23, 14) + 1;
     lcdLines_ = active + bits(c2, 5, 0) + bits(c2, 31, 24) + bits(c2, 13, 6) + 3;
-    lineTime_ = SECOND * dots * (bits(c1, 17, 8) + 1) * 2 / hclk();
+    lineTime_ = SECOND * dots_ * (bits(c1, 17, 8) + 1) * 2 / hclk();
     if (vsyncNext_ == NEVER) lcdStart_ = now();
     const Time frameTime = lineTime_ * lcdLines_;
     vsyncNext_ = now() - (now() - lcdStart_) % frameTime + lineTime_ * active;
@@ -412,6 +430,18 @@ u32 Gp32::lcdLine() const {
     // vsyncNext_ marks the end of the visible area
     const Time since = (now() + frameTime * 2 - vsyncNext_) % frameTime;
     return static_cast<u32>((since / lineTime_ + active) % lcdLines_);
+}
+
+// Which part of the line the display is in, and when that will change.
+u32 Gp32::lcdDotPhase(Time& changes) const {
+    if (vsyncNext_ == NEVER || !lineTime_) { changes = NEVER; return 0; }
+    const Time t = now(), into = lineTime_ - (vsyncNext_ - t % lineTime_) % lineTime_, start = t - into % lineTime_;
+    const Time ends[4] = {dotSync_, dotSync_ + dotBack_, dotSync_ + dotBack_ + dotActive_, dots_};
+    for (u32 i = 0; i < 4; i++) {
+        changes = start + lineTime_ * ends[i] / dots_;
+        if (t < changes) return i;
+    }
+    return 3;
 }
 
 static u32 colour(u32 c) { // RRRRRGGGGGBBBBBI, the I bit is every channel's lowest

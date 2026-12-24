@@ -31,14 +31,28 @@ bool SmartMedia::load(std::vector<u8> image) {
     }
     std::memcpy(&uid_[256], &image_[272], 16);
     state_ = State::Idle;
-    dirty_ = uidMode_ = false;
+    dirty_ = uidMode_ = uidRead_ = false;
     status_ = 0xC0;
     return true;
+}
+
+bool SmartMedia::hasProtectedGame() const {
+    for (size_t p = HEADER; p + PAGE <= image_.size(); p += PAGE) {
+        for (const u8* e = &image_[p]; e < &image_[p] + DATA; e += 32) { // as folder entries
+            if (std::memcmp(e + 8, "GXE", 3) || (e[11] & 0xD8) || e[0] == 0xE5 || e[0] <= ' ') continue;
+            bool name = true;
+            for (int i = 0; i < 8; i++) name = name && e[i] >= ' ' && !(e[i] >= 'a' && e[i] <= 'z');
+            if (name) return true;
+        }
+    }
+    return false;
 }
 
 void SmartMedia::command(u8 v) {
     if (!present()) return;
     addr_ = 0;
+    // An ID request lasts for its two parts, the second read as a spare area.
+    if (uidRead_ && v != 0x50) uidMode_ = uidRead_ = false;
     switch (v) {
         case 0x00: area_ = 0; state_ = State::Read; break;
         case 0x01: area_ = 256; state_ = State::Read; break;
@@ -71,8 +85,8 @@ void SmartMedia::command(u8 v) {
         case 0x70: state_ = State::Status; break;
         case 0x90: state_ = State::Id; break;
         case 0x30: state_ = State::UidPrefix; break;
-        case 0x65: uidMode_ = state_ == State::UidPrefix; break;
-        case 0xFF: state_ = State::Idle; area_ = 0; uidMode_ = false; status_ = 0xC0; break;
+        case 0x65: uidMode_ = state_ == State::UidPrefix; uidRead_ = false; break;
+        case 0xFF: state_ = State::Idle; area_ = 0; uidMode_ = uidRead_ = false; status_ = 0xC0; break;
         default: state_ = State::Idle; break;
     }
 }
@@ -104,6 +118,7 @@ u8 SmartMedia::read() {
     if (!present()) return 0;
     switch (state_) {
         case State::Read: {
+            uidRead_ = uidMode_;
             if (uidMode_) return col_ < uid_.size() ? uid_[col_++] : 0xFF;
             const u8 v = row_ < pages_ ? page(row_)[col_] : 0xFF;
             if (++col_ == PAGE) { col_ = area_ == DATA ? DATA : 0; row_++; }

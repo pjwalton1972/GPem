@@ -4,6 +4,8 @@ build/
 *.smc
 *.fxe
 *.gxb
+!tests/testrom/gpem-test.gxb
+firmware/gpem-firmware.rom
 
 .gradle/
 local.properties

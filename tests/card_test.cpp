@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
 // SmartMedia: identify, erase, program, read back, spare area and unique ID.
+#include "../core/cardimage.h"
 #include "../core/smartmedia.h"
 #include <cstdio>
 #include <cstdlib>
@@ -40,5 +41,18 @@ int main() {
     c.command(0xFF); c.command(0x30); c.command(0x65); c.command(0x00); address(c, 0, 0);
     for (int i = 0; i < 16; i++) CHECK(c.read() == u8(i * 7));
     CHECK(c.read() == 0xFF);
+    c.command(0x01); address(c, 4, page + 2); // and then ordinary reads work again
+    CHECK(c.read() == 0xFF);
+    c.command(0x50); c.command(0x80); address(c, 2, page + 1); c.write(0x5A); c.command(0x10);
+    c.command(0x50); address(c, 2, page + 1);
+    CHECK(c.read() == 0x5A);
+
+    // Built cards: readable, sized to fit, and refused when nothing is big enough
+    const std::vector<u8> one = makeCard({{"GAME/HELLO.GXB", std::vector<u8>(5000, 7)}});
+    CHECK(one.size() == img.size() && c.load(one) && !c.hasProtectedGame());
+    CHECK(makeCard({{"A.DAT", std::vector<u8>(20 << 20)}})[1] == 0x75);
+    CHECK(makeCard({{"A.DAT", std::vector<u8>(130 << 20)}}).empty());
+    CHECK(c.load(makeCard({{"GAME/GAME.GXE", std::vector<u8>(100)}})) && c.hasProtectedGame());
+    CHECK(shortName("My Long Game (v1.2).fxe") == "MYLONGGA.FXE");
     std::puts("card tests passed");
 }

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
 // Runs the console without a window. Usage:
-//   headless firmware.bin [card.smc|-] outprefix [frame:buttons ...] [frame:shot ...]
+//   headless firmware.bin|- card.smc|program.gxb|- outprefix [frame:buttons ...] [frame:shot ...]
 // "120:A" presses A at frame 120 for 6 frames; "300:shot" writes outprefix-300.ppm.
+#include "../core/cardimage.h"
 #include "../core/gp32.h"
 #include <chrono>
 #include <cstdio>
@@ -17,8 +18,12 @@ static std::vector<u8> slurp(const char* p) { std::ifstream f(p, std::ios::binar
 int main(int argc, char** argv) {
     if (argc < 4) return 2;
     auto gp = std::make_unique<Gp32>();
-    if (!gp->loadFirmware(slurp(argv[1]))) { std::puts("bad firmware"); return 1; }
-    if (std::strcmp(argv[2], "-") && !gp->card().load(slurp(argv[2]))) { std::puts("bad card"); return 1; }
+    if (std::strcmp(argv[1], "-") && !gp->loadFirmware(slurp(argv[1]))) { std::puts("bad firmware"); return 1; }
+    std::vector<u8> card = slurp(argv[2]);
+    const std::string file = argv[2];
+    if (file.size() > 4 && (file.ends_with(".gxb") || file.ends_with(".fxe")))
+        card = makeCard({{"GAME/PROGRAM" + file.substr(file.size() - 4), card}, {"AUTORUN.GPM", {}}});
+    if (std::strcmp(argv[2], "-") && !gp->card().load(card)) { std::puts("bad card"); return 1; }
     static const std::map<std::string, u32> names = {{"LEFT",1},{"DOWN",2},{"RIGHT",4},{"UP",8},{"L",16},{"B",32},{"A",64},{"R",128},{"START",256},{"SELECT",512}};
     std::multimap<int, u32> down; std::map<int, bool> shots; int last = 0;
     for (int i = 4; i < argc; i++) {

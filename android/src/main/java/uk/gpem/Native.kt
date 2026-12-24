@@ -9,9 +9,10 @@ object Native {
     init { System.loadLibrary("gpem") }
 
     external fun loadFirmware(path: String): Boolean
+    external fun makeCard(names: Array<String>, files: Array<String>, out: String): Boolean
     external fun loadEeprom(path: String)
     external fun insertCard(path: String, savePath: String): Boolean
-    external fun reset(year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int, holdB: Int)
+    external fun reset(firmware: Int, year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int, holdB: Int): Boolean
     external fun setRunning(on: Boolean)
     external fun setSurface(surface: Surface?)
     external fun setScale(k: Int)

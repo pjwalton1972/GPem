@@ -2,8 +2,14 @@
 
 An emulator for the GamePark GP32 handheld (2001), written to be portable. The GP2X is planned.
 
-You need a 512 KB GP32 firmware dump and `.smc` SmartMedia images; neither is included.
-Drop the firmware on the window (or press F1), then a card.
+It has its own free firmware (in `firmware/`), so homebrew runs with nothing else needed. Open:
+
+- a program: `.fxe` or `.gxb` (on Android, also a zip with its data files)
+- a card image: `.smc`
+- a GamePark firmware dump, if you have one: a 512 KB `.bin`
+
+GamePark's own games are copy-protected: each is tied to its card by the original firmware, so those
+need a dump of it. GPem then uses it for those games by itself. No firmware dumps or games are included.
 
 | GP32 | Keyboard | Gamepad |
 |---|---|---|
@@ -12,15 +18,15 @@ Drop the firmware on the window (or press F1), then a card.
 | L / R | A / S | Shoulders |
 | Start / Select | Enter / Backspace | Start / Back |
 
-F1 open file, F5 reset, P pause, F11 full screen, hold Tab to fast-forward.
-Multi-firmwares may want a button held at power-on: hold it while pressing F5.
+F1 open file, F2 choose the firmware, F5 reset, P pause, F11 full screen, hold Tab to fast-forward.
+A GamePark multi-firmware may want a button held at power-on: hold it while pressing F5.
 
 Changes to a card are saved to a copy in GPem's own settings folder. Your original image is never modified.
 
 ## Android
 
 Every push to `main` builds `GPem.apk` and puts it on the repo's `latest` release.
-Put your firmware and games (zips are fine) in a `GPem` folder on the device, or anywhere else, and choose them in the app.
+Put your games (zips are fine) in a `GPem` folder on the device, or anywhere else, and choose them in the app.
 Saves are kept in `GPem/saves`. Back or L2 opens the menu, R2 fast-forwards.
 
 ## Building
@@ -33,18 +39,22 @@ Saves are kept in `GPem/saves`. Back or L2 opens the menu, R2 fast-forwards.
 
 - `core/arm9.*` ARM920T/ARM940T CPU, MMU and MPU. No globals, so the GP2X can use two.
 - `core/gp32.*` the console: S3C2400 peripherals, LCD, sound, EEPROM.
-- `core/smartmedia.*` the memory card.
+- `core/smartmedia.*` the memory card. `core/cardimage.*` makes cards from files.
+- `firmware/` GPem's own GP32 firmware, written from the published call names and observed behaviour.
+  `firmware/build.sh` (clang and lld) turns it into `core/firmware_image.inc`.
 - `android/` Android app. `desktop/` SDL3 app. `tests/` CPU tests, a headless runner and a fuzzer that compares against Unicorn/QEMU.
 
 ## Not done yet
 
 Cycle-accurate timing (instructions have one average cost), USB PC-Link, RF multiplayer, serial
-port, save states, loading `.fxe`/`.gxb` files directly, a recompiler.
+port, save states, a recompiler. The firmware's card functions for programs cover reading and writing
+through the SDK's own library; USB calls answer "not connected".
 
 ## Credits
 
 Register layout and pin wiring were checked against MAME's GP32 driver and SmartMedia device
-(BSD-3-Clause, Tim Schuerewegen, Raphael Nabet). CPU tests by Julian Smolka (MIT), in `tests/gba-tests`.
+(BSD-3-Clause, Tim Schuerewegen, Raphael Nabet). The firmware's font is Daniel Hepper's public-domain
+font8x8. Firmware call numbers come from the GP32 SDK and Mirko Roller's libmirko. CPU tests by Julian Smolka (MIT), in `tests/gba-tests`.
 
 ## Licence
 

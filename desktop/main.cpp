@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
 // GPem desktop front end (SDL3).
+#include "../core/cardimage.h"
 #include "../core/gp32.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -42,7 +43,9 @@ struct App {
     fs::path dir, cardFile;
     std::string cardName, message;
     Uint64 messageUntil = 0;
-    bool haveFirmware = false, paused = false;
+    std::vector<u8> original; // a GamePark firmware dump, if there is one
+    int firmware = 0;         // 0 whichever suits the card, 1 GPem's own, 2 the original
+    bool paused = false;
 
     void say(std::string s) { message = std::move(s); messageUntil = SDL_GetTicks() + 4000; }
     void title() { SDL_SetWindowTitle(window, cardName.empty() ? "GPem" : ("GPem - " + cardName).c_str()); }
@@ -54,22 +57,34 @@ struct App {
     void restart() {
         const std::time_t t = std::time(nullptr);
         const std::tm* l = std::localtime(&t);
+        const bool real = !original.empty() && (firmware == 2 || (firmware == 0 && gp->card().hasProtectedGame()));
+        if (!real || !gp->loadFirmware(original)) gp->useOwnFirmware();
         gp->reset();
         if (l) gp->setTime(l->tm_year + 1900, l->tm_mon + 1, l->tm_mday, l->tm_hour, l->tm_min, l->tm_sec);
     }
     void open(const fs::path& p) {
         std::vector<u8> d = slurp(p);
         if (d.size() == 0x80000) {
-            if (gp->loadFirmware(d)) { haveFirmware = true; spit(dir / "firmware.bin", d); say("Firmware installed"); restart(); }
+            spit(dir / "firmware.bin", d);
+            original = std::move(d);
+            say("GamePark firmware installed");
+            restart();
             return;
         }
         // The original image is never modified: changes go to a copy in GPem's own folder.
-        const fs::path copy = dir / "cards" / p.filename();
+        std::string ext = p.extension().string();
+        for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        fs::path copy = dir / "cards" / p.filename();
+        if (ext == ".fxe" || ext == ".gxb") { // a program: put it on a card of its own
+            const std::u8string n = p.filename().u8string();
+            d = makeCard({{"GAME/" + std::string(n.begin(), n.end()), std::move(d)}, {"AUTORUN.GPM", {}}});
+            copy += ".smc";
+        }
         std::error_code ec;
         const bool original = fs::equivalent(p, copy, ec);
         if (!original && fs::exists(copy, ec)) if (std::vector<u8> s = slurp(copy); s.size() == d.size()) d = std::move(s);
         save();
-        if (!gp->card().load(std::move(d))) { say("Not a GP32 firmware (512 KB) or .smc card image"); return; }
+        if (!gp->card().load(std::move(d))) { say("Not a GP32 card, program or firmware"); return; }
         cardFile = copy;
         const std::u8string stem = p.stem().u8string();
         cardName.assign(stem.begin(), stem.end());
@@ -127,6 +142,14 @@ struct App {
                 switch (e.key.key) {
                     case SDLK_F1: choose(); break;
                     case SDLK_F5: save(); restart(); break;
+                    case SDLK_F2: {
+                        static const char* const names[] = {"Firmware: automatic", "Firmware: GPem's own", "Firmware: GamePark's"};
+                        firmware = original.empty() ? 1 : (firmware + 1) % 3;
+                        say(names[firmware]);
+                        save();
+                        restart();
+                        break;
+                    }
                     case SDLK_P: paused = !paused; if (paused) save(); break;
                     case SDLK_F11: SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN)); break;
                     default: break;
@@ -146,15 +169,8 @@ struct App {
     void draw() {
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
         SDL_RenderClear(renderer);
-        if (haveFirmware) {
-            SDL_UpdateTexture(screen, nullptr, gp->frame().data(), Gp32::WIDTH * 4);
-            SDL_RenderTexture(renderer, screen, nullptr, nullptr);
-        } else {
-            text(24, 60, "GPem needs a GP32 firmware dump");
-            text(24, 74, "(a 512 KB .bin file).");
-            text(24, 98, "Drop it on this window, or press F1.");
-            text(24, 122, "Then do the same with an .smc card.");
-        }
+        SDL_UpdateTexture(screen, nullptr, gp->frame().data(), Gp32::WIDTH * 4);
+        SDL_RenderTexture(renderer, screen, nullptr, nullptr);
         if (paused) text(136, 116, "PAUSED");
         if (SDL_GetTicks() < messageUntil) text(6, 228, message.c_str());
         SDL_RenderPresent(renderer);
@@ -186,7 +202,8 @@ int main(int argc, char** argv) {
     std::error_code ec;
     fs::create_directories(app.dir / "cards", ec);
     if (std::vector<u8> e = slurp(app.dir / "eeprom.bin"); e.size() == app.gp->eeprom().size()) app.gp->eeprom() = e;
-    app.haveFirmware = app.gp->loadFirmware(slurp(app.dir / "firmware.bin"));
+    app.original = slurp(app.dir / "firmware.bin");
+    if (app.original.size() != 0x80000) app.original.clear();
     app.restart();
     int testFrames = -1; // --frames N: exit after N frames (automated check)
     for (int i = 1; i < argc; i++) {
@@ -201,7 +218,7 @@ int main(int argc, char** argv) {
         while (SDL_PollEvent(&e)) running = app.handle(e) && running;
         const bool fast = SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_TAB];
         const Uint64 now = SDL_GetTicksNS();
-        if (app.haveFirmware && !app.paused && (fast || now >= due)) {
+        if (!app.paused && (fast || now >= due)) {
             app.gp->setButtons(app.buttons());
             for (int i = 0; i < (fast ? 4 : 1); i++) app.gp->runFrame();
             auto& a = app.gp->audio();
@@ -212,7 +229,7 @@ int main(int argc, char** argv) {
             const Uint64 step = queued < target ? 16000000 : queued > target * 2 ? 17300000 : 16666667;
             due = now > due + 100000000 ? now + step : due + step;
             if (testFrames > 0 && --testFrames == 0) running = false;
-        } else if (!app.haveFirmware || app.paused) {
+        } else if (app.paused) {
             SDL_Delay(15);
             if (testFrames > 0 && --testFrames == 0) running = false;
         } else {

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Pete Walton
 // JNI bridge: runs the console on its own thread, paced by the sound card, and
 // draws straight into the app's Surface.
+#include "../../../../core/cardimage.h"
 #include "../../../../core/gp32.h"
 #include <aaudio/AAudio.h>
 #include <android/log.h>
@@ -66,14 +67,15 @@ private:
 
 struct Engine {
     std::unique_ptr<Gp32> gp = std::make_unique<Gp32>();
-    std::mutex machine;                       // guards gp, cardPath, eepromPath
+    std::mutex machine;                       // guards gp, original and the paths
     std::string cardPath, eepromPath;
+    std::vector<u8> original;                 // a GamePark firmware dump, if there is one
     std::vector<u8> savedEeprom;
     std::mutex saving;
 
     std::mutex state;
     std::condition_variable wake;
-    bool running = false, firmware = false;
+    bool running = false;
     std::atomic<bool> stop{false};
     std::thread thread;
 
@@ -156,11 +158,11 @@ struct Engine {
         while (!stop) {
             {
                 std::unique_lock<std::mutex> l(state);
-                if (!(running && firmware)) {
+                if (!running) {
                     l.unlock();
                     closeAudio();
                     l.lock();
-                    wake.wait(l, [this] { return stop || (running && firmware); });
+                    wake.wait(l, [this] { return stop || running; });
                     if (stop) break;
                     l.unlock();
                     openAudio();
@@ -247,11 +249,26 @@ std::string text(JNIEnv* env, jstring s) {
 
 JNI(jboolean, loadFirmware)(JNIEnv* env, jobject, jstring path) {
     Engine& e = engine();
-    const std::vector<u8> d = slurp(text(env, path));
-    bool ok;
-    { std::lock_guard<std::mutex> l(e.machine); ok = e.gp->loadFirmware(d); }
-    if (ok) { { std::lock_guard<std::mutex> l(e.state); e.firmware = true; } e.wake.notify_all(); }
-    return ok;
+    std::vector<u8> d = slurp(text(env, path));
+    if (d.size() != 0x80000) return false;
+    std::lock_guard<std::mutex> l(e.machine);
+    e.original = std::move(d);
+    return true;
+}
+
+// Makes a card image from files. names[i] is where files[i] goes on the card; "" is an empty file.
+JNI(jboolean, makeCard)(JNIEnv* env, jobject, jobjectArray names, jobjectArray files, jstring out) {
+    std::vector<CardFile> list;
+    for (jsize i = 0; i < env->GetArrayLength(names); i++) {
+        auto n = static_cast<jstring>(env->GetObjectArrayElement(names, i));
+        auto f = static_cast<jstring>(env->GetObjectArrayElement(files, i));
+        const std::string from = text(env, f);
+        list.push_back({text(env, n), from.empty() ? std::vector<u8>() : slurp(from)});
+        env->DeleteLocalRef(n);
+        env->DeleteLocalRef(f);
+    }
+    const std::vector<u8> card = makeCard(list);
+    return !card.empty() && spit(text(env, out), card);
 }
 
 JNI(void, loadEeprom)(JNIEnv* env, jobject, jstring path) {
@@ -274,12 +291,17 @@ JNI(jboolean, insertCard)(JNIEnv* env, jobject, jstring path, jstring savePath) 
     return true;
 }
 
-JNI(void, reset)(JNIEnv*, jobject, jint y, jint mo, jint d, jint h, jint mi, jint s, jint holdB) {
+// Switches on. firmware: 0 whichever suits the card, 1 GPem's own, 2 the original.
+// Returns whether the original is in use.
+JNI(jboolean, reset)(JNIEnv*, jobject, jint firmware, jint y, jint mo, jint d, jint h, jint mi, jint s, jint holdB) {
     Engine& e = engine();
     std::lock_guard<std::mutex> l(e.machine);
+    const bool real = !e.original.empty() && (firmware == 2 || (firmware == 0 && e.gp->card().hasProtectedGame()));
+    if (!real || !e.gp->loadFirmware(e.original)) e.gp->useOwnFirmware();
     e.gp->reset();
     e.gp->setTime(y, mo, d, h, mi, s);
-    e.holdFrames = holdB;
+    e.holdFrames = real ? holdB : 0;
+    return real;
 }
 
 JNI(void, setRunning)(JNIEnv*, jobject, jboolean on) {

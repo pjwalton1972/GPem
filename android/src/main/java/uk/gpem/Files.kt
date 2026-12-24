@@ -49,35 +49,67 @@ class Folders(private val context: Context) {
 
         fun kind(name: String, size: Long): Kind? = when {
             name.endsWith(".smc", true) -> Kind.CARD
+            name.endsWith(".fxe", true) || name.endsWith(".gxb", true) -> Kind.PROGRAM
             name.endsWith(".bin", true) && size == FIRMWARE_SIZE -> Kind.FIRMWARE
             else -> null
         }
 
+        /** The cards, programs and firmware inside a zip. */
+        fun inside(zip: File): List<Item> = try {
+            ZipFile(zip).use { z ->
+                usable(z).mapNotNull { e -> kind(e.name, e.size)?.let { Item(safeName(e.name), it, zip, e.name) } }
+                    .sortedBy { it.name.lowercase() }
+            }
+        } catch (e: Exception) { emptyList() }
+
+        private fun usable(z: ZipFile): List<ZipEntry> = z.entries().asSequence().filter { e: ZipEntry ->
+            !e.isDirectory && !e.name.contains("__MACOSX") && !e.name.substringAfterLast('/').startsWith(".") && !e.name.split('/', '\\').contains("..")
+        }.toList()
+
         /** Why a zip has nothing for us, in words that help. */
         fun whyEmpty(zip: File): String = try {
             ZipFile(zip).use { z ->
-                val names = z.entries().asSequence().filter { !it.isDirectory }.map { it.name.lowercase() }.toList()
+                val names = usable(z).map { it.name.lowercase() }
                 when {
-                    names.any { it.endsWith(".fxe") || it.endsWith(".gxb") } ->
-                        "That zip holds a GP32 program (.fxe), not a ROM. GPem needs a firmware dump, a 512 KB .bin file, or a game card, an .smc file"
                     names.any { it.endsWith(".bin") } -> "The .bin in that zip isn't 512 KB, so it isn't a whole GP32 firmware"
                     names.any { it.endsWith(".zip") } -> "There's another zip inside that one: unpack it first"
-                    else -> "No GP32 card (.smc) or firmware (.bin) in that zip"
+                    else -> "No GP32 card (.smc), program (.fxe, .gxb) or firmware (.bin) in that zip"
                 }
             }
         } catch (e: Exception) { "Couldn't read that zip: it may be damaged or only partly copied" }
+    }
 
-        /** The cards and firmware inside a zip. */
-        fun inside(zip: File): List<Item> = try {
-            ZipFile(zip).use { z ->
-                z.entries().asSequence().filter { e: ZipEntry -> !e.isDirectory && !e.name.contains("__MACOSX") }
-                    .mapNotNull { e -> kind(e.name, e.size)?.let { Item(safeName(e.name), it, zip, e.name) } }
-                    .sortedBy { it.name.lowercase() }.toList()
+    /**
+     * Makes a card from a program, or from a whole zip of one: programs often need the files
+     * that came with them. A zip laid out like a card keeps its folders; anything else goes in GAME.
+     */
+    fun cardFrom(item: Item): File? {
+        val dir = File(context.cacheDir, "card").apply { deleteRecursively(); mkdirs() }
+        val names = mutableListOf("AUTORUN.GPM")
+        val files = mutableListOf("")
+        if (item.kind == Kind.PROGRAM && item.entry == null) {
+            names += "GAME/" + item.name
+            files += item.file.path
+        } else ZipFile(item.file).use { z ->
+            val entries = usable(z)
+            // One folder around everything is just how it was zipped.
+            val tops = entries.map { it.name.substringBefore('/', "") }.distinct()
+            val wrap = tops.singleOrNull()?.takeIf { it.isNotEmpty() && it.uppercase() !in CARD_FOLDERS }?.let { "$it/" } ?: ""
+            val asCard = entries.any { it.name.removePrefix(wrap).substringBefore('/', "").uppercase() in CARD_FOLDERS }
+            for ((i, e) in entries.withIndex()) {
+                val f = File(dir, "$i")
+                z.getInputStream(e).use { s -> f.outputStream().use { o -> s.copyTo(o, 1 shl 16) } }
+                names += (if (asCard) "" else "GAME/") + e.name.removePrefix(wrap)
+                files += f.path
             }
-        } catch (e: Exception) { emptyList() }
+        }
+        val card = File(dir, "card.smc")
+        return if (Native.makeCard(names.toTypedArray(), files.toTypedArray(), card.path)) card else null
     }
 }
 
-enum class Kind { UP, FOLDER, ZIP, CARD, FIRMWARE }
+private val CARD_FOLDERS = setOf("GAME", "GPMM", "GPETC", "GPSYS", "MP3")
+
+enum class Kind { UP, FOLDER, ZIP, CARD, PROGRAM, FIRMWARE }
 
 class Item(val name: String, val kind: Kind, val file: File, val entry: String? = null)

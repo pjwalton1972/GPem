@@ -53,7 +53,9 @@ class MainActivity : Activity() {
 
     private var second: SecondScreen? = null
     private var resumed = false
-    private var haveFirmware = false
+    private var haveOriginal = false // a GamePark firmware is installed
+    private var usingOriginal = false
+    private var switchedOn = false
     private var started = false      // storage is open and the console set up
     private var busy = false         // copying a card in
     private var card = ""            // name of the card inserted
@@ -154,7 +156,7 @@ class MainActivity : Activity() {
         var n = 0
         override fun run() {
             handler.postDelayed(this, 1000)
-            speed.visibility = if (prefs.getBoolean("speed", false) && haveFirmware && panel.visibility != View.VISIBLE) View.VISIBLE else View.GONE
+            speed.visibility = if (prefs.getBoolean("speed", false) && panel.visibility != View.VISIBLE) View.VISIBLE else View.GONE
             speed.text = speedText()
             // Games write to the card as you play: keep up with them, off the main thread.
             if (started && ++n % 10 == 0) thread { Native.save() }
@@ -170,7 +172,7 @@ class MainActivity : Activity() {
         if (!Native.save()) toast("Couldn't write the saves in ${folders.saves}")
     }
 
-    private fun updateRunning() = Native.setRunning(resumed && haveFirmware && !busy && panel.visibility != View.VISIBLE)
+    private fun updateRunning() = Native.setRunning(resumed && switchedOn && !busy && panel.visibility != View.VISIBLE)
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
 
@@ -181,7 +183,7 @@ class MainActivity : Activity() {
 
     private fun askForStorage() {
         panelBack = { finish() }
-        showPanel("Welcome to GPem", "GPem reads your GP32 firmware and cards from this device's storage, and keeps saves in a GPem folder there. It needs your permission to do that.", listOf(
+        showPanel("Welcome to GPem", "GPem opens GP32 games and programs from this device's storage, and keeps saves in a GPem folder there. It needs your permission to do that.", listOf(
             Row("Allow access to files") {
                 if (Build.VERSION.SDK_INT >= 30) {
                     val ours = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))
@@ -202,14 +204,16 @@ class MainActivity : Activity() {
         started = true
         folders.make()
         Native.loadEeprom(folders.eeprom.path)
-        haveFirmware = folders.firmware.exists() && Native.loadFirmware(folders.firmware.path)
-        if (!haveFirmware) { browse(folders.root); return }
-        closePanel()
+        haveOriginal = folders.firmware.exists() && Native.loadFirmware(folders.firmware.path)
         val last = prefs.getString("card", null)?.let { File(it) }
         when {
-            pendingOpen != null -> openPending()
-            last != null && last.exists() -> insert(Item(prefs.getString("cardName", last.name)!!, Kind.CARD, last, prefs.getString("cardEntry", null)))
-            else -> restart()
+            pendingOpen != null -> { closePanel(); openPending() }
+            last != null && last.exists() -> {
+                closePanel()
+                val kind = runCatching { Kind.valueOf(prefs.getString("cardKind", "")!!) }.getOrDefault(Kind.CARD)
+                insert(Item(prefs.getString("cardName", last.name)!!, kind, last, prefs.getString("cardEntry", null)))
+            }
+            else -> { restart(); browse(folders.root) }
         }
         updateRunning()
     }
@@ -245,8 +249,9 @@ class MainActivity : Activity() {
 
     private fun restart() {
         val c = Calendar.getInstance()
-        Native.reset(c[Calendar.YEAR], c[Calendar.MONTH] + 1, c[Calendar.DAY_OF_MONTH], c[Calendar.HOUR_OF_DAY], c[Calendar.MINUTE], c[Calendar.SECOND],
+        usingOriginal = Native.reset(prefs.getInt("firmware", 0), c[Calendar.YEAR], c[Calendar.MONTH] + 1, c[Calendar.DAY_OF_MONTH], c[Calendar.HOUR_OF_DAY], c[Calendar.MINUTE], c[Calendar.SECOND],
             if (prefs.getBoolean("holdB", true)) 40 else 0)
+        switchedOn = true
     }
 
     private fun choose(item: Item) {
@@ -254,17 +259,21 @@ class MainActivity : Activity() {
             Kind.UP, Kind.FOLDER -> browse(item.file)
             Kind.ZIP -> {
                 val inside = Folders.inside(item.file)
-                when (inside.size) {
-                    0 -> panel.setNote(Folders.whyEmpty(item.file)).also { if (panel.visibility != View.VISIBLE) toast(Folders.whyEmpty(item.file)) }
-                    1 -> choose(inside[0])
+                val others = inside.filter { it.kind != Kind.PROGRAM }
+                val programs = inside.size > others.size
+                when {
+                    inside.isEmpty() -> { val why = Folders.whyEmpty(item.file); if (panel.visibility == View.VISIBLE) panel.setNote(why) else toast(why) }
+                    others.isEmpty() -> insert(item)
+                    others.size == 1 && !programs -> choose(others[0])
                     else -> {
                         panelBack = { browse(item.file.parentFile ?: folders.root) }
-                        showPanel(item.name, "Choose one", inside.map { i -> Row(i.name, label(i)) { choose(i) } })
+                        showPanel(item.name, "Choose one", others.map { i -> Row(i.name, label(i)) { choose(i) } } +
+                            if (programs) listOf(Row("The programs in this zip", "Put on a card together") { insert(item) }) else emptyList())
                     }
                 }
             }
             Kind.FIRMWARE -> installFirmware(item)
-            Kind.CARD -> if (haveFirmware) insert(item) else { toast("Choose your GP32 firmware first, then the game"); if (panel.visibility != View.VISIBLE) browse(folders.root) }
+            Kind.CARD, Kind.PROGRAM -> insert(item)
         }
     }
 
@@ -276,26 +285,21 @@ class MainActivity : Activity() {
             true
         }.getOrDefault(false)
         if (!ok) { toast("Couldn't use that firmware"); return }
-        val first = !haveFirmware
-        haveFirmware = true
+        haveOriginal = true
         restart()
-        if (first && card.isEmpty()) {
-            toast("Firmware installed. Now choose a game card")
-            browse(browsing ?: folders.root)
-        } else {
-            closePanel()
-            toast("Firmware installed")
-        }
+        toast("GamePark firmware installed. GPem uses it for the games that need it")
+        if (card.isEmpty()) browse(browsing ?: folders.root) else closePanel()
     }
 
     private fun insert(item: Item) {
         busy = true
         updateRunning()
-        val saved = File(folders.saves, item.name)
+        val saved = File(folders.saves, if (item.kind == Kind.CARD) item.name else item.name + ".smc")
         thread {
             val ok = runCatching {
                 val source = when {
                     saved.exists() -> saved
+                    item.kind != Kind.CARD -> folders.cardFrom(item) ?: return@runCatching false
                     item.entry != null -> folders.extract(item.file, item.entry)
                     else -> item.file
                 }
@@ -305,11 +309,11 @@ class MainActivity : Activity() {
                 busy = false
                 if (ok) {
                     card = item.name.substringBeforeLast('.')
-                    prefs.edit().putString("card", item.file.path).putString("cardName", item.name).putString("cardEntry", item.entry).apply()
+                    prefs.edit().putString("card", item.file.path).putString("cardName", item.name).putString("cardEntry", item.entry).putString("cardKind", item.kind.name).apply()
                     restart()
                     closePanel()
                 } else {
-                    toast("${item.name} isn't a GP32 card image GPem can read")
+                    toast("GPem couldn't read ${item.name}, or it's too big for a card")
                     if (card.isEmpty() && panel.visibility != View.VISIBLE) restart()
                 }
                 updateRunning()
@@ -332,7 +336,7 @@ class MainActivity : Activity() {
 
     private fun openMenu(select: Int = 0) {
         if (!started) return
-        panelBack = { if (haveFirmware) closePanel() }
+        panelBack = { closePanel() }
         if (panel.visibility != View.VISIBLE) save()
         val touch = prefs.getString("touch", "auto") ?: "auto"
         val rows = mutableListOf<Row>()
@@ -341,9 +345,9 @@ class MainActivity : Activity() {
             val on = prefs.getBoolean(key, default)
             rows += Row("$title: ${if (on) "on" else "off"}", detail) { prefs.edit().putBoolean(key, !on).apply(); changed(); again() }
         }
-        if (haveFirmware) rows += Row("Resume") { closePanel() }
-        rows += Row("Open a card or firmware", "Games (.smc), firmware (.bin), or a zip of either") { browse(browsing ?: folders.root) }
-        if (haveFirmware) rows += Row("Reset the GP32") { restart(); closePanel() }
+        rows += Row("Resume") { closePanel() }
+        rows += Row("Open", "Cards (.smc), programs (.fxe, .gxb), firmware (.bin), or a zip of them") { browse(browsing ?: folders.root) }
+        rows += Row("Reset the GP32") { restart(); closePanel() }
         rows += Row("Fast forward: ${if (menuFast) "on" else "off"}", "Or hold R2") { menuFast = !menuFast; sendButtons(); again() }
         rows += Row("Picture: ${screen.fit.label}") {
             screen.fit = Fit.entries[(screen.fit.ordinal + 1) % Fit.entries.size]
@@ -357,15 +361,23 @@ class MainActivity : Activity() {
             again()
         }
         toggle("Swap A and B", "swapAB", false, "If your controller has them the other way round")
-        toggle("Hold B at switch-on", "holdB", true, "Goes past a multi-firmware's boot selector to the GamePark menu")
+        if (haveOriginal) {
+            val which = prefs.getInt("firmware", 0)
+            rows += Row("Firmware: " + listOf("automatic", "GPem's own", "GamePark's")[which], "Automatic uses GamePark's only for games that need it. Resets the GP32") {
+                prefs.edit().putInt("firmware", (which + 1) % 3).apply()
+                restart()
+                again()
+            }
+            toggle("Hold B at switch-on", "holdB", true, "Takes a GamePark multi-firmware past its boot selector")
+        }
         toggle("Show speed", "speed", false)
         rows += Row("Close GPem") { finish() }
         val v = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""
-        val about = listOf(card, if (haveFirmware) "Last speed: " + speedText() else "").filter { it.isNotEmpty() }.joinToString("\n")
+        val about = listOf(card, (if (usingOriginal) "GamePark firmware" else "GPem firmware"), "Last speed: " + speedText()).filter { it.isNotEmpty() }.joinToString("\n")
         showPanel("GPem $v", about, rows, select)
     }
 
-    private fun label(i: Item) = when (i.kind) { Kind.CARD -> "Game card"; Kind.FIRMWARE -> "Firmware"; Kind.ZIP -> "Zip"; else -> "" }
+    private fun label(i: Item) = when (i.kind) { Kind.CARD -> "Game card"; Kind.PROGRAM -> "Program"; Kind.FIRMWARE -> "Firmware"; Kind.ZIP -> "Zip"; else -> "" }
 
     /** GPem's own file browser. */
     private fun browse(dir: File) {
@@ -383,9 +395,8 @@ class MainActivity : Activity() {
             val item = Item(f.name, kind, f)
             rows += Row(f.name, label(item)) { choose(item) }
         }
-        panelBack = { if (haveFirmware) openMenu() else if (!atTop) dir.parentFile?.let { browse(it) } else finish() }
-        val what = if (haveFirmware) "Choose a game card (.smc), or a zip with one in"
-            else "First, choose your GP32 firmware: a 512 KB .bin file, or a zip with one in"
+        panelBack = { openMenu() }
+        val what = "Choose a game: a card (.smc), a program (.fxe or .gxb), or a zip. GamePark's own games also need a GP32 firmware (a 512 KB .bin), which goes in the same way"
         showPanel(dir.path, what, rows, if (rows.size > firstFile) firstFile else if (rows.size > 1 && !atTop) 1 else 0)
     }
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
-// A 512 KB "firmware" of GPem's own, for automated tests: a colour gradient, a box
+// A GP32 program of GPem's own, for automated tests: a colour gradient, a box
 // moved by the D-pad, a light for each button and a tone from the sound hardware.
 // Build: tests/testrom/build.sh
 typedef unsigned int u32;

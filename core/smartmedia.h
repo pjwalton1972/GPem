@@ -20,6 +20,9 @@ public:
     // The image including any writes, ready to be saved.
     const std::vector<u8>& image() const { return image_; }
 
+    // Whether a protected GamePark game (.GXE) is on it: those need an original firmware.
+    bool hasProtectedGame() const;
+
     void command(u8 v);
     void address(u8 v);
     void write(u8 v);
@@ -35,7 +38,7 @@ private:
     u32 pages_ = 0, pagesPerBlock_ = 32, rowCycles_ = 2;
     State state_ = State::Idle;
     u32 area_ = 0, col_ = 0, row_ = 0, addr_ = 0;
-    bool uidMode_ = false, dirty_ = false;
+    bool uidMode_ = false, uidRead_ = false, dirty_ = false;
     u8 status_ = 0xC0;
 };
 
