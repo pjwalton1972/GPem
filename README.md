@@ -28,11 +28,12 @@ Changes to a card are saved to a copy in GPem's own settings folder. Your origin
 
 Open a `.gpe`, on its own (its whole folder goes with it) or in a zip. No firmware is needed: the GP2X runs Linux, and
 GPem answers its programs' system calls itself. What programs save goes in a `gp2x` folder, and the originals aren't touched.
-C and V are X and Y, Space the stick's click, = and - the volume.
+C and V are X and Y, Space the stick's click, = and - the volume. The picture is the F200's touchscreen: touch it, or use the
+mouse on a computer. (Its clock can start up to 20 minutes out, as SDL for the GP2X can't read the touchscreen at some times.)
 
 This is new. Working: programs on their own and with shared libraries (GPem has its own builds of SDL and the rest: see
-`gp2x`), threads, sound, the frame buffer, the second processor (ARM940T), video layers and basic 2D graphics hardware. Not yet: the
-F200's touchscreen, save states.
+`gp2x`), threads, sound, the frame buffer, the second processor (ARM940T), video layers, basic 2D graphics hardware
+and the touchscreen. Not yet: save states.
 
 ## Windows, macOS and Linux
 

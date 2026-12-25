@@ -91,6 +91,8 @@ struct Engine {
     std::atomic<int> scale{1};
 
     std::atomic<u32> buttons{0};
+    std::atomic<int> touch{-1}, tap{-1};      // on the GP2X's screen, x | y << 16; and where a new one began
+    std::atomic<bool> touchable{false};
     std::atomic<int> holdFrames{0};
     std::atomic<bool> fast{false}, audioLost{false};
     std::atomic<float> frameMs{0}, fps{0};
@@ -194,12 +196,18 @@ struct Engine {
                 std::lock_guard<std::mutex> l(machine);
                 u32 b = buttons;
                 if (holdFrames > 0) { holdFrames--; b |= Gp32::B; }
-                if (x2) { x2->setButtons(Gp2x::fromPad(b)); x2->runFrame(); }
+                if (x2) {
+                    const int began = tap.exchange(-1), at = began >= 0 ? began : touch.load(); // however quick, it's seen
+                    x2->setTouch(at >= 0, at & 0xFFFF, at >> 16);
+                    x2->setButtons(Gp2x::fromPad(b));
+                    x2->runFrame();
+                }
                 else { gp->setButtons(b); gp->runFrame(); }
                 auto& a = x2 ? x2->audio() : gp->audio();
                 if (!fast || ring.queued() < 2000) ring.push(a.data(), u32(a.size() / 2));
                 a.clear();
                 (x2 ? x2->trace : gp->trace).clear();
+                touchable = x2 && x2->usesTouch();
                 picture = x2 ? x2->frame() : gp->frame();
             }
             spent += std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
@@ -339,6 +347,14 @@ JNI(jboolean, setRecompiler)(JNIEnv*, jobject, jboolean on) {
     if (e.x2) e.x2->useRecompiler(on);
     return e.gp->cpu().recompiling();
 }
+
+JNI(void, setTouch)(JNIEnv*, jobject, jint x, jint y) {
+    Engine& e = engine();
+    const int at = x < 0 ? -1 : x | y << 16;
+    if (e.touch.exchange(at) < 0 && at >= 0) e.tap = at;
+}
+
+JNI(jboolean, usesTouch)(JNIEnv*, jobject) { return engine().touchable; }
 
 JNI(jboolean, gp2xRunning)(JNIEnv*, jobject) {
     Engine& e = engine();

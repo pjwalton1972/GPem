@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
 // Runs a GP2X program with no window. Args: folder, program in it, output prefix, frame:key...
-// where key is a button or "shot".
+// where key is a button, "shot", or touch-x-y.
 #include "../core/gp2x_files.h"
 #include <chrono>
 #include <cstdio>
@@ -20,18 +20,23 @@ int main(int argc, char** argv) {
     const fs::path root = argv[1];
     addFolder(*g, root);
     if (const char* libs = std::getenv("GPEM_LIBS")) addLibraries(*g, libs);
+    else if (fs::exists("gp2x/lib")) addLibraries(*g, "gp2x/lib");
     static const std::map<std::string, u32> names = {{"UP",1},{"LEFT",2},{"DOWN",4},{"RIGHT",8},{"START",16},{"SELECT",32},{"L",64},{"R",128},{"A",256},{"B",512},{"X",1024},{"Y",2048},{"STICK",0x4000}};
     std::multimap<int, u32> down;
     std::set<int> shots;
+    std::map<int, std::pair<int, int>> touches; // for 8 frames, or until the next
     int last = 0;
     for (int i = 4; i < argc; i++) {
         const std::string s = argv[i], k = s.substr(s.find(':') + 1);
         const int f = std::atoi(s.c_str());
         last = std::max(last, f + 1);
-        if (k == "shot") shots.insert(f); else down.insert({f, names.at(k)});
+        int x, y;
+        if (std::sscanf(k.c_str(), "touch-%d-%d", &x, &y) == 2) touches[f] = {x, y};
+        else if (k == "shot") shots.insert(f); else down.insert({f, names.at(k)});
     }
     if (std::getenv("GPEM_INTERPRET")) g->useRecompiler(false);
     const bool hashes = std::getenv("GPEM_HASHES"); // to compare the recompiler with the interpreter
+    if (const char* t = std::getenv("GPEM_TIME")) g->setTime(std::atoll(t));
     const bool started = g->start(std::string("/mnt/sd/") + argv[2]);
     const auto t0 = std::chrono::steady_clock::now();
     size_t samples = 0;
@@ -41,6 +46,8 @@ int main(int argc, char** argv) {
         u32 b = 0;
         for (auto& [at, k] : down) if (f >= at && f < at + 8) b |= k;
         g->setButtons(b);
+        if (const auto t = touches.upper_bound(f); t != touches.begin() && f < std::prev(t)->first + 8) g->setTouch(true, std::prev(t)->second.first, std::prev(t)->second.second);
+        else g->setTouch(false);
         g->runFrame();
         if (hashes) {
             u64 h = 14695981039346656037ull;

@@ -89,7 +89,7 @@ class MainActivity : Activity() {
 
         root = FrameLayout(this)
         root.setBackgroundColor(Color.BLACK)
-        controls = TouchControls(this, { touchButtons = it; sendButtons() }, { openMenu() }, { padSeen = false; updateControls() })
+        controls = TouchControls(this, { touchButtons = it; sendButtons() }, { openMenu() }, { padSeen = false; updateControls() }, ::touchGame)
         screen = GameScreen(this) { arrange() }
         screen.fit = runCatching { Fit.valueOf(prefs.getString("fit", "")!!) }.getOrDefault(Fit.SHARP)
         speed = TextView(this).apply {
@@ -378,13 +378,16 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------------ menu and browser
 
+    @Volatile private var shows = 0 // how many panels there have been, to tell when one has been replaced
     private fun showPanel(title: String, text: String, rows: List<Row>, select: Int = 0) {
+        shows++
         releaseAll()
         panel.show(title, text, rows, select)
         updateRunning()
     }
 
     private fun closePanel() {
+        shows++
         panel.visibility = View.GONE
         updateRunning()
     }
@@ -402,6 +405,7 @@ class MainActivity : Activity() {
         }
         rows += Row("Resume") { closePanel() }
         rows += Row("Open", "GP32 cards (.smc), programs (.fxe, .gxb) and firmware (.bin), GP2X programs (.gpe), or a zip of them") { browse(browsing ?: folders.root) }
+        rows += Row("GP2X programs", "Finds those on this device. GPem becomes a GP2X when you open one, and a GP32 again when you open one of its games") { findGp2x() }
         rows += Row(if (gp2x != null) "Reset the GP2X" else "Reset the GP32") { reset() }
         if (card.isNotEmpty() && gp2x == null) { // states don't cover the GP2X yet
             rows += Row("Save state", "Keep this exact moment, to come back to") { openStates(true) }
@@ -472,6 +476,23 @@ class MainActivity : Activity() {
 
     private fun label(i: Item) = when (i.kind) { Kind.CARD -> "Game card"; Kind.PROGRAM -> "Program"; Kind.FIRMWARE -> "Firmware"; Kind.ZIP -> "Zip"; Kind.GP2X -> "GP2X program"; else -> "" }
 
+    /** Lists every GP2X program on the device's storage. */
+    private fun findGp2x() {
+        val none = "The GP2X has no menu of its own here: it starts when you open a program for it. That's a .gpe file with its folder, or a zip with one inside."
+        panelBack = { openMenu() }
+        showPanel("GP2X programs", "Looking...", listOf(Row("Back") { openMenu() }))
+        val mine = shows
+        thread {
+            val found = runCatching { folders.findGp2x { mine != shows } }.getOrDefault(emptyList())
+            runOnUiThread {
+                if (mine != shows || panel.visibility != View.VISIBLE) return@runOnUiThread // it's been left
+                panelBack = { openMenu() }
+                val rows = found.map { i -> Row(i.name.substringBeforeLast('.'), folders.where(i)) { choose(i) } }
+                showPanel("GP2X programs", if (found.isEmpty()) "$none\n\nNone was found. Copy some to the GPem folder, or look for one yourself" else "", rows + Row("Look in the folders") { browse(browsing ?: folders.root) })
+            }
+        }
+    }
+
     /** GPem's own file browser. */
     private fun browse(dir: File) {
         browsing = dir
@@ -507,6 +528,7 @@ class MainActivity : Activity() {
                 second?.dismiss()
                 second = null
                 root.addView(screen, 0, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+                screen.onTouch = null
             }
             return
         }
@@ -518,11 +540,21 @@ class MainActivity : Activity() {
         try {
             s.show()
             second = s
+            screen.onTouch = { x, y, down -> touchGame(x, y, down) }
         } catch (e: WindowManager.InvalidDisplayException) {
             holder.removeView(screen)
             second = null
             root.addView(screen, 0)
         }
+    }
+
+    /** Touches on the picture go to the GP2X's touchscreen. Returns whether the program uses it. */
+    private fun touchGame(x: Float, y: Float, down: Boolean): Boolean {
+        if (!down) { Native.setTouch(-1, 0); return true }
+        val p = screen.picture
+        if (gp2x == null || p.isEmpty || panel.visibility == View.VISIBLE || !Native.usesTouch()) return false
+        Native.setTouch(((x - p.left) * 320 / p.width()).toInt().coerceIn(0, 319), ((y - p.top) * 240 / p.height()).toInt().coerceIn(0, 239))
+        return true
     }
 
     private fun arrange() {
@@ -549,6 +581,8 @@ class MainActivity : Activity() {
         keyButtons = 0
         stickButtons = 0
         triggerFast = false
+        controls.liftGame()
+        Native.setTouch(-1, 0)
         sendButtons()
     }
 

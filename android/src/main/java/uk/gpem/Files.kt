@@ -32,6 +32,32 @@ class Folders(private val context: Context) {
         return (listOf(Environment.getExternalStorageDirectory()) + found).distinct()
     }
 
+    /** All the GP2X programs in storage, zipped or not. Leaves other apps' folders alone. */
+    fun findGp2x(stop: () -> Boolean): List<Item> {
+        val found = mutableListOf<Item>()
+        val until = System.currentTimeMillis() + 20000
+        val ours = gp2xSaves("").path.trimEnd('/')
+        fun look(dir: File, depth: Int) {
+            for (f in dir.listFiles().orEmpty().sortedBy { it.name.lowercase() }) {
+                if (stop() || found.size >= 500 || System.currentTimeMillis() > until) return
+                if (f.name.startsWith(".")) continue
+                if (f.isDirectory) { if (depth < 8 && f.path != ours && !(depth == 0 && f.name == "Android")) look(f, depth + 1) }
+                else if (f.name.endsWith(".gpe", true)) found += Item(f.name, Kind.GP2X, f)
+                else if (f.name.endsWith(".zip", true)) found += inside(f).filter { it.kind == Kind.GP2X }
+            }
+        }
+        look(root, 1) // ours first
+        for (v in volumes()) look(v, 0)
+        return found.distinctBy { it.file.path + "\n" + it.entry }.sortedBy { it.name.lowercase() }
+    }
+
+    /** Where a file is, short enough to read. */
+    fun where(i: Item): String {
+        val v = volumes().firstOrNull { i.file.path.startsWith(it.path + "/") }
+        val path = if (v == null) i.file.path else i.file.path.removePrefix(v.path + "/")
+        return if (i.entry != null) path else path.substringBeforeLast('/', "")
+    }
+
     /** Copies a zip's file out, so that the core can read it. */
     fun extract(zip: File, entry: String): File {
         val name = safeName(entry)

@@ -20,6 +20,7 @@ void Gp2x::reset() {
     paletteAt_ = 0;
     sound = {};
     problem_.clear();
+    touchUsed_ = touching_ = touchLifted_ = false;
     trace.clear();
     time_ = frameStart_ = 0;
     // As the kernel leaves things: 200 MHz, and a 16-bit screen on /dev/fb0.
@@ -119,6 +120,26 @@ u32 Gp2x::buttonBits() const {
     const u32 b = buttons_;
     return stick[b & 15] | (b & START) << 4 | (b & SELECT) << 4 | (b & (L | R)) << 4 | (b & (A | B | X | Y)) << 4 |
            (b & VOLUP) << 4 | (b & VOLDOWN) << 4 | (b & STICK) << 4;
+}
+
+void Gp2x::setTouch(bool down, int x, int y) {
+    if (down) {
+        if (!touching_) touchReads_ = 0;
+        touching_ = true;
+        touchLifted_ = false;
+        touchX_ = std::clamp(x, 0, WIDTH - 1);
+        touchY_ = std::clamp(y, 0, HEIGHT - 1);
+    } else if (touching_ && !touchLifted_) {
+        touchLifted_ = true;
+        touchWait_ = 15;
+    }
+}
+
+std::array<u16, 4> Gp2x::touchSample() {
+    if (!touching_) return {};
+    touchReads_++;
+    // The middle of the pixel; y counts up from the bottom.
+    return {0xB400, static_cast<u16>(200 + (touchX_ * 2 + 1) * 3750 / 640), static_cast<u16>(200 + (479 - touchY_ * 2) * 3750 / 480), 0};
 }
 
 u16 Gp2x::ioRead(u32 a) {
@@ -406,6 +427,8 @@ void Gp2x::runFrame() {
     frameStart_ += SECOND / 60;
     playUntilNow();
     render();
+    // SDL needs to see a touch twice before it believes it.
+    if (touchLifted_ && (touchReads_ >= 3 || !--touchWait_)) touching_ = touchLifted_ = false;
 }
 
 } // namespace gpem

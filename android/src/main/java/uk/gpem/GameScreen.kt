@@ -5,6 +5,7 @@ package uk.gpem
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Rect
+import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.ViewGroup
@@ -25,6 +26,19 @@ class GameScreen(context: Context, private val placed: (Rect) -> Unit) : ViewGro
         set(v) { if (field != v) { field = Rect(v); requestLayout() } }
     var fit = Fit.SHARP
         set(v) { field = v; requestLayout() }
+
+    /** Touches, when nothing is over it to take them. */
+    var onTouch: ((Float, Float, Boolean) -> Unit)? = null
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        val tell = onTouch ?: return super.onTouchEvent(e)
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> if (e.actionMasked == MotionEvent.ACTION_MOVE || picture.contains(e.x.toInt(), e.y.toInt())) tell(e.x, e.y, true)
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> tell(0f, 0f, false)
+        }
+        return true
+    }
 
     init {
         surface.holder.addCallback(this)

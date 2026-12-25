@@ -40,6 +40,8 @@ add_test(NAME gp2x COMMAND headless2x ${CMAKE_SOURCE_DIR}/tests/testrom2x gpem-t
 set_tests_properties(gp2x PROPERTIES PASS_REGULAR_EXPRESSION "peak 6000[^a-z]*all checks passed")
 add_test(NAME gp2x-dual COMMAND headless2x ${CMAKE_SOURCE_DIR}/tests/testrom2x dual-test.gpe ${CMAKE_BINARY_DIR}/shotdual 160:shot)
 set_tests_properties(gp2x-dual PROPERTIES PASS_REGULAR_EXPRESSION "running.*all checks passed")
+add_test(NAME gp2x-touch COMMAND headless2x ${CMAKE_SOURCE_DIR}/tests/testrom2x touch.gpe ${CMAKE_BINARY_DIR}/shottouch 60:touch-0-0 80:touch-319-239 100:touch-160-120 120:shot)
+set_tests_properties(gp2x-touch PROPERTIES PASS_REGULAR_EXPRESSION "down 0 0\nup\ndown 319 239\nup\ndown 160 120\nup" ENVIRONMENT "GPEM_LIBS=${CMAKE_SOURCE_DIR}/gp2x/lib")
 foreach(kind soft hard)
   add_test(NAME gp2x-libs-${kind} COMMAND headless2x ${CMAKE_SOURCE_DIR}/tests/testrom2x libs-${kind}.gpe ${CMAKE_BINARY_DIR}/shotlibs-${kind} 120:shot)
   set_tests_properties(gp2x-libs-${kind} PROPERTIES PASS_REGULAR_EXPRESSION "running.*all checks passed" ENVIRONMENT "GPEM_LIBS=${CMAKE_SOURCE_DIR}/gp2x/lib")

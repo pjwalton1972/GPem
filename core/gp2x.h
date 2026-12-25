@@ -5,6 +5,7 @@
 #pragma once
 #include "arm9.h"
 #include "linux.h"
+#include <array>
 #include <string>
 #include <vector>
 
@@ -30,6 +31,9 @@ public:
     // The apps number the buttons as the GP32's, with these after them.
     enum Extra : u32 { PAD_X = 0x400, PAD_Y = 0x800, PAD_STICK = 0x1000, PAD_VOLUP = 0x2000, PAD_VOLDOWN = 0x4000 };
     static u32 fromPad(u32 b);
+    // The F200's touchscreen, in pixels. A tap stays down until the program has had a chance to see it.
+    void setTouch(bool down, int x = 0, int y = 0);
+    bool usesTouch() const { return touchUsed_; } // the program has opened it (all that use SDL do)
     void setTime(s64 unixTime) { linux_.setTime(unixTime); }
     const std::vector<u32>& frame() const { return frame_; } // 0xRRGGBB, WIDTH x HEIGHT
     std::vector<int16_t>& audio() { return audio_; }          // interleaved stereo; caller clears
@@ -58,6 +62,12 @@ public:
     u8* ram() { return ram_.data(); }
     CodeWatch* codeWatch() override { return &watch_; }
     void wrote(size_t pa, size_t bytes) { watch_.changed(pa, bytes); } // after writing there directly
+    // Pressure, x, y and nothing, in the units the chip gives. This is how to get pixels from
+    // them, as tslib and SDL read it from /etc/pointercal; it also suits programs that take
+    // 200 to 3950 as the edges.
+    static constexpr const char* TOUCH_CALIBRATION = "5592 0 -1118400 0 -4194 16567440 65536";
+    std::array<u16, 4> touchSample();
+    void touchWanted() { touchUsed_ = true; }
     u32 buttonBits() const; // as /dev/GPIO gives them, 1 = pressed
     void setClock(u32 pll) { io(0x910) = static_cast<u16>(pll); clockChanged(); }
     const std::string& problem() const { return problem_; } // the last thing that went wrong
@@ -115,6 +125,8 @@ private:
     u32 palette_[256] = {}, paletteAt_ = 0, blitter_[64] = {}, buttons_ = 0, tcountLatch_ = 0;
     std::vector<u32> blitFifo_;
     std::string problem_;
+    bool touchUsed_ = false, touching_ = false, touchLifted_ = false;
+    int touchX_ = 0, touchY_ = 0, touchReads_ = 0, touchWait_ = 0;
     Time time_ = 0, psPerCycle_ = 5000, frameStart_ = 0;
     u64 sliceCycles_ = 0;
     Arm9 cpu_;

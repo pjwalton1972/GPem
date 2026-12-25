@@ -33,7 +33,7 @@ void Linux::reset() {
     for (u32 a = POOL_START; a > TABLES; a -= 0x4000) tableSlots_.push_back(a - 0x4000);
     if (root_) return; // the card stays in
     root_ = newNode(Node::DIR, "/");
-    for (const char* d : {"/dev/input", "/dev/sound", "/dev/shm", "/mnt/sd", "/mnt/nand", "/mnt/ext", "/proc/self", "/tmp", "/var/tmp", "/usr/gp2x", "/usr/lib", "/etc", "/bin", "/sbin", "/usr/bin", "/root"}) makeDir(d);
+    for (const char* d : {"/dev/input", "/dev/sound", "/dev/shm", "/dev/touchscreen", "/mnt/sd", "/mnt/nand", "/mnt/ext", "/proc/self", "/tmp", "/var/tmp", "/usr/gp2x", "/usr/lib", "/etc", "/bin", "/sbin", "/usr/bin", "/root"}) makeDir(d);
     makeDir("/gpem/soft"); // libraries: see useLibraries()
     makeDir("/gpem/hard");
     const NodePtr lib = newNode(Node::LINK, "lib");
@@ -42,7 +42,7 @@ void Linux::reset() {
     static const struct { const char* path; Node::Kind kind; } devices[] = {
         {"/dev/null", Node::NUL}, {"/dev/zero", Node::ZERO}, {"/dev/tty", Node::TTY}, {"/dev/console", Node::TTY}, {"/dev/mem", Node::MEM},
         {"/dev/fb0", Node::FB}, {"/dev/GPIO", Node::GPIO}, {"/dev/dsp", Node::DSP}, {"/dev/sound/dsp", Node::DSP}, {"/dev/mixer", Node::MIXER},
-        {"/dev/sound/mixer", Node::MIXER}, {"/dev/random", Node::RANDOM}, {"/dev/urandom", Node::RANDOM}, {"/dev/batt", Node::OTHER}, {"/dev/mmuhack", Node::MMUHACK}};
+        {"/dev/sound/mixer", Node::MIXER}, {"/dev/random", Node::RANDOM}, {"/dev/urandom", Node::RANDOM}, {"/dev/batt", Node::OTHER}, {"/dev/mmuhack", Node::MMUHACK}, {"/dev/touchscreen/wm97xx", Node::TOUCH}};
     for (const auto& d : devices) addFile(d.path, std::vector<u8>{})->kind = d.kind;
     auto text = [&](const char* p, const char* s) { addFile(p, std::vector<u8>(s, s + std::strlen(s))); };
     text("/proc/cpuinfo", "Processor\t: ARM920Tid(wb) rev 0 (v4l)\nBogoMIPS\t: 99.73\nFeatures\t: swp half thumb \n\nHardware\t: MagicEye-MDK\n");
@@ -50,11 +50,19 @@ void Linux::reset() {
     text("/proc/version", "Linux version 2.4.25\n");
     text("/etc/passwd", "root:x:0:0:root:/root:/bin/sh\n");
     text("/etc/group", "root:x:0:\n");
+    text("/etc/pointercal", Gp2x::TOUCH_CALIBRATION);
+    text("/etc/ts.conf", "module_raw ucb1x00\nmodule pthres pmin=1\nmodule variance delta=30\nmodule dejitter delta=100\nmodule linear\n");
 }
 
 bool Linux::start(const std::string& path) {
     const NodePtr n = find(path);
     if (!n || n->kind != Node::FILE) return false;
+    // SDL for the GP2X never starts reading the touchscreen if the time, in microseconds, is
+    // negative as an int, as it is for half of every 71 minutes. So the clock may start up to 20
+    // minutes out. (Few GP2Xs knew the time.)
+    constexpr s64 ROUND = 4295, GOOD = 2147 - 300; // seconds, leaving 5 minutes to get going
+    const u32 us = static_cast<u32>((epoch_ + static_cast<s64>(m_.now() / Gp2x::SECOND)) * 1000000);
+    if (const s64 at = us / 1000000; at >= GOOD) epoch_ += at - GOOD < ROUND - at ? GOOD - at : ROUND - at;
     const std::string dir = path.substr(0, path.rfind('/'));
     environment_ = {"HOME=" + dir, "PATH=/bin:/sbin:/usr/bin:/usr/gp2x", "LD_LIBRARY_PATH=/lib:/usr/lib:.", "TERM=vt100", "USER=root", "PWD=" + dir};
     scriptDir_ = dir;
@@ -458,6 +466,7 @@ s32 Linux::openFile(const std::string& path, u32 flags) {
     } else if ((flags & 0xC0) == 0xC0) return E_EXIST;
     if (n->kind == Node::DIR && (flags & 3)) return E_ISDIR;
     if (n->kind == Node::MMUHACK) cacheUpperMemory();
+    if (n->kind == Node::TOUCH) m_.touchWanted();
     if ((flags & 0x200) && n->kind == Node::FILE) { n->load = nullptr; n->data.clear(); n->changed = true; }
     auto f = std::make_shared<Open>();
     f->node = n;
@@ -487,6 +496,7 @@ s32 Linux::readFile(Open& f, u32 va, u32 n) {
         }
         case Node::DIR: return E_ISDIR;
         case Node::GPIO: { const u32 b = m_.buttonBits(); n = std::min(n, 4u); return put(va, &b, n) ? static_cast<s32>(n) : E_FAULT; }
+        case Node::TOUCH: { const auto s = m_.touchSample(); return put(va, s.data(), 8) ? 8 : E_FAULT; } // one at a time, whatever's asked for
         case Node::MEM: case Node::FB: {
             const u64 pa = f.at + (f.node->kind == Node::FB ? Gp2x::FRAMEBUFFER : 0);
             if (pa + n > Gp2x::RAM_SIZE) return E_FAULT;

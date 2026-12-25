@@ -26,6 +26,10 @@ object Native {
     external fun setSurface(surface: Surface?)
     external fun setScale(k: Int)
     external fun setButtons(buttons: Int)
+    /** The GP2X's touchscreen, in its pixels; x is -1 when nothing's touching it. */
+    external fun setTouch(x: Int, y: Int)
+    /** Whether the program running reads the touchscreen. */
+    external fun usesTouch(): Boolean
     external fun setFast(on: Boolean)
     external fun save(): Boolean
     external fun fps(): Float

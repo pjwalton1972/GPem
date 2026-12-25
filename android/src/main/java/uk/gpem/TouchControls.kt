@@ -22,6 +22,8 @@ class TouchControls(
     private val onButtons: (Int) -> Unit,
     private val onMenu: () -> Unit,
     private val onTouch: () -> Unit,
+    /** The game's own touchscreen: where in this view, and whether it's held. Returns whether the game has one. */
+    private val onGame: (Float, Float, Boolean) -> Boolean,
 ) : View(context) {
     private class Key(val label: String, val bit: Int, val box: RectF, val round: Boolean)
 
@@ -36,6 +38,7 @@ class TouchControls(
     private var padR = 0f
     private var held = 0
     private var menuTouch = -1
+    private var gameTouch = -1
     private val cross = Path()
 
     /** Whether the buttons are drawn and work (hidden while a gamepad is in use). */
@@ -55,15 +58,19 @@ class TouchControls(
         if (area.isEmpty) return
         val portrait = area.height() > area.width()
         val m = 14 * dp
-        val u = if (portrait) min(area.width() / 6.4f, 74 * dp) else min(area.height() / 5.2f, 74 * dp)
+        // Upright, everything goes below the picture, smaller if need be, though not too small to press.
+        // It takes 4.45 u and a margin from top to bottom.
+        val room = area.bottom - maxOf(area.top, picture.bottom) - 3 * m
+        val u = if (portrait) min(area.width() / 6.4f, 74 * dp).let { min(it, maxOf(room / 4.45f, it * 0.6f)) } else min(area.height() / 5.2f, 74 * dp)
         val l = area.left + m
         val r = area.right - m
         val bottom = area.bottom - m
         padR = u * 1.25f
         val top: Float
         if (portrait) {
-            top = min(picture.bottom + m, bottom - u * 5.4f)
-            val spare = maxOf(0f, bottom - top - u * 5.4f)
+            val needs = u * 4.45f + m
+            top = min(maxOf(area.top, picture.bottom) + m, bottom - needs)
+            val spare = maxOf(0f, bottom - top - needs)
             padY = top + u * 1.0f + padR + m + spare * 0.45f
         } else {
             top = area.top + m
@@ -140,15 +147,34 @@ class TouchControls(
         invalidate()
     }
 
+    fun liftGame() {
+        if (gameTouch < 0) return
+        gameTouch = -1
+        onGame(0f, 0f, false)
+    }
+
+    private fun onButton(x: Float, y: Float) = hypot(x - padX, y - padY) < padR * 1.1f || menuBox.contains(x, y) ||
+        keys.any { x > it.box.left - 3 * dp && x < it.box.right + 3 * dp && y > it.box.top - 3 * dp && y < it.box.bottom + 3 * dp }
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val action = e.actionMasked
+        val index = e.actionIndex
+        if (action == MotionEvent.ACTION_CANCEL) { menuTouch = -1; liftGame(); press(0); return true }
+        // The picture is the GP2X's touchscreen, wherever there isn't a button on it.
+        if ((action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) && four && gameTouch < 0) {
+            val x = e.getX(index)
+            val y = e.getY(index)
+            if (lastPicture.contains(x.toInt(), y.toInt()) && !(shown && onButton(x, y)) && onGame(x, y, true)) gameTouch = e.getPointerId(index)
+        }
+        if (gameTouch >= 0) {
+            if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) && e.getPointerId(index) == gameTouch) { liftGame(); if (action == MotionEvent.ACTION_UP) { press(0); return true } }
+            else { val i = e.findPointerIndex(gameTouch); if (i < 0) liftGame() else if (action == MotionEvent.ACTION_MOVE) onGame(e.getX(i), e.getY(i), true) }
+        }
         if (!shown) {
-            if (action == MotionEvent.ACTION_DOWN) onTouch()
+            if (action == MotionEvent.ACTION_DOWN && gameTouch < 0) onTouch()
             return true
         }
-        if (action == MotionEvent.ACTION_CANCEL) { menuTouch = -1; press(0); return true }
-        val index = e.actionIndex
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
             if (menuBox.contains(e.getX(index), e.getY(index))) menuTouch = e.getPointerId(index)
         }
@@ -159,7 +185,7 @@ class TouchControls(
         }
         var b = 0
         for (i in 0 until e.pointerCount) {
-            if (i == lifting || e.getPointerId(i) == menuTouch) continue
+            if (i == lifting || e.getPointerId(i) == menuTouch || e.getPointerId(i) == gameTouch) continue
             val x = e.getX(i)
             val y = e.getY(i)
             val dx = x - padX

@@ -110,6 +110,8 @@ struct App {
     fs::path x2Saves;
     bool x2Over = false;
     bool recompile = true;
+    bool touching = false, tapped = false; // the mouse on the GP2X's touchscreen
+    float touchX = 0, touchY = 0;
     SDL_Window* window = nullptr;
     SDL_Renderer* renderer = nullptr;
     SDL_Texture* screen = nullptr;
@@ -300,6 +302,17 @@ struct App {
         if (e.type == fileEvent) { open(utf8(static_cast<const char*>(e.user.data1))); SDL_free(e.user.data1); return true; }
         switch (e.type) {
             case SDL_EVENT_QUIT: return false;
+            case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            case SDL_EVENT_MOUSE_MOTION: {
+                SDL_Event at = e;
+                SDL_ConvertEventToRenderCoordinates(renderer, &at);
+                const bool press = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+                const float x = press ? at.button.x : at.motion.x, y = press ? at.button.y : at.motion.y;
+                if (press && e.button.button == SDL_BUTTON_LEFT && x2 && !stopped() && !help && x >= 0 && x < 320 && y >= 0 && y < 240) touching = tapped = true;
+                if (touching) { touchX = x; touchY = y; }
+                break;
+            }
+            case SDL_EVENT_MOUSE_BUTTON_UP: if (e.button.button == SDL_BUTTON_LEFT) touching = false; break;
             case SDL_EVENT_DROP_FILE: open(utf8(e.drop.data)); break;
             case SDL_EVENT_GAMEPAD_ADDED: if (!pad) pad = SDL_OpenGamepad(e.gdevice.which); break;
             case SDL_EVENT_GAMEPAD_REMOVED:
@@ -372,8 +385,8 @@ struct App {
             for (int i = first; i < std::min(n, first + 19); i++) text(24, 32.f + 10.f * static_cast<float>(i - first), ((i == choice ? "> " : "  ") + label(static_cast<size_t>(i))).c_str());
         } else if (help) {
             shade();
-            static const char* const lines[] = {"Drop a game here, or press F1", "", "Arrows     D-pad", "X  Z       A  B    C  V    X  Y", "A  S       L  R    Space   Stick", "Enter      Start", "Backspace  Select", "",
-                "F1   open a card, program or zip", "F2   choose the firmware", "F5   reset", "F6   save state      F7  load it", "P    pause", "Tab  fast-forward, while held", "F11  full screen", "H    show or hide this"};
+            static const char* const lines[] = {"Drop a game here, or press F1", "", "Arrows     D-pad", "X  Z       A  B    C  V    X  Y", "A  S       L  R    Space   Stick", "Enter      Start", "Backspace  Select",
+                "Mouse      GP2X touchscreen", "F1   open a card, program or zip", "F2   choose the firmware", "F5   reset", "F6   save state      F7  load it", "P    pause", "Tab  fast-forward, while held", "F11  full screen", "H    show or hide this"};
             for (int i = 0; i < 16; i++) text(32, 36.f + 11.f * static_cast<float>(i), lines[i]);
         } else if (paused) text(136, 116, "PAUSED");
         if (SDL_GetTicks() < messageUntil) text(6, 228, message.c_str());
@@ -431,7 +444,7 @@ int main(int argc, char** argv) {
         const Uint64 now = SDL_GetTicksNS();
         if (!app.stopped() && (fast || now >= due)) {
             for (int i = 0; i < (fast ? 4 : 1); i++) {
-                if (app.x2) { app.x2->setButtons(Gp2x::fromPad(app.buttons())); app.x2->runFrame(); }
+                if (app.x2) { app.x2->setTouch(app.touching || app.tapped, int(app.touchX), int(app.touchY)); app.tapped = false; app.x2->setButtons(Gp2x::fromPad(app.buttons())); app.x2->runFrame(); }
                 else { app.gp->setButtons(app.buttons()); app.gp->runFrame(); }
             }
             if (app.x2 && !app.x2Over && !app.x2->os().running()) {

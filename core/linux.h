@@ -16,7 +16,7 @@ class Gp2x;
 
 // A file, folder or device.
 struct Node {
-    enum Kind : u8 { FILE, DIR, LINK, NUL, ZERO, TTY, MEM, FB, GPIO, DSP, MIXER, RANDOM, OTHER, MMUHACK };
+    enum Kind : u8 { FILE, DIR, LINK, NUL, ZERO, TTY, MEM, FB, GPIO, DSP, MIXER, RANDOM, OTHER, MMUHACK, TOUCH };
     Kind kind = FILE;
     std::string name, target; // target: of a link
     std::map<std::string, std::shared_ptr<Node>> children;
