@@ -42,8 +42,16 @@ class TouchControls(
     var shown = true
         set(v) { if (field != v) { field = v; press(0); invalidate() } }
 
+    /** The GP2X has X and Y buttons too. */
+    var four = false
+        set(v) { if (field != v) { field = v; press(0); arrange(lastArea, lastPicture) } }
+    private var lastArea = Rect()
+    private var lastPicture = Rect()
+
     /** Free area for the controls: the window less any cut-outs; and the picture's place. */
     fun arrange(area: Rect, picture: Rect) {
+        lastArea = area
+        lastPicture = picture
         if (area.isEmpty) return
         val portrait = area.height() > area.width()
         val m = 14 * dp
@@ -65,7 +73,17 @@ class TouchControls(
         val d = u * 0.56f
         val shoulderH = u * 0.72f
         val bx = r - u * 1.25f
-        fun circle(x: Float, y: Float) = RectF(x - d, y - d, x + d, y + d)
+        fun circle(x: Float, y: Float, d: Float) = RectF(x - d, y - d, x + d, y + d)
+        val o = u * 0.8f
+        val e = u * 0.45f
+        // As on the consoles: the GP2X has Y at the top, A left, B right and X at the bottom.
+        val face = if (four) listOf(
+            Key("Y", Gp.Y, circle(bx, padY - o, e), true), Key("X", Gp.X, circle(bx, padY + o, e), true),
+            Key("A", Gp.A, circle(bx - o, padY, e), true), Key("B", Gp.B, circle(bx + o, padY, e), true),
+        ) else listOf(
+            Key("B", Gp.B, circle(bx - u * 0.62f, padY + u * 0.5f, d), true),
+            Key("A", Gp.A, circle(bx + u * 0.62f, padY - u * 0.5f, d), true),
+        )
         val pillW = u * 1.15f
         val pillH = u * 0.5f
         val py = if (portrait) padY + padR + u * 0.45f else bottom - pillH
@@ -75,11 +93,9 @@ class TouchControls(
         keys = listOf(
             Key("L", Gp.L, RectF(l, top, l + u * 1.7f, top + shoulderH), false),
             Key("R", Gp.R, RectF(r - u * 1.7f, top, r, top + shoulderH), false),
-            Key("B", Gp.B, circle(bx - u * 0.62f, padY + u * 0.5f), true),
-            Key("A", Gp.A, circle(bx + u * 0.62f, padY - u * 0.5f), true),
             Key("SELECT", Gp.SELECT, RectF(selectX, py, selectX + pillW, py + pillH), false),
             Key("START", Gp.START, RectF(startX, py, startX + pillW, py + pillH), false),
-        )
+        ) + face
         val s = 40 * dp
         if (portrait) menuBox.set(mid - s / 2, top, mid + s / 2, top + s)
         else menuBox.set(l + u * 1.7f + m, top, l + u * 1.7f + m + s, top + s)
@@ -157,7 +173,7 @@ class TouchControls(
                 }
                 continue
             }
-            val near = 8 * dp
+            val near = (if (four) 3 else 8) * dp
             for (k in keys) if (x > k.box.left - near && x < k.box.right + near && y > k.box.top - near && y < k.box.bottom + near) b = b or k.bit
         }
         press(b)

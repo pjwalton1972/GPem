@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Pete Walton
 // GPem desktop front end (SDL3).
 #include "../core/cardimage.h"
+#include "../core/gp2x_files.h"
 #include "../core/gp32.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -13,6 +14,7 @@
 #include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <string>
@@ -74,8 +76,9 @@ public:
         if (!d.empty() && !mz_zip_reader_extract_to_mem(&z_, e.index, d.data(), d.size(), 0)) d.clear();
         return d;
     }
+    static bool isGp2x(const std::string& name) { return upper(name).ends_with(".GPE"); }
     static bool isProgram(const std::string& name) { const std::string u = upper(name); return u.ends_with(".FXE") || u.ends_with(".GXB"); }
-    static bool usable(const Entry& e) { return isProgram(e.name) || upper(e.name).ends_with(".SMC") || (upper(e.name).ends_with(".BIN") && e.size == 0x80000); }
+    static bool usable(const Entry& e) { return isProgram(e.name) || isGp2x(e.name) || upper(e.name).ends_with(".SMC") || (upper(e.name).ends_with(".BIN") && e.size == 0x80000); }
 
     // A card with everything on it: programs often need the files that came with them.
     // A zip laid out like a card keeps its folders; anything else goes in GAME.
@@ -102,6 +105,10 @@ private:
 
 struct App {
     std::unique_ptr<Gp32> gp = std::make_unique<Gp32>();
+    std::unique_ptr<Gp2x> x2;            // the GP2X, while one of its programs is in
+    std::string x2Program;
+    fs::path x2Saves;
+    bool x2Over = false;
     SDL_Window* window = nullptr;
     SDL_Renderer* renderer = nullptr;
     SDL_Texture* screen = nullptr;
@@ -114,8 +121,9 @@ struct App {
     std::vector<u8> original; // a GamePark firmware dump, if there is one
     int firmware = 0;         // 0 whichever suits the card, 1 GPem's own, 2 the original
     bool paused = false, help = false;
-    std::unique_ptr<Zip> zip;            // while choosing which of its files to open
+    std::shared_ptr<Zip> zip;            // while choosing which of its files to open
     std::vector<Zip::Entry> choices;
+    std::string zipName;
     int choice = 0;
 
     void say(std::string s) { message = std::move(s); messageUntil = SDL_GetTicks() + 4000; }
@@ -123,10 +131,31 @@ struct App {
     void title() { SDL_SetWindowTitle(window, cardName.empty() ? "GPem" : ("GPem - " + cardName).c_str()); }
 
     void save() {
+        if (x2) { if (!saveChanges(*x2, x2Saves)) say("Couldn't write the saves"); return; }
         spit(dir / "eeprom.bin", gp->eeprom());
         if (gp->card().present() && gp->card().dirty() && !cardFile.empty() && spit(cardFile, gp->card().image())) gp->card().clearDirty();
     }
+    // name is its folder's or zip's; add puts its files on the card.
+    void openGp2x(const std::string& name, const std::string& program, const std::function<void(Gp2x&)>& add) {
+        save();
+        x2 = std::make_unique<Gp2x>();
+        add(*x2);
+        x2Saves = dir / "gp2x" / utf8(name.c_str());
+        addFolder(*x2, x2Saves); // what it saved goes over the originals
+        x2Program = program;
+        cardName = name;
+        help = false;
+        title();
+        restart();
+    }
     void restart() {
+        if (x2) {
+            save();
+            x2->setTime(localTime());
+            x2Over = !x2->start(x2Program);
+            if (x2Over) say(x2->problem().empty() ? "Couldn't start that program" : x2->problem().substr(0, 38));
+            return;
+        }
         const std::time_t t = std::time(nullptr);
         const std::tm* l = std::localtime(&t);
         const bool real = !original.empty() && (firmware == 2 || (firmware == 0 && gp->card().hasProtectedGame()));
@@ -135,29 +164,47 @@ struct App {
         if (l) gp->setTime(l->tm_year + 1900, l->tm_mon + 1, l->tm_mday, l->tm_hour, l->tm_min, l->tm_sec);
     }
     void open(const fs::path& p) {
+        if (Zip::isGp2x(p.filename().string())) { // it needs the files around it
+            const fs::path folder = fs::absolute(p).parent_path();
+            const std::u8string f = folder.filename().u8string();
+            zip.reset();
+            choices.clear();
+            openGp2x(f.empty() ? "gp2x" : std::string(f.begin(), f.end()), cardPath(p.filename()), [&](Gp2x& g) { addFolder(g, folder); });
+            return;
+        }
         std::vector<u8> d = slurp(p);
         zip.reset();
         choices.clear();
         const std::u8string n = p.filename().u8string();
         const std::string name(n.begin(), n.end());
         if (!upper(name).ends_with(".ZIP")) { insert(name, std::move(d), false, p); return; }
-        zip = std::make_unique<Zip>(std::move(d));
+        zip = std::make_shared<Zip>(std::move(d));
+        zipName = name.substr(0, name.size() - 4);
         for (const Zip::Entry& e : zip->entries) if (Zip::usable(e)) choices.push_back(e);
         std::sort(choices.begin(), choices.end(), [](const auto& a, const auto& b) { return upper(a.name) < upper(b.name); });
+        if (std::any_of(choices.begin(), choices.end(), [](const auto& c) { return Zip::isGp2x(c.name); })) std::erase_if(choices, [](const auto& c) { return !Zip::isGp2x(c.name); });
         choice = 0;
-        if (choices.empty()) { zip.reset(); say("No GP32 card, program or firmware there"); }
+        if (choices.empty()) { zip.reset(); say("No game or firmware in that zip"); }
         else if (choices.size() == 1) take();
     }
     void take() { // the chosen file in the zip
         const Zip::Entry e = choices[static_cast<size_t>(choice)];
-        const std::unique_ptr<Zip> z = std::move(zip);
+        const std::shared_ptr<Zip> z = std::move(zip);
         choices.clear();
+        if (Zip::isGp2x(e.name)) {
+            openGp2x(zipName, "/mnt/sd/" + e.path, [&](Gp2x& g) {
+                for (const Zip::Entry& f : z->entries) g.os().addFile("/mnt/sd/" + f.path, static_cast<size_t>(f.size), [z, f] { return z->read(f); });
+            });
+            return;
+        }
         const bool program = Zip::isProgram(e.name);
         insert(e.name, program ? z->card() : z->read(e), program, {});
     }
     // d is a card, a program or a firmware; or made already, a card with the program on it.
     void insert(const std::string& name, std::vector<u8> d, bool made, const fs::path& from) {
         if (d.size() == 0x80000 && !Zip::isProgram(name)) {
+            save();
+            x2.reset();
             spit(dir / "firmware.bin", d);
             original = std::move(d);
             say("GamePark firmware installed");
@@ -172,6 +219,7 @@ struct App {
             copy += ".smc";
         }
         save(); // before reading the copy, which may be of the card that's in now
+        x2.reset();
         std::error_code ec;
         const bool same = !from.empty() && fs::equivalent(from, copy, ec);
         if (!same && fs::exists(copy, ec)) if (std::vector<u8> s = slurp(copy); s.size() == d.size()) d = std::move(s);
@@ -185,6 +233,7 @@ struct App {
     }
     void state(bool saving) { // one slot for each card
         if (cardName.empty()) return;
+        if (x2) { say("Save states don't cover the GP2X yet"); return; }
         const fs::path f = dir / "states" / utf8((cardName + ".state").c_str());
         if (saving) { say(spit(f, gp->saveState()) ? "State saved" : "Couldn't save the state"); return; }
         const std::vector<u8> d = slurp(f);
@@ -226,6 +275,11 @@ struct App {
             {SDL_SCANCODE_S, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, Gp32::R},
             {SDL_SCANCODE_RETURN, SDL_GAMEPAD_BUTTON_START, Gp32::START},
             {SDL_SCANCODE_BACKSPACE, SDL_GAMEPAD_BUTTON_BACK, Gp32::SELECT},
+            {SDL_SCANCODE_C, SDL_GAMEPAD_BUTTON_WEST, Gp2x::PAD_X}, // the rest are the GP2X's
+            {SDL_SCANCODE_V, SDL_GAMEPAD_BUTTON_NORTH, Gp2x::PAD_Y},
+            {SDL_SCANCODE_SPACE, SDL_GAMEPAD_BUTTON_LEFT_STICK, Gp2x::PAD_STICK},
+            {SDL_SCANCODE_EQUALS, SDL_GAMEPAD_BUTTON_MISC1, Gp2x::PAD_VOLUP},
+            {SDL_SCANCODE_MINUS, SDL_GAMEPAD_BUTTON_RIGHT_STICK, Gp2x::PAD_VOLDOWN},
         };
         u32 b = 0;
         for (const auto& m : map) if (k[m.key] || (pad && SDL_GetGamepadButton(pad, m.pad))) b |= m.button;
@@ -264,6 +318,7 @@ struct App {
                     case SDLK_F1: choose(); break;
                     case SDLK_F5: save(); restart(); break;
                     case SDLK_F2: {
+                        if (x2) break; // it needs none
                         static const char* const names[] = {"Firmware: automatic", "Firmware: GPem's own", "Firmware: GamePark's"};
                         firmware = original.empty() ? 1 : (firmware + 1) % 3;
                         say(names[firmware]);
@@ -299,7 +354,7 @@ struct App {
     void draw(const char* shot = nullptr) {
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
         SDL_RenderClear(renderer);
-        SDL_UpdateTexture(screen, nullptr, gp->frame().data(), Gp32::WIDTH * 4);
+        SDL_UpdateTexture(screen, nullptr, (x2 ? x2->frame() : gp->frame()).data(), Gp32::WIDTH * 4);
         SDL_RenderTexture(renderer, screen, nullptr, nullptr);
         if (!choices.empty()) {
             shade();
@@ -308,7 +363,7 @@ struct App {
             for (int i = first; i < std::min(n, first + 19); i++) text(24, 32.f + 10.f * static_cast<float>(i - first), ((i == choice ? "> " : "  ") + choices[static_cast<size_t>(i)].name.substr(0, 33)).c_str());
         } else if (help) {
             shade();
-            static const char* const lines[] = {"Drop a game here, or press F1", "", "Arrows     D-pad", "X  Z       A  B", "A  S       L  R", "Enter      Start", "Backspace  Select", "",
+            static const char* const lines[] = {"Drop a game here, or press F1", "", "Arrows     D-pad", "X  Z       A  B    C  V    X  Y", "A  S       L  R    Space   Stick", "Enter      Start", "Backspace  Select", "",
                 "F1   open a card, program or zip", "F2   choose the firmware", "F5   reset", "F6   save state      F7  load it", "P    pause", "Tab  fast-forward, while held", "F11  full screen", "H    show or hide this"};
             for (int i = 0; i < 16; i++) text(32, 36.f + 11.f * static_cast<float>(i), lines[i]);
         } else if (paused) text(136, 116, "PAUSED");
@@ -365,9 +420,15 @@ int main(int argc, char** argv) {
         const bool fast = SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_TAB];
         const Uint64 now = SDL_GetTicksNS();
         if (!app.stopped() && (fast || now >= due)) {
-            app.gp->setButtons(app.buttons());
-            for (int i = 0; i < (fast ? 4 : 1); i++) app.gp->runFrame();
-            auto& a = app.gp->audio();
+            for (int i = 0; i < (fast ? 4 : 1); i++) {
+                if (app.x2) { app.x2->setButtons(Gp2x::fromPad(app.buttons())); app.x2->runFrame(); }
+                else { app.gp->setButtons(app.buttons()); app.gp->runFrame(); }
+            }
+            if (app.x2 && !app.x2Over && !app.x2->os().running()) {
+                app.x2Over = true;
+                app.say(app.x2->problem().empty() ? "It has finished. F5 starts it again" : app.x2->problem().substr(0, 38));
+            }
+            auto& a = app.x2 ? app.x2->audio() : app.gp->audio();
             const int queued = app.sound ? SDL_GetAudioStreamQueued(app.sound) : target;
             if (app.sound && !fast && queued < target * 4) SDL_PutAudioStreamData(app.sound, a.data(), int(a.size() * 2));
             a.clear();

@@ -43,6 +43,28 @@ class Folders(private val context: Context) {
         return out
     }
 
+    /** What a GP2X program changes is kept here, apart from its own files. */
+    fun gp2xSaves(name: String) = File(File(root, "gp2x"), name)
+
+    /** Unpacks a whole zip, for a GP2X program and its files. It's kept until another is needed. */
+    fun unpack(zip: File): File {
+        val all = File(cacheRoot(), "gp2x")
+        val dir = File(all, "${zip.name}-${zip.length()}-${zip.lastModified()}")
+        val done = File(dir, ".done")
+        if (done.exists()) return dir
+        all.deleteRecursively()
+        ZipFile(zip).use { z ->
+            for (e in usable(z)) {
+                val f = File(dir, e.name.replace('\\', '/'))
+                f.parentFile?.mkdirs()
+                z.getInputStream(e).use { i -> f.outputStream().use { o -> i.copyTo(o, 1 shl 16) } }
+            }
+        }
+        done.createNewFile()
+        return dir
+    }
+    private fun cacheRoot() = context.externalCacheDir ?: context.cacheDir
+
     companion object {
         /** Just the file's name, so that a zip can't write outside our folder. */
         fun safeName(path: String): String {
@@ -53,6 +75,7 @@ class Folders(private val context: Context) {
         fun kind(name: String, size: Long): Kind? = when {
             name.endsWith(".smc", true) -> Kind.CARD
             name.endsWith(".fxe", true) || name.endsWith(".gxb", true) -> Kind.PROGRAM
+            name.endsWith(".gpe", true) -> Kind.GP2X
             name.endsWith(".bin", true) && size == FIRMWARE_SIZE -> Kind.FIRMWARE
             else -> null
         }
@@ -76,7 +99,7 @@ class Folders(private val context: Context) {
                 when {
                     names.any { it.endsWith(".bin") } -> "The .bin in that zip isn't 512 KB, so it isn't a whole GP32 firmware"
                     names.any { it.endsWith(".zip") } -> "There's another zip inside that one: unpack it first"
-                    else -> "No GP32 card (.smc), program (.fxe, .gxb) or firmware (.bin) in that zip"
+                    else -> "No GP32 card (.smc), program (.fxe, .gxb) or firmware (.bin) in that zip, nor a GP2X program (.gpe)"
                 }
             }
         } catch (e: Exception) { "Couldn't read that zip: it may be damaged or only partly copied" }
@@ -113,6 +136,6 @@ class Folders(private val context: Context) {
 
 private val CARD_FOLDERS = setOf("GAME", "GPMM", "GPETC", "GPSYS", "MP3")
 
-enum class Kind { UP, FOLDER, ZIP, CARD, PROGRAM, FIRMWARE }
+enum class Kind { UP, FOLDER, ZIP, CARD, PROGRAM, FIRMWARE, GP2X }
 
 class Item(val name: String, val kind: Kind, val file: File, val entry: String? = null)

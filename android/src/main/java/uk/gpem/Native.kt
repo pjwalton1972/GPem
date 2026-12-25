@@ -13,6 +13,10 @@ object Native {
     external fun loadEeprom(path: String)
     external fun insertCard(path: String, savePath: String): Boolean
     external fun reset(firmware: Int, year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int, holdB: Int): Boolean
+    external fun startGp2x(folder: String, program: String, saves: String): Boolean
+    external fun gp2xRunning(): Boolean
+    /** The last thing that went wrong in a GP2X program, or nothing. */
+    external fun problem(): String
     external fun saveState(path: String): Boolean
     /** 0 or 1: loaded, on GPem's firmware or the original; -1 needs another firmware; -2 no good. */
     external fun loadState(path: String): Int
@@ -38,4 +42,10 @@ object Gp {
     const val R = 0x80
     const val START = 0x100
     const val SELECT = 0x200
+    // The GP2X has these too
+    const val X = 0x400
+    const val Y = 0x800
+    const val STICK = 0x1000
+    const val VOLUP = 0x2000
+    const val VOLDOWN = 0x4000
 }

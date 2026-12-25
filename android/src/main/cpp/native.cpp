@@ -3,6 +3,7 @@
 // JNI bridge: runs the console on its own thread, paced by the sound card, and
 // draws straight into the app's Surface.
 #include "../../../../core/cardimage.h"
+#include "../../../../core/gp2x_files.h"
 #include "../../../../core/gp32.h"
 #include <aaudio/AAudio.h>
 #include <android/log.h>
@@ -68,7 +69,9 @@ private:
 
 struct Engine {
     std::unique_ptr<Gp32> gp = std::make_unique<Gp32>();
-    std::mutex machine;                       // guards gp, original and the paths
+    std::unique_ptr<Gp2x> x2;                 // the GP2X, while one of its programs is in
+    std::string x2Saves;
+    std::mutex machine;                       // guards gp, x2, original and the paths
     std::string cardPath, eepromPath;
     std::vector<u8> original;                 // a GamePark firmware dump, if there is one
     bool real = false;                        // the original is in use
@@ -190,13 +193,13 @@ struct Engine {
                 std::lock_guard<std::mutex> l(machine);
                 u32 b = buttons;
                 if (holdFrames > 0) { holdFrames--; b |= Gp32::B; }
-                gp->setButtons(b);
-                gp->runFrame();
-                auto& a = gp->audio();
+                if (x2) { x2->setButtons(Gp2x::fromPad(b)); x2->runFrame(); }
+                else { gp->setButtons(b); gp->runFrame(); }
+                auto& a = x2 ? x2->audio() : gp->audio();
                 if (!fast || ring.queued() < 2000) ring.push(a.data(), u32(a.size() / 2));
                 a.clear();
-                gp->trace.clear();
-                picture = gp->frame();
+                (x2 ? x2->trace : gp->trace).clear();
+                picture = x2 ? x2->frame() : gp->frame();
             }
             spent += std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
             if (!fast || frames % 4 == 0) present(picture);
@@ -226,6 +229,7 @@ struct Engine {
             if (gp->eeprom() != savedEeprom) eeprom = gp->eeprom();
         }
         bool ok = true;
+        { std::lock_guard<std::mutex> l(machine); if (x2) ok = saveChanges(*x2, x2Saves); }
         if (!card.empty() && !spit(cp, card)) {
             ok = false;
             std::lock_guard<std::mutex> l(machine);
@@ -298,6 +302,7 @@ JNI(jboolean, insertCard)(JNIEnv* env, jobject, jstring path, jstring savePath) 
 JNI(jboolean, reset)(JNIEnv*, jobject, jint firmware, jint y, jint mo, jint d, jint h, jint mi, jint s, jint holdB) {
     Engine& e = engine();
     std::lock_guard<std::mutex> l(e.machine);
+    e.x2.reset();
     const bool real = !e.original.empty() && (firmware == 2 || (firmware == 0 && e.gp->card().hasProtectedGame()));
     if (!real || !e.gp->loadFirmware(e.original)) e.gp->useOwnFirmware();
     e.real = real;
@@ -305,6 +310,35 @@ JNI(jboolean, reset)(JNIEnv*, jobject, jint firmware, jint y, jint mo, jint d, j
     e.gp->setTime(y, mo, d, h, mi, s);
     e.holdFrames = real ? holdB : 0;
     return real;
+}
+
+// Runs a GP2X program from a folder of files; what they change is kept in saves.
+JNI(jboolean, startGp2x)(JNIEnv* env, jobject, jstring folder, jstring program, jstring saves) {
+    Engine& e = engine();
+    e.save();
+    auto g = std::make_unique<Gp2x>();
+    addFolder(*g, text(env, folder));
+    addFolder(*g, text(env, saves));
+    g->setTime(localTime());
+    const bool ok = g->start(cardPath(text(env, program)));
+    std::lock_guard<std::mutex> l(e.machine);
+    e.x2 = std::move(g);
+    e.x2Saves = text(env, saves);
+    return ok;
+}
+
+JNI(jboolean, gp2xRunning)(JNIEnv*, jobject) {
+    Engine& e = engine();
+    std::lock_guard<std::mutex> l(e.machine);
+    return e.x2 && e.x2->os().running();
+}
+
+JNI(jstring, problem)(JNIEnv* env, jobject) {
+    Engine& e = engine();
+    std::string s;
+    { std::lock_guard<std::mutex> l(e.machine); if (e.x2) s = e.x2->problem(); }
+    for (char& c : s) if (static_cast<unsigned char>(c) >= 127) c = '?';
+    return env->NewStringUTF(s.c_str());
 }
 
 JNI(jboolean, saveState)(JNIEnv* env, jobject, jstring path) {
@@ -353,7 +387,7 @@ JNI(void, setRunning)(JNIEnv*, jobject, jboolean on) {
 JNI(void, setSurface)(JNIEnv* env, jobject, jobject surface) {
     Engine& e = engine();
     std::vector<u32> picture;
-    { std::lock_guard<std::mutex> l(e.machine); picture = e.gp->frame(); }
+    { std::lock_guard<std::mutex> l(e.machine); picture = e.x2 ? e.x2->frame() : e.gp->frame(); }
     {
         std::lock_guard<std::mutex> l(e.windowLock);
         if (e.window) ANativeWindow_release(e.window);

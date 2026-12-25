@@ -31,6 +31,12 @@ struct Bus {
     // The CPU is in a loop that only waits. Returns how many cycles may pass before
     // anything the loop has read (since the last call) could change by itself.
     virtual u64 idleLimit() { return 0; }
+    // For consoles whose operating system is emulated from outside. Each returns true if it
+    // dealt with the matter: the call was carried out, the instruction was emulated, or the
+    // page is mapped now and the access can be tried again.
+    virtual bool softwareInterrupt(u32 number) { (void)number; return false; }
+    virtual bool undefinedInstruction(u32 op) { (void)op; return false; }
+    virtual bool pageFault(u32 va, bool write) { (void)va; (void)write; return false; }
 };
 
 class Arm9 {
@@ -58,6 +64,10 @@ public:
     void setCpsr(u32 v);
     u32 spsr() const { return spsr_[bank_]; }
     void setSpsr(u32 v) { spsr_[bank_] = v; }
+    u32 current() const { return cur_; } // the instruction being carried out
+    // Switches to another set of page tables, with the MMU and caches on.
+    void setPageTables(u32 ttb) { ttb_ = ttb; dacr_ = 1; control_ |= 0x1005; flushTlb(); }
+    void spend(u32 clocks) { cycles_ += clocks; }
     u64 cycles() const { return cycles_; }
     bool halted() const { return halted_; }
     u32 faultStatus() const { return dfsr_; }
@@ -102,7 +112,7 @@ private:
     void switchMode(u32 mode);
     void updateInterrupts() { intr_ = (irqLine_ && !(ifMask_ & 0x80)) || (fiqLine_ && !(ifMask_ & 0x40)); }
     void raise(Vector v, u32 mode, u32 lr);
-    void undefined() { raise(V_UND, UND, next_); }
+    void undefined();
     void branch(u32 a) { next_ = a & (thumb_ ? ~1u : ~3u); }
     void restoreCpsr() { if (bank_) setCpsr(spsr_[bank_]); }
     u32 userReg(int n) const;

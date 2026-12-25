@@ -1,6 +1,7 @@
 # GPem
 
-An emulator for the GamePark GP32 handheld (2001), written to be portable. The GP2X is planned.
+An emulator for the GamePark GP32 handheld (2001), written to be portable. Support for its successor, the
+GamePark Holdings GP2X (2005), has begun.
 
 It has its own free firmware (in `firmware/`), so homebrew runs with nothing else needed. Open:
 
@@ -23,6 +24,16 @@ A GamePark multi-firmware may want a button held at power-on: hold it while pres
 
 Changes to a card are saved to a copy in GPem's own settings folder. Your original image is never modified.
 
+## GP2X
+
+Open a `.gpe`, on its own (its whole folder goes with it) or in a zip. No firmware is needed: the GP2X runs Linux, and
+GPem answers its programs' system calls itself. What programs save goes in a `gp2x` folder, and the originals aren't touched.
+C and V are X and Y, Space the stick's click, = and - the volume.
+
+This is new. Working: programs that include all their libraries (statically linked), threads, sound, the
+frame buffer and basic 2D graphics hardware. Not yet: shared libraries, the second processor (ARM940T), video layers,
+the F200's touchscreen, save states.
+
 ## Windows, macOS and Linux
 
 Each change to the core or desktop app puts new builds on the repo's `desktop` release. They aren't signed.
@@ -44,6 +55,8 @@ Saves are kept in `GPem/saves`, and save states (five for each game) in `GPem/st
 
 - `core/arm9.*` ARM920T/ARM940T CPU, MMU and MPU. No globals, so the GP2X can use two.
 - `core/gp32.*` the console: S3C2400 peripherals, LCD, sound, EEPROM.
+- `core/gp2x.*` the GP2X's chips. `core/linux.*` stands in for its Linux kernel, and `core/fpa.cpp` for the floating-point
+  instructions that kernel emulated.
 - `core/smartmedia.*` the memory card. `core/cardimage.*` makes cards from files.
 - `firmware/` GPem's own GP32 firmware, written from the published call names and observed behaviour.
   `firmware/build.sh` (clang and lld) turns it into `core/firmware_image.inc`.

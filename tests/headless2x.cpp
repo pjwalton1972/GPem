@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Pete Walton
+// Runs a GP2X program with no window. Args: folder, program in it, output prefix, frame:key...
+// where key is a button or "shot".
+#include "../core/gp2x_files.h"
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <memory>
+#include <set>
+using namespace gpem;
+namespace fs = std::filesystem;
+int main(int argc, char** argv) {
+    if (argc < 4) return 2;
+    auto g = std::make_unique<Gp2x>();
+    const fs::path root = argv[1];
+    addFolder(*g, root);
+    static const std::map<std::string, u32> names = {{"UP",1},{"LEFT",2},{"DOWN",4},{"RIGHT",8},{"START",16},{"SELECT",32},{"L",64},{"R",128},{"A",256},{"B",512},{"X",1024},{"Y",2048},{"STICK",0x4000}};
+    std::multimap<int, u32> down;
+    std::set<int> shots;
+    int last = 0;
+    for (int i = 4; i < argc; i++) {
+        const std::string s = argv[i], k = s.substr(s.find(':') + 1);
+        const int f = std::atoi(s.c_str());
+        last = std::max(last, f + 1);
+        if (k == "shot") shots.insert(f); else down.insert({f, names.at(k)});
+    }
+    const bool started = g->start(std::string("/mnt/sd/") + argv[2]);
+    const auto t0 = std::chrono::steady_clock::now();
+    size_t samples = 0;
+    int peak = 0;
+    std::ofstream wav(std::string(argv[3]) + ".raw", std::ios::binary);
+    for (int f = 0; f < last && started; f++) {
+        u32 b = 0;
+        for (auto& [at, k] : down) if (f >= at && f < at + 8) b |= k;
+        g->setButtons(b);
+        g->runFrame();
+        for (int16_t v : g->audio()) peak = std::max(peak, std::abs(int(v)));
+        samples += g->audio().size() / 2;
+        wav.write(reinterpret_cast<const char*>(g->audio().data()), std::streamsize(g->audio().size() * 2));
+        g->audio().clear();
+        if (shots.count(f)) {
+            std::ofstream o(std::string(argv[3]) + "-" + std::to_string(f) + ".ppm", std::ios::binary);
+            o << "P6\n320 240\n255\n";
+            for (u32 c : g->frame()) { o.put(char(c >> 16)); o.put(char(c >> 8)); o.put(char(c)); }
+        }
+    }
+    if (const char* saves = std::getenv("GPEM_SAVES")) saveChanges(*g, saves);
+    const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    std::printf("%s, %.1f s console in %.2f s, audio %zu frames peak %d\n", !started ? "didn't start" : g->os().running() ? "running" : "ended", last / 60.0, s, samples, peak);
+    std::fputs(g->trace.substr(0, 4000).c_str(), stdout);
+    return !started;
+}

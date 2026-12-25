@@ -181,7 +181,10 @@ bool Arm9::translate(u32 va, Access kind, bool priv, u32& pa, u32& status, u32& 
 
 bool Arm9::fill(TlbEntry& e, u32 va, Access kind, bool priv) {
     u32 pa = 0, status = 0, cb = 0;
-    if (!translate(va, kind, priv, pa, status, cb)) { dataAbort(va, status); return false; }
+    if (!translate(va, kind, priv, pa, status, cb) && !(bus_.pageFault(va, kind == WRITE) && translate(va, kind, priv, pa, status, cb))) {
+        dataAbort(va, status);
+        return false;
+    }
     describe(e, va, pa, kind, cb);
     return true;
 }
@@ -245,6 +248,12 @@ inline void Arm9::loadUse(u32 rd, u32 stall) {
     if (uses) cycles_ += stall;
 }
 
+void Arm9::undefined() {
+    u32 op = 0;
+    if (fetchHost_ && !thumb_ && cur_ >> 10 == fetchTag_) std::memcpy(&op, fetchHost_ + (cur_ & 0x3FC), 4);
+    if (!bus_.undefinedInstruction(op)) raise(V_UND, UND, next_);
+}
+
 void Arm9::dataAbort(u32 va, u32 status) {
     dfsr_ = status;
     far_ = va < 0x02000000u ? va | pid_ : va;
@@ -293,7 +302,7 @@ bool Arm9::refillFetch(u32 va) {
     TlbEntry& e = tlb_[privileged()][EXEC][va >> 10 & (TLB_SIZE - 1)];
     if (e.tag != va >> 10) {
         u32 pa = 0, status = 0, cb = 0;
-        if (!translate(va, EXEC, privileged(), pa, status, cb)) {
+        if (!translate(va, EXEC, privileged(), pa, status, cb) && !(bus_.pageFault(va, false) && translate(va, EXEC, privileged(), pa, status, cb))) {
             ifsr_ = status;
             raise(V_PABT, ABT, va + 4);
             return false;
@@ -632,7 +641,7 @@ struct Ops {
         c.branch(c.r_[15] + static_cast<u32>(off));
         if (off < -8 && off > -72) c.loopedBack();
     }
-    static void swi(C& c, u32) { c.raise(C::V_SWI, C::SVC, c.next_); }
+    static void swi(C& c, u32 i) { if (!c.bus_.softwareInterrupt(i & 0xFFFFFF)) c.raise(C::V_SWI, C::SVC, c.next_); }
     static void cp(C& c, u32 i) {
         if ((i >> 8 & 15) != 15 || !c.privileged()) { c.undefined(); return; }
         const u32 rd = i >> 12 & 15;
@@ -798,7 +807,7 @@ void Arm9::execThumb(u32 op) {
         case 25: Ops::ldm(*this, 0x08B00000 | h << 16 | imm8); break;
         case 26: case 27: {
             const u32 cc = op >> 8 & 15;
-            if (cc == 15) raise(V_SWI, SVC, next_);
+            if (cc == 15) { if (!bus_.softwareInterrupt(op & 0xFF)) raise(V_SWI, SVC, next_); }
             else if (cc == 14) undefined();
             else if (condition(cc, n_, z_, c_, v_)) {
                 cycles_ += 2;

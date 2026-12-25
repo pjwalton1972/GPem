@@ -82,6 +82,28 @@ adb shell input keyevent KEYCODE_BACK; sleep 1
 down 4; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1
 adb shell input keyevent KEYCODE_BUTTON_A; sleep 4
 adb exec-out screencap -p > shots/a-loaded.png
+# a GP2X program, in a folder in a zip: it runs, answers the buttons, and what it saves is kept
+python3 - <<'PY'
+import zipfile
+with zipfile.ZipFile("gp2x test.zip", "w", zipfile.ZIP_DEFLATED) as z:
+    z.write("tests/testrom2x/gpem-test.gpe", "Test 2X/gpem-test.gpe"); z.writestr("Test 2X/readme.txt", "x")
+PY
+adb push "gp2x test.zip" /sdcard/GPem/gp2xtest.zip
+adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/GPem/gp2xtest.zip -t application/zip -n uk.gpem/.MainActivity
+sleep 6
+adb exec-out screencap -p > shots/b-gp2x.png
+for i in $(seq 8); do adb shell input keyevent --longpress KEYCODE_DPAD_RIGHT; done
+adb exec-out screencap -p > shots/c-gp2x-keys.png
+adb shell input keyevent KEYCODE_BACK; sleep 2
+adb exec-out screencap -p > shots/d-gp2x-menu.png
+adb shell input keyevent KEYCODE_BACK; sleep 1
+adb shell input tap 1200 200; sleep 1
+adb exec-out screencap -p > shots/e-gp2x-touch.png
+adb shell input keyevent KEYCODE_HOME; sleep 3
+adb shell "ls -lR /sdcard/GPem/gp2x"
+adb shell "cat '/sdcard/GPem/gp2x/gp2xtest/Test 2X/test dir/Save.DAT'" | grep "hello card"
+adb shell am start -W -n uk.gpem/.MainActivity
+sleep 2
 adb shell pidof uk.gpem
 adb logcat -d | grep -E "FATAL EXCEPTION|Fatal signal" && exit 1
 # the picture: blue at the top left corner of the gradient, and not a black screen
