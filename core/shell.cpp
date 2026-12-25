@@ -38,6 +38,9 @@ static size_t past(const std::string& s, size_t i) {
 // Words keep their quotes until they're used.
 void Linux::Shell::read() {
     tokens.clear();
+    size_t kept = 0; // it may have been written on Windows
+    for (size_t i = 0; i < text.size(); i++) if (text[i] != '\r' || i + 1 >= text.size() || text[i + 1] != '\n') text[kept++] = text[i];
+    text.resize(kept);
     bool command = true; // a keyword only counts where a command could start
     const std::string& s = text;
     for (size_t i = 0; i < s.size();) {

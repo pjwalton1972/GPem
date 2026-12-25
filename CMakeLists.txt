@@ -44,6 +44,12 @@ add_test(NAME gp2x-touch COMMAND headless2x ${CMAKE_SOURCE_DIR}/tests/testrom2x 
 set_tests_properties(gp2x-touch PROPERTIES PASS_REGULAR_EXPRESSION "down 0 0\nup\ndown 319 239\nup\ndown 160 120\nup" ENVIRONMENT "GPEM_LIBS=${CMAKE_SOURCE_DIR}/gp2x/lib")
 add_test(NAME gp2x-shell COMMAND headless2x ${CMAKE_SOURCE_DIR}/tests/testrom2x shell.gpe ${CMAKE_BINARY_DIR}/shotshell 60:shot)
 set_tests_properties(gp2x-shell PROPERTIES PASS_REGULAR_EXPRESSION "running.*all checks passed")
+file(READ ${CMAKE_SOURCE_DIR}/tests/testrom2x/shell.gpe SCRIPT) # and with Windows line endings
+string(REPLACE "\r" "" SCRIPT "${SCRIPT}")
+file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/shell-crlf/shell.gpe CONTENT "${SCRIPT}" @ONLY NEWLINE_STYLE CRLF)
+file(COPY ${CMAKE_SOURCE_DIR}/tests/testrom2x/shell.cramfs DESTINATION ${CMAKE_BINARY_DIR}/shell-crlf)
+add_test(NAME gp2x-shell-crlf COMMAND headless2x ${CMAKE_BINARY_DIR}/shell-crlf shell.gpe ${CMAKE_BINARY_DIR}/shotshellcrlf 60:shot)
+set_tests_properties(gp2x-shell-crlf PROPERTIES PASS_REGULAR_EXPRESSION "running.*all checks passed")
 add_executable(state2x_test tests/state2x_test.cpp)
 target_link_libraries(state2x_test gpem_core)
 add_test(NAME gp2x-state COMMAND state2x_test ${CMAKE_SOURCE_DIR}/tests/testrom2x touch.gpe 60 300)
