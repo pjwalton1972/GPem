@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Pete Walton
+# The recompiler on real 64-bit ARM processors: checked against the interpreter, and timed.
+name: Recompiler
+on:
+  push:
+    branches: [main, recompiler]
+    paths: ['core/**', 'tests/**', 'CMakeLists.txt', '.github/workflows/recompiler.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: recompiler-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    if: ${{ !github.event.repository.private }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04-arm, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DGPEM_APP=OFF && cmake --build build --parallel 4
+      - run: ctest --test-dir build --output-on-failure
+      - name: Both must do the same
+        run: |
+          for t in gpem-test dual-test libs-soft libs-hard speed; do
+            GPEM_LIBS=gp2x/lib GPEM_HASHES=1 build/headless2x tests/testrom2x $t.gpe a 150:shot | grep '^[0-9]' > a.txt
+            GPEM_INTERPRET=1 GPEM_LIBS=gp2x/lib GPEM_HASHES=1 build/headless2x tests/testrom2x $t.gpe b 150:shot | grep '^[0-9]' > b.txt
+            cmp a.txt b.txt && echo "$t: the same for $(wc -l < a.txt) frames"
+          done
+      - name: Speed
+        run: |
+          for i in 1 2 3; do
+            build/headless2x tests/testrom2x speed.gpe a 600:shot | head -1
+            GPEM_INTERPRET=1 build/headless2x tests/testrom2x speed.gpe b 600:shot | head -1
+          done

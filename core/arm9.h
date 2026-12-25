@@ -4,7 +4,13 @@
 // No globals: the GP32 uses one ARM920T, the GP2X an ARM920T plus an ARM940T.
 #pragma once
 #include <cstdint>
+#include <memory>
 #include <vector>
+
+// The recompiler (jit_arm64.inc) is for 64-bit ARM. Elsewhere the interpreter does it all.
+#if (defined(__aarch64__) && !defined(_WIN32)) && !defined(GPEM_NO_JIT)
+#define GPEM_JIT 1
+#endif
 
 namespace gpem {
 
@@ -14,6 +20,19 @@ using u32 = uint32_t;
 using u64 = uint64_t;
 using s32 = int32_t;
 using s64 = int64_t;
+
+class Arm9;
+
+// Which 1 KB pages of memory have had code translated from them, by the CPUs that share it.
+struct CodeWatch {
+    std::vector<u8> has;
+    std::vector<Arm9*> cpus;
+    // Whoever writes to memory other than through a CPU's own store must say so.
+    void changed(size_t at, size_t bytes) {
+        if (!has.empty() && bytes) for (size_t p = at >> 10; p <= (at + bytes - 1) >> 10; p++) if (p < has.size() && has[p]) dropped(p, at, bytes);
+    }
+    void dropped(size_t page, size_t at, size_t bytes);
+};
 
 // What a CPU sees on its physical side. Each console supplies one of these.
 struct Bus {
@@ -28,6 +47,8 @@ struct Bus {
     struct Timing { int page = -1; u8 read = 1, next = 1, write = 1, fill = 1; }; // next: in a burst
     virtual Timing timing(u32 pa) { (void)pa; return {}; }
     virtual u32 memoryPages() const { return 0; }
+    // Shared by the CPUs that share memory. It counts pages as timing() does.
+    virtual CodeWatch* codeWatch() { return nullptr; }
     // The CPU is in a loop that only waits. Returns how many cycles may pass before
     // anything the loop has read (since the last call) could change by itself.
     virtual u64 idleLimit() { return 0; }
@@ -45,13 +66,16 @@ public:
     enum Mode : u32 { USR = 0x10, FIQ = 0x11, IRQ = 0x12, SVC = 0x13, ABT = 0x17, UND = 0x1B, SYS = 0x1F };
 
     Arm9(Bus& bus, Model model);
+    ~Arm9();
+    Arm9(const Arm9&) = delete;
+    Arm9& operator=(const Arm9&) = delete;
 
     void reset();
     // Runs for at least `count` CPU clocks.
     void run(u64 count);
     void step() { run(1); }
     // CPU clocks in each bus clock.
-    void setBusRatio(u32 n) { ratio_ = n; }
+    void setBusRatio(u32 n) { if (n != ratio_) { ratio_ = n; flushTlb(); } }
     // Makes run() return after the current instruction (called by devices from inside the bus).
     void stop() { stopAt_ = 0; }
 
@@ -92,19 +116,34 @@ public:
     // Call if a device changes what hostPage() returns.
     void flushTlb();
 
+    // Translating to the host's own instructions, where that's possible. It gives the same
+    // results to the clock, only sooner.
+    void useRecompiler(bool on);
+    bool recompiling() const { return jit_ != nullptr; }
+    void forgetCode(); // after replacing memory wholesale
+
 private:
     using ArmFn = void (*)(Arm9&, u32);
     friend struct Ops;
+    friend struct Jit;
+    friend struct Translator;
+    friend struct CodeWatch;
 
     enum Access { READ = 0, WRITE = 1, EXEC = 2 };
     enum Vector { V_UND = 0x04, V_SWI = 0x08, V_PABT = 0x0C, V_DABT = 0x10, V_IRQ = 0x18, V_FIQ = 0x1C };
+    // The recompiler's code relies on this layout.
     struct TlbEntry {
-        u32 tag = ~0u, pa = 0;
-        u8* host = nullptr;
-        int line = -1;       // its first line in lines_, or -1 if not cached
-        u8 read = 1, next = 1, write = 1, fill = 1;
-        bool back = false;   // write-back, rather than write-through
+        u32 tag = ~0u;       // the page's address, plus NO_HOST if host can't be used
+        u32 pa = 0;
+        u8* host = nullptr;  // less the page's address, so host + va is the byte
+        u8* lines = nullptr; // flags for its 32 lines, or noLines if not cached (or, for writes, not write-back)
+        u8 cost4 = 1, cost2 = 1;          // to write a word or less, in CPU clocks
+        u8 read = 1, next = 1, fill = 1;  // in bus clocks
+        bool hits(u32 va) const { return (tag & ~NO_HOST) == (va & ~0x3FFu); }
+        bool direct() const { return !(tag & NO_HOST); }
     };
+    static constexpr u32 NO_HOST = 4;
+    static const u8 noLines[32];
     static constexpr u32 TLB_SIZE = 1024;
 
     bool privileged() const { return mode_ != USR; }
@@ -122,9 +161,13 @@ private:
     bool translateMmu(u32 mva, Access kind, bool priv, u32& pa, u32& status, u32& cb);
     bool checkMpu(u32 va, Access kind, bool priv, u32& cb) const;
     void describe(TlbEntry& e, u32 va, u32 pa, Access kind, u32 cb);
-    void cacheMiss(int line, bool data, u32 fill);
+    void cacheMiss(u8* line, bool data, u32 fill);
     void emptyCaches(bool code, bool data);
     void loadUse(u32 rd, u32 stall);
+    static bool uses(bool thumb, u32 op, u32 rd);
+    void one();
+    void takeInterrupt();
+    void trace();
     bool fill(TlbEntry& e, u32 va, Access kind, bool priv);
     void dataAbort(u32 va, u32 status);
     template <int B, bool Burst = false> bool load(u32 va, u32& out, bool priv);
@@ -172,8 +215,10 @@ private:
     int victims_[2][8][64];
     u8 next_way_[2][8] = {};
     u32 fetchLine_ = ~0u, ratio_ = 1;
-    int fetchCached_ = -1;
+    u8* fetchCached_ = nullptr;
     u8 fetchRead_ = 1, fetchFill_ = 1;
+    u32 epoch_ = 0; // counts flushTlb()
+    std::unique_ptr<struct Jit> jit_;
 };
 
 } // namespace gpem

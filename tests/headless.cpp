@@ -31,6 +31,8 @@ int main(int argc, char** argv) {
         const int f = std::atoi(s.c_str()); last = std::max(last, f + 1);
         if (s.substr(c + 1) == "shot") shots[f] = true; else down.insert({f, names.at(s.substr(c + 1))});
     }
+    if (std::getenv("GPEM_INTERPRET")) gp->cpu().useRecompiler(false);
+    const bool hashes = std::getenv("GPEM_HASHES"); // to compare the recompiler with the interpreter
     const auto t0 = std::chrono::steady_clock::now();
     size_t samples = 0; int peak = 0;
     for (int f = 0; f < last; f++) {
@@ -38,6 +40,15 @@ int main(int argc, char** argv) {
         for (auto& [at, k] : down) if (f >= at && f < at + 6) b |= k;
         gp->setButtons(b);
         gp->runFrame();
+        if (hashes) {
+            u64 h = 14695981039346656037ull;
+            auto mix = [&](u64 v) { h = (h ^ v) * 1099511628211ull; h ^= h >> 29; };
+            for (u32 a = 0; a < 0x800000; a += 1024) for (u32 i = 0; i < 1024; i += 8) { u64 v; std::memcpy(&v, gp->hostPage(0x0C000000 + a, false) + i, 8); mix(v); }
+            const u64 memory = h;
+            for (int i = 0; i < 16; i++) mix(gp->cpu().reg(i));
+            mix(gp->cpu().cpsr());
+            std::printf("%d %016llx %016llx %llu 0\n", f, (unsigned long long)memory, (unsigned long long)h, (unsigned long long)gp->cpu().cycles());
+        }
         for (int16_t v : gp->audio()) peak = std::max(peak, std::abs(int(v)));
         samples += gp->audio().size() / 2; gp->audio().clear();
         if (shots.count(f)) {

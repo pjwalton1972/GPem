@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -29,6 +30,8 @@ int main(int argc, char** argv) {
         last = std::max(last, f + 1);
         if (k == "shot") shots.insert(f); else down.insert({f, names.at(k)});
     }
+    if (std::getenv("GPEM_INTERPRET")) { g->cpu().useRecompiler(false); g->secondCpu().useRecompiler(false); }
+    const bool hashes = std::getenv("GPEM_HASHES"); // to compare the recompiler with the interpreter
     const bool started = g->start(std::string("/mnt/sd/") + argv[2]);
     const auto t0 = std::chrono::steady_clock::now();
     size_t samples = 0;
@@ -39,6 +42,14 @@ int main(int argc, char** argv) {
         for (auto& [at, k] : down) if (f >= at && f < at + 8) b |= k;
         g->setButtons(b);
         g->runFrame();
+        if (hashes) {
+            u64 h = 14695981039346656037ull;
+            auto mix = [&](u64 v) { h = (h ^ v) * 1099511628211ull; h ^= h >> 29; };
+            for (size_t i = 0; i < Gp2x::RAM_SIZE; i += 8) { u64 v; std::memcpy(&v, g->ram() + i, 8); mix(v); }
+            const u64 memory = h;
+            for (Arm9* c : {&g->cpu(), &g->secondCpu()}) { for (int i = 0; i < 16; i++) mix(c->reg(i)); mix(c->cpsr()); mix(c->cycles()); }
+            std::printf("%d %016llx %016llx %llu %llu\n", f, (unsigned long long)memory, (unsigned long long)h, (unsigned long long)g->cpu().cycles(), (unsigned long long)g->secondCpu().cycles());
+        }
         for (int16_t v : g->audio()) peak = std::max(peak, std::abs(int(v)));
         samples += g->audio().size() / 2;
         wav.write(reinterpret_cast<const char*>(g->audio().data()), std::streamsize(g->audio().size() * 2));

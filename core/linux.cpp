@@ -154,6 +154,7 @@ u32 Linux::newFrame() {
     const u32 f = frames_.back();
     frames_.pop_back();
     std::memset(m_.ram() + f, 0, PAGE);
+    m_.wrote(f, PAGE);
     return f;
 }
 
@@ -269,6 +270,7 @@ std::shared_ptr<Linux::Memory> Linux::newMemory() {
     m->table = tableSlots_.back();
     tableSlots_.pop_back();
     std::memset(m_.ram() + m->table, 0, 0x4000);
+    m_.wrote(m->table, 0x4000);
     return m;
 }
 
@@ -323,6 +325,7 @@ bool Linux::put(u32 va, const void* in, size_t n) {
         u8* p = at(*on_->mem, va, true);
         if (!p) return false;
         std::memcpy(p, i, k);
+        m_.wrote(static_cast<size_t>(p - m_.ram()), k);
         i += k; va += static_cast<u32>(k); n -= k;
     }
     return true;
@@ -530,7 +533,9 @@ s32 Linux::writeFile(Open& f, u32 va, u32 n) {
         }
         case Node::MEM: case Node::FB: {
             const u64 pa = f.at + (f.node->kind == Node::FB ? Gp2x::FRAMEBUFFER : 0);
-            if (pa + n > Gp2x::RAM_SIZE || !get(va, m_.ram() + pa, n)) return E_FAULT;
+            if (pa + n > Gp2x::RAM_SIZE) return E_FAULT;
+            m_.wrote(pa, n);
+            if (!get(va, m_.ram() + pa, n)) return E_FAULT;
             f.at += n;
             return static_cast<s32>(n);
         }

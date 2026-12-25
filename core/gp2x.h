@@ -55,6 +55,8 @@ public:
     static constexpr Time NEVER = ~Time(0), SECOND = 1000000000000ull;
     Time now() const { return time_ + (cpu_.cycles() - sliceCycles_) * psPerCycle_; }
     u8* ram() { return ram_.data(); }
+    CodeWatch* codeWatch() override { return &watch_; }
+    void wrote(size_t pa, size_t bytes) { watch_.changed(pa, bytes); } // after writing there directly
     u32 buttonBits() const; // as /dev/GPIO gives them, 1 = pressed
     void setClock(u32 pll) { io(0x910) = static_cast<u16>(pll); clockChanged(); }
     const std::string& problem() const { return problem_; } // the last thing that went wrong
@@ -78,6 +80,7 @@ private:
         u8* hostPage(u32 a, bool w) override { return m.hostPage(at(a), w); }
         Timing timing(u32 a) override { return m.timing(at(a)); }
         u32 memoryPages() const override { return m.memoryPages(); }
+        CodeWatch* codeWatch() override { return &m.watch_; }
         u64 idleLimit() override { return 4000000 / psPerCycle; }
         Gp2x& m;
         Arm9 cpu;
@@ -102,6 +105,7 @@ private:
     void blit();
     u32 fclk();
 
+    CodeWatch watch_; // before the CPUs
     std::vector<u8> ram_;
     std::vector<u16> io_;
     std::vector<bool> known_;

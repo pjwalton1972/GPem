@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
 #include "arm9.h"
+#include "jit.h"
 #include <array>
 #include <cstring>
 #include <utility>
+#ifdef GPEM_TRACE
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#endif
 
 namespace gpem {
 
@@ -11,7 +17,36 @@ static inline u32 ror(u32 v, u32 n) { n &= 31; return n ? (v >> n) | (v << (32 -
 
 // ---------------------------------------------------------------- state
 
-Arm9::Arm9(Bus& bus, Model model) : bus_(bus), model_(model) { reset(); }
+const u8 Arm9::noLines[32] = {};
+
+Arm9::Arm9(Bus& bus, Model model) : bus_(bus), model_(model) { reset(); useRecompiler(true); }
+Arm9::~Arm9() { useRecompiler(false); }
+
+void Arm9::useRecompiler(bool on) {
+    CodeWatch* w = bus_.codeWatch();
+    if (on == (jit_ != nullptr) || !w) return;
+    if (on) {
+#ifdef GPEM_JIT
+        w->has.resize(bus_.memoryPages());
+        jit_ = Jit::make(*this, *w);
+        if (jit_) w->cpus.push_back(this);
+#endif
+    } else {
+        std::erase(w->cpus, this);
+        jit_.reset();
+    }
+}
+
+void Arm9::forgetCode() { if (jit_) jit_->forget(); }
+
+void CodeWatch::dropped(size_t page, size_t at, size_t bytes) {
+    const size_t start = page << 10, from = at > start ? at - start : 0, to = at + bytes - start;
+    bool left = false;
+    for (Arm9* c : cpus) left |= c->jit_->changed(page, from, to < 1024 ? to : 1024);
+    if (left) return;
+    has[page] = 0;
+    for (Arm9* c : cpus) c->jit_->writable(page);
+}
 
 void Arm9::reset() {
     for (u32& r : r_) r = 0;
@@ -34,6 +69,7 @@ void Arm9::reset() {
     for (auto& c : victims_) for (auto& set : c) for (int& v : set) v = -1;
     std::memset(next_way_, 0, sizeof next_way_);
     flushTlb();
+    forgetCode();
     updateInterrupts();
 }
 
@@ -110,6 +146,7 @@ void Arm9::raise(Vector vec, u32 mode, u32 lr) {
 void Arm9::flushTlb() {
     for (auto& p : tlb_) for (auto& k : p) for (TlbEntry& e : k) e.tag = ~0u;
     fetchTag_ = ~0u;
+    epoch_++;
 }
 
 static bool permitted(u32 ap, bool write, bool priv, u32 control) {
@@ -190,20 +227,24 @@ bool Arm9::fill(TlbEntry& e, u32 va, Access kind, bool priv) {
 }
 
 void Arm9::describe(TlbEntry& e, u32 va, u32 pa, Access kind, u32 cb) {
-    e.tag = va >> 10;
     e.pa = pa & ~0x3FFu;
-    e.host = bus_.hostPage(e.pa, kind == WRITE);
+    u8* host = bus_.hostPage(e.pa, kind == WRITE);
     const Bus::Timing t = bus_.timing(e.pa);
-    const bool cached = (cb & 2) && t.page >= 0 && (control_ & (kind == EXEC ? 0x1000 : 4));
-    e.line = cached ? t.page * 32 : -1;
-    e.back = cb & 1;
+    // Writing where code was translated from has to go through the bus, which keeps watch.
+    if (kind == WRITE && jit_ && t.page >= 0 && jit_->watching(static_cast<u32>(t.page))) host = nullptr;
+    e.tag = (va & ~0x3FFu) | (host ? 0 : NO_HOST);
+    e.host = host ? host - (va & ~0x3FFu) : nullptr;
+    const bool cached = (cb & 2) && t.page >= 0 && (control_ & (kind == EXEC ? 0x1000 : 4)) && (kind != WRITE || (cb & 1));
+    e.lines = cached ? &lines_[static_cast<size_t>(t.page) * 32] : const_cast<u8*>(noLines); // never written: no flag is set
+    e.cost4 = static_cast<u8>(t.write * ratio_);
+    e.cost2 = static_cast<u8>((t.write + 1) / 2 * ratio_);
     e.read = t.read;
     e.next = t.next;
-    e.write = t.write;
     e.fill = t.fill;
 }
 
-void Arm9::cacheMiss(int line, bool data, u32 fill) {
+void Arm9::cacheMiss(u8* flags, bool data, u32 fill) {
+    const int line = static_cast<int>(flags - lines_.data());
     u8& way = next_way_[data][line & 7];
     int& victim = victims_[data][line & 7][way];
     way = (way + 1) & 63;
@@ -230,22 +271,19 @@ void Arm9::emptyCaches(bool code, bool data) {
 
 // A register just loaded isn't ready for the next instruction: that waits if it needs it.
 inline void Arm9::loadUse(u32 rd, u32 stall) {
-    const u32 at = next_ & 0x3FF;
     if (!fetchHost_ || next_ >> 10 != fetchTag_) return;
-    bool uses;
-    if (thumb_) {
-        u16 op;
-        std::memcpy(&op, fetchHost_ + at, 2);
-        uses = op < 0x2000 ? (op >> 3 & 7) == rd || (op >= 0x1800 && !(op & 0x400) && (op >> 6 & 7) == rd)
+    u32 op = 0;
+    std::memcpy(&op, fetchHost_ + (next_ & 0x3FF), thumb_ ? 2 : 4);
+    if (uses(thumb_, op, rd)) cycles_ += stall;
+}
+
+inline bool Arm9::uses(bool thumb, u32 op, u32 rd) {
+    if (thumb)
+        return op < 0x2000 ? (op >> 3 & 7) == rd || (op >= 0x1800 && !(op & 0x400) && (op >> 6 & 7) == rd)
              : op < 0x4000 ? (op >> 8 & 7) == rd && op >= 0x2800
              : op < 0xA000 && ((op >> 3 & 7) == rd || (op & 7) == rd);
-    } else {
-        u32 op;
-        std::memcpy(&op, fetchHost_ + at, 4);
-        const u32 k = op >> 25 & 7;
-        uses = k < 5 && ((op >> 16 & 15) == rd || ((k == 0 || k == 3) && ((op & 15) == rd || ((op & 0x10) && (op >> 8 & 15) == rd))));
-    }
-    if (uses) cycles_ += stall;
+    const u32 k = op >> 25 & 7;
+    return k < 5 && ((op >> 16 & 15) == rd || ((k == 0 || k == 3) && ((op & 15) == rd || ((op & 0x10) && (op >> 8 & 15) == rd))));
 }
 
 void Arm9::undefined() {
@@ -267,17 +305,17 @@ template <int B, bool Burst> inline bool Arm9::load(u32 va, u32& out, bool priv)
         va &= ~u32(B - 1);
     }
     TlbEntry& e = tlb_[priv][READ][va >> 10 & (TLB_SIZE - 1)];
-    if (e.tag != va >> 10 && !fill(e, va, READ, priv)) return false;
-    if (e.line >= 0) {
-        const int l = e.line + int(va >> 5 & 31);
-        if (!(lines_[l] & IN_DATA)) cacheMiss(l, true, e.fill);
+    if (!e.hits(va) && !fill(e, va, READ, priv)) return false;
+    if (e.lines != noLines) {
+        u8* l = e.lines + (va >> 5 & 31);
+        if (!(*l & IN_DATA)) cacheMiss(l, true, e.fill);
     } else {
         cycles_ += u64(Burst ? e.next : e.read) * ratio_;
     }
-    if (e.host) {
-        if (B == 4) std::memcpy(&out, e.host + (va & 0x3FF), 4);
-        else if (B == 2) { u16 t; std::memcpy(&t, e.host + (va & 0x3FF), 2); out = t; }
-        else out = e.host[va & 0x3FF];
+    if (e.direct()) {
+        if (B == 4) std::memcpy(&out, e.host + va, 4);
+        else if (B == 2) { u16 t; std::memcpy(&t, e.host + va, 2); out = t; }
+        else out = e.host[va];
     } else {
         out = bus_.read(e.pa | (va & 0x3FF), B);
     }
@@ -290,17 +328,17 @@ template <int B> inline bool Arm9::store(u32 va, u32 v, bool priv) {
         va &= ~u32(B - 1);
     }
     TlbEntry& e = tlb_[priv][WRITE][va >> 10 & (TLB_SIZE - 1)];
-    if (e.tag != va >> 10 && !fill(e, va, WRITE, priv)) return false;
-    if (e.line >= 0 && e.back && (lines_[e.line + int(va >> 5 & 31)] & IN_DATA)) lines_[e.line + int(va >> 5 & 31)] |= DIRTY;
-    else cycles_ += u64(B == 4 ? e.write : (e.write + 1) / 2) * ratio_; // through the write buffer
-    if (e.host) std::memcpy(e.host + (va & 0x3FF), &v, B); // little-endian hosts only
+    if (!e.hits(va) && !fill(e, va, WRITE, priv)) return false;
+    if (u8& l = e.lines[va >> 5 & 31]; l & IN_DATA) l |= DIRTY;
+    else cycles_ += B == 4 ? e.cost4 : e.cost2; // through the write buffer
+    if (e.direct()) std::memcpy(e.host + va, &v, B); // little-endian hosts only
     else bus_.write(e.pa | (va & 0x3FF), B == 4 ? v : v & ((1u << (B * 8 % 32)) - 1), B);
     return true;
 }
 
 bool Arm9::refillFetch(u32 va) {
     TlbEntry& e = tlb_[privileged()][EXEC][va >> 10 & (TLB_SIZE - 1)];
-    if (e.tag != va >> 10) {
+    if (!e.hits(va)) {
         u32 pa = 0, status = 0, cb = 0;
         if (!translate(va, EXEC, privileged(), pa, status, cb) && !(bus_.pageFault(va, false) && translate(va, EXEC, privileged(), pa, status, cb))) {
             ifsr_ = status;
@@ -309,13 +347,13 @@ bool Arm9::refillFetch(u32 va) {
         }
         describe(e, va, pa, EXEC, cb);
     }
-    fetchCached_ = e.line;
+    fetchCached_ = e.lines == noLines ? nullptr : e.lines;
     fetchRead_ = e.read;
     fetchFill_ = e.fill;
     fetchLine_ = ~0u;
-    fetchTag_ = e.tag;
+    fetchTag_ = va >> 10;
     fetchPa_ = e.pa;
-    fetchHost_ = e.host;
+    fetchHost_ = e.direct() ? e.host + (va & ~0x3FFu) : nullptr;
     return true;
 }
 
@@ -394,7 +432,7 @@ void Arm9::cp15Write(u32 op, u32 v) {
     const u32 side = op2 & 1;
     switch (crn) {
         case 1: control_ = (v & 0xC000737Fu & ~0x78u) | 0x78; if (!mpu) control_ |= v & 0x80; flushTlb(); break;
-        case 2: if (mpu) cacheable_[side] = v; else { ttb_ = v & ~0x3FFFu; } break;
+        case 2: if (mpu) cacheable_[side] = v; else { ttb_ = v & ~0x3FFFu; flushTlb(); } break;
         case 3: if (mpu) bufferable_ = v; else { dacr_ = v; flushTlb(); } break;
         case 5: if (mpu) { mpuPerm_[side] = v; flushTlb(); } else (side ? ifsr_ : dfsr_) = v & 0xFF; break;
         case 6: if (mpu) { mpuRegion_[side][crm & 7] = v; flushTlb(); } else far_ = v; break;
@@ -831,6 +869,55 @@ void Arm9::execThumb(u32 op) {
 
 // ---------------------------------------------------------------- main loop
 
+inline void Arm9::one() {
+#ifdef GPEM_TRACE
+    trace();
+#endif
+    cycles_++;
+    cur_ = next_;
+    if (cur_ >> 10 != fetchTag_ && !refillFetch(cur_)) return;
+    const u32 at = cur_ & 0x3FF;
+    if (cur_ >> 5 != fetchLine_) {
+        fetchLine_ = cur_ >> 5;
+        if (fetchCached_ && !(fetchCached_[at >> 5] & IN_CODE)) cacheMiss(fetchCached_ + (at >> 5), false, fetchFill_);
+    }
+    if (!fetchCached_) cycles_ += u64(fetchRead_) * ratio_;
+    if (thumb_) {
+        u32 op;
+        if (fetchHost_) { u16 t; std::memcpy(&t, fetchHost_ + at, 2); op = t; }
+        else op = bus_.read(fetchPa_ | at, 2);
+        next_ = cur_ + 2;
+        r_[15] = cur_ + 4;
+        execThumb(op);
+    } else {
+        u32 op;
+        if (fetchHost_) std::memcpy(&op, fetchHost_ + at, 4);
+        else op = bus_.read(fetchPa_ | at, 4);
+        next_ = cur_ + 4;
+        r_[15] = cur_ + 8;
+        const u32 cc = op >> 28;
+        if (cc == 14 || condition(cc, n_, z_, c_, v_)) Ops::table[(op >> 16 & 0xFF0) | (op >> 4 & 15)](*this, op);
+    }
+}
+
+void Arm9::takeInterrupt() {
+    if (fiqLine_ && !(ifMask_ & 0x40)) raise(V_FIQ, FIQ, next_ + 4);
+    else raise(V_IRQ, IRQ, next_ + 4);
+}
+
+#ifdef GPEM_TRACE
+void Arm9::trace() { // for tests/compare_traces.cpp
+    static const char* name = std::getenv("GPEM_TRACE");
+    if (!name) return;
+    static FILE* files[2] = {std::fopen((std::string(name) + ".interpreter").c_str(), "wb"), std::fopen((std::string(name) + ".recompiler").c_str(), "wb")};
+    FILE* f = files[jit_ != nullptr];
+    u32 v[20] = {static_cast<u32>(cycles_), static_cast<u32>(cycles_ >> 32) | (model_ == Model::ARM940T ? 0x80000000u : 0), next_, cpsr()};
+    for (int i = 0; i < 15; i++) v[4 + i] = r_[i];
+    for (int i = 0; i < 8; i++) v[19] = v[19] * 5 + next_way_[1][i] + next_way_[0][i] * 1000;
+    std::fwrite(v, 4, 20, f);
+}
+#endif
+
 void Arm9::run(u64 count) {
     stopAt_ = cycles_ + count;
     while (cycles_ < stopAt_) {
@@ -838,36 +925,19 @@ void Arm9::run(u64 count) {
             if (!irqLine_ && !fiqLine_) { cycles_ = stopAt_; return; }
             halted_ = false;
         }
-        if (intr_) {
-            if (fiqLine_ && !(ifMask_ & 0x40)) raise(V_FIQ, FIQ, next_ + 4);
-            else raise(V_IRQ, IRQ, next_ + 4);
-        }
-        cycles_++;
-        cur_ = next_;
-        if (cur_ >> 10 != fetchTag_ && !refillFetch(cur_)) continue;
-        const u32 at = cur_ & 0x3FF;
-        if (cur_ >> 5 != fetchLine_) {
-            fetchLine_ = cur_ >> 5;
-            if (fetchCached_ >= 0 && !(lines_[fetchCached_ + (at >> 5)] & IN_CODE)) cacheMiss(fetchCached_ + int(at >> 5), false, fetchFill_);
-        }
-        if (fetchCached_ < 0) cycles_ += u64(fetchRead_) * ratio_;
-        if (thumb_) {
-            u32 op;
-            if (fetchHost_) { u16 t; std::memcpy(&t, fetchHost_ + at, 2); op = t; }
-            else op = bus_.read(fetchPa_ | at, 2);
-            next_ = cur_ + 2;
-            r_[15] = cur_ + 4;
-            execThumb(op);
-        } else {
-            u32 op;
-            if (fetchHost_) std::memcpy(&op, fetchHost_ + at, 4);
-            else op = bus_.read(fetchPa_ | at, 4);
-            next_ = cur_ + 4;
-            r_[15] = cur_ + 8;
-            const u32 cc = op >> 28;
-            if (cc == 14 || condition(cc, n_, z_, c_, v_)) Ops::table[(op >> 16 & 0xFF0) | (op >> 4 & 15)](*this, op);
-        }
+        if (intr_) takeInterrupt();
+#ifdef GPEM_JIT
+#ifdef GPEM_TRACE
+        if (jit_) trace();
+#endif
+        if (jit_) { jit_->advance(); continue; }
+#endif
+        one();
     }
 }
+
+#ifdef GPEM_JIT
+#include "jit_arm64.inc" // here, to use what is inline above
+#endif
 
 } // namespace gpem

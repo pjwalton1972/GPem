@@ -92,7 +92,7 @@ u32 Gp2x::read(u32 pa, int bytes) {
 }
 
 void Gp2x::write(u32 pa, u32 v, int bytes) {
-    if (pa < RAM_SIZE) { std::memcpy(&ram_[pa], &v, static_cast<size_t>(bytes)); return; }
+    if (pa < RAM_SIZE) { std::memcpy(&ram_[pa], &v, static_cast<size_t>(bytes)); watch_.changed(pa, static_cast<size_t>(bytes)); return; }
     if (pa >> 16 == 0xC000) {
         ioWrite(pa & 0xFFFE, static_cast<u16>(v));
         if (bytes == 4) ioWrite((pa & 0xFFFE) + 2, static_cast<u16>(v >> 16));
@@ -232,6 +232,7 @@ void Gp2x::blit() {
             const u32 r = rop3(rop, p, s, d) & mask;
             ram_[da] = static_cast<u8>(r);
             if (dbpp == 16) ram_[da + 1] = static_cast<u8>(r >> 8);
+            watch_.changed(da, static_cast<size_t>(dbpp / 8));
         }
     }
     blitFifo_.clear();

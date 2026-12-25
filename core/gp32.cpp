@@ -24,6 +24,7 @@ bool Gp32::loadFirmware(const std::vector<u8>& rom) {
     if (rom.size() != rom_.size()) return false;
     rom_ = rom;
     cpu_.flushTlb();
+    cpu_.forgetCode();
     return true;
 }
 
@@ -34,6 +35,7 @@ void Gp32::useOwnFirmware() {
     std::fill(rom_.begin(), rom_.end(), 0xFF);
     std::memcpy(rom_.data(), image, sizeof image);
     cpu_.flushTlb();
+    cpu_.forgetCode();
 }
 
 void Gp32::reset() {
@@ -113,6 +115,7 @@ Gp32::Load Gp32::loadState(const std::vector<u8>& d) {
     if (!good) { StateReader back(before.data() + STATE_HEADER, before.size() - STATE_HEADER); state(back); cpu_.cacheState(back); }
     clockChanged();
     cpu_.stateLoaded();
+    cpu_.forgetCode();
     card_.stateLoaded();
     audio_.clear();
     return good ? Load::Done : Load::Bad;
@@ -204,7 +207,7 @@ u32 Gp32::read(u32 pa, int bytes) {
 
 void Gp32::write(u32 pa, u32 v, int bytes) {
     pa &= 0x1FFFFFFF;
-    if (pa >> 25 == 0x0C >> 1) std::memcpy(&ram_[pa & 0x7FFFFF], &v, bytes);
+    if (pa >> 25 == 0x0C >> 1) { std::memcpy(&ram_[pa & 0x7FFFFF], &v, bytes); watch_.changed(pa & 0x7FFFFF, static_cast<size_t>(bytes)); }
     else if (pa >> 25 == 0x14 >> 1) writeIo(pa, v, bytes);
 }
 

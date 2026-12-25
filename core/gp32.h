@@ -42,6 +42,7 @@ public:
     u32 read(u32 pa, int bytes) override;
     void write(u32 pa, u32 value, int bytes) override;
     u8* hostPage(u32 pa, bool forWrite) override;
+    CodeWatch* codeWatch() override { return &watch_; }
     u64 idleLimit() override;
     Timing timing(u32 pa) override;
     u32 memoryPages() const override { return 0x2200; } // 8 MB of RAM, then the flash
@@ -85,6 +86,7 @@ private:
     void render();
     void cardPins();
 
+    CodeWatch watch_; // before the CPU
     Arm9 cpu_;
     SmartMedia card_;
     std::vector<u8> rom_, ram_, eeprom_;
