@@ -42,10 +42,10 @@ void Linux::reset() {
     static const struct { const char* path; Node::Kind kind; } devices[] = {
         {"/dev/null", Node::NUL}, {"/dev/zero", Node::ZERO}, {"/dev/tty", Node::TTY}, {"/dev/console", Node::TTY}, {"/dev/mem", Node::MEM},
         {"/dev/fb0", Node::FB}, {"/dev/GPIO", Node::GPIO}, {"/dev/dsp", Node::DSP}, {"/dev/sound/dsp", Node::DSP}, {"/dev/mixer", Node::MIXER},
-        {"/dev/sound/mixer", Node::MIXER}, {"/dev/random", Node::RANDOM}, {"/dev/urandom", Node::RANDOM}, {"/dev/batt", Node::OTHER}};
+        {"/dev/sound/mixer", Node::MIXER}, {"/dev/random", Node::RANDOM}, {"/dev/urandom", Node::RANDOM}, {"/dev/batt", Node::OTHER}, {"/dev/mmuhack", Node::MMUHACK}};
     for (const auto& d : devices) addFile(d.path, std::vector<u8>{})->kind = d.kind;
     auto text = [&](const char* p, const char* s) { addFile(p, std::vector<u8>(s, s + std::strlen(s))); };
-    text("/proc/cpuinfo", "Processor\t: ARM920Tid(wb) rev 0 (v4l)\nBogoMIPS\t: 99.73\nFeatures\t: swp half thumb \n\nHardware\t: MMSP2 MDK Board\n");
+    text("/proc/cpuinfo", "Processor\t: ARM920Tid(wb) rev 0 (v4l)\nBogoMIPS\t: 99.73\nFeatures\t: swp half thumb \n\nHardware\t: MagicEye-MDK\n");
     text("/proc/meminfo", "        total:    used:    free:  shared: buffers:  cached:\nMem:  31236096 12582912 18653184 0 0 0\nSwap: 0 0 0\nMemTotal:        30504 kB\nMemFree:         18216 kB\n");
     text("/proc/version", "Linux version 2.4.25\n");
     text("/etc/passwd", "root:x:0:0:root:/root:/bin/sh\n");
@@ -90,6 +90,23 @@ void Linux::nextLine() {
             cur += c;
             in = true;
         }
+        for (size_t i = 0; i < w.size();) { // variables; a script here is given no arguments
+            std::string out;
+            const bool had = w[i].find('$') != std::string::npos;
+            for (size_t k = 0; k < w[i].size(); k++) {
+                if (w[i][k] != '$') { out += w[i][k]; continue; }
+                const bool brace = k + 1 < w[i].size() && w[i][k + 1] == '{';
+                size_t e = k + 1 + brace;
+                if (e < w[i].size() && !std::isalnum(static_cast<unsigned char>(w[i][e])) && w[i][e] != '_') e++; // $@ and such
+                else while (e < w[i].size() && (std::isalnum(static_cast<unsigned char>(w[i][e])) || w[i][e] == '_')) e++;
+                const std::string name = w[i].substr(k + 1 + brace, e - k - 1 - brace) + "=";
+                if (name == "PWD=") out += scriptDir_;
+                else for (const std::string& v : environment_) if (v.compare(0, name.size(), name) == 0) out += v.substr(name.size());
+                k = e - (brace && e < w[i].size() && w[i][e] == '}' ? 0 : 1);
+            }
+            if (had && out.empty()) { w.erase(w.begin() + static_cast<std::ptrdiff_t>(i)); continue; }
+            w[i++] = out;
+        }
         if (w.empty()) continue;
         if (w[0] == "exec" || w[0] == "export" || w[0] == "nice") w.erase(w.begin());
         if (w.empty()) continue;
@@ -102,7 +119,6 @@ void Linux::nextLine() {
         }
         if (const size_t eq = w[0].find('='); eq != std::string::npos && w[0].find('/') > eq) {
             std::string v = w[0];
-            if (const size_t q = v.find("$LD_LIBRARY_PATH"); q != std::string::npos) v.replace(q, 16, "/lib:/usr/lib");
             if (const size_t q = v.find("`pwd`"); q != std::string::npos) v.replace(q, 5, scriptDir_);
             std::erase_if(environment_, [&](const std::string& e) { return e.compare(0, eq + 1, v, 0, eq + 1) == 0; });
             environment_.push_back(v);
@@ -414,6 +430,19 @@ int Linux::addFd(std::shared_ptr<Open> f, int from) {
     return fd;
 }
 
+// What the well-known "mmuhack" kernel module does when it's opened: lets the memory above
+// Linux's, which programs reach through /dev/mem, be cached.
+void Linux::cacheUpperMemory() {
+    Memory& m = *on_->mem;
+    for (const auto& [s, a] : m.areas) if (a.physical) for (u32 p = s; p < a.end; p += PAGE) {
+        const u32 pa = a.base + (p - s);
+        if (pa < 0x02000000 || pa >= Gp2x::RAM_SIZE) continue;
+        if (u32* e = entry(m, p, false); e && !*e) mapPage(m, p, pa, a.prot, true);
+        else if (e) *e |= 0xC;
+    }
+    m_.cpu().flushTlb();
+}
+
 s32 Linux::openFile(const std::string& path, u32 flags) {
     NodePtr dir;
     std::string last;
@@ -425,6 +454,7 @@ s32 Linux::openFile(const std::string& path, u32 flags) {
         dir->children[last] = n;
     } else if ((flags & 0xC0) == 0xC0) return E_EXIST;
     if (n->kind == Node::DIR && (flags & 3)) return E_ISDIR;
+    if (n->kind == Node::MMUHACK) cacheUpperMemory();
     if ((flags & 0x200) && n->kind == Node::FILE) { n->load = nullptr; n->data.clear(); n->changed = true; }
     auto f = std::make_shared<Open>();
     f->node = n;
@@ -677,7 +707,7 @@ s32 Linux::poll(u32 fds, u32 n, s32 ms) {
         found += got != 0;
     }
     if (found || !ms) return found;
-    if (ms > 0) { if (!on_->deadline) on_->deadline = m_.now() + static_cast<u64>(ms) * 1000 * US; if (m_.now() >= on_->deadline) return 0; }
+    if (ms > 0) { if (!on_->deadline) on_->deadline = sleepUntil(static_cast<u64>(ms) * 1000 * US); if (m_.now() >= on_->deadline) return 0; }
     return block(std::min(ms > 0 ? on_->deadline : ~Time(0), m_.now() + 5000 * US));
 }
 
@@ -696,7 +726,8 @@ s32 Linux::select(u32 n, u32 r, u32 w, u32 e, u32 tv) {
     if (!found) {
         Time end = ~Time(0);
         if (tv) {
-            if (!on_->deadline) on_->deadline = m_.now() + get32(tv) * Gp2x::SECOND + get32(tv + 4) * US + 1;
+            const u32 s = std::min(get32(tv), 1000000u), us = get32(tv + 4);
+            if (!on_->deadline) on_->deadline = s || us ? sleepUntil(s * Gp2x::SECOND + us * US) : 1;
             end = on_->deadline;
         }
         if (m_.now() < end) return block(n ? std::min(end, m_.now() + 5000 * US) : end);
@@ -971,6 +1002,14 @@ s32 Linux::block(Time until) {
     on_->blocked = true;
     on_->wake = until;
     return AGAIN;
+}
+
+// Linux 2.4 wakes sleepers on its clock's ticks, 100 a second, and adds one so as never to be
+// early. Programs were paced around that.
+Linux::Time Linux::sleepUntil(Time length) const {
+    constexpr Time TICK = 10000 * US;
+    if (length > Time(1) << 62) return ~Time(0);
+    return (m_.now() / TICK + (length + TICK - 1) / TICK + 1) * TICK;
 }
 
 bool Linux::schedule(Time& until) {
@@ -1334,9 +1373,11 @@ s32 Linux::system(u32 n, u32* a) {
         case 155: return put32(a[1], 0) ? 0 : E_FAULT;
         case 157: return 0;
         case 159: case 160: return n == 159 ? 99 : 1;
-        case 158: on_->wake = 0; m_.cpu().stop(); return 0;
+        case 158: on_->wake = 0; m_.cpu().spend(1500); m_.cpu().stop(); return 0; // it isn't quick, and programs that wait do it over and over
         case 162: {
-            if (!on_->deadline) on_->deadline = m_.now() + get32(a[0]) * Gp2x::SECOND + get32(a[0] + 4) * 1000ull + 1;
+            const u32 s = std::min(get32(a[0]), 1000000u), ns = get32(a[0] + 4);
+            if (!s && !ns) return 0;
+            if (!on_->deadline) on_->deadline = sleepUntil(s * Gp2x::SECOND + ns * 1000ull);
             if (m_.now() >= on_->deadline) { if (a[1]) { const u32 z[2] = {0, 0}; put(a[1], z, 8); } return 0; }
             return block(on_->deadline);
         }

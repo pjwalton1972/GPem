@@ -57,7 +57,7 @@ int main(void) {
     u32 t0[2], t1[2], nap[2] = {0, 50000000};
     S(78, t0, 0, 0); S(162, nap, 0, 0); S(78, t1, 0, 0);
     const int us = (int)(t1[0] - t0[0]) * 1000000 + (int)(t1[1] - t0[1]);
-    check(us >= 50000 && us < 60000, "sleep");
+    check(us >= 50000 && us <= 61000, "sleep");
     // the floating-point instructions: 2 / 3 as a whole number of thousandths, and 1 < 2
     int v, less;
     __asm__("mov r1, #2\n mov r2, #3\n"

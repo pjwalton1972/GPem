@@ -31,8 +31,8 @@ GPem answers its programs' system calls itself. What programs save goes in a `gp
 C and V are X and Y, Space the stick's click, = and - the volume.
 
 This is new. Working: programs on their own and with shared libraries (GPem has its own builds of SDL and the rest: see
-`gp2x`), threads, sound, the frame buffer and basic 2D graphics hardware. Not yet: the second processor (ARM940T), video layers,
-the F200's touchscreen, save states.
+`gp2x`), threads, sound, the frame buffer, the second processor (ARM940T), video layers and basic 2D graphics hardware. Not yet: the
+F200's touchscreen, save states.
 
 ## Windows, macOS and Linux
 

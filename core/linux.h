@@ -16,7 +16,7 @@ class Gp2x;
 
 // A file, folder or device.
 struct Node {
-    enum Kind : u8 { FILE, DIR, LINK, NUL, ZERO, TTY, MEM, FB, GPIO, DSP, MIXER, RANDOM, OTHER };
+    enum Kind : u8 { FILE, DIR, LINK, NUL, ZERO, TTY, MEM, FB, GPIO, DSP, MIXER, RANDOM, OTHER, MMUHACK };
     Kind kind = FILE;
     std::string name, target; // target: of a link
     std::map<std::string, std::shared_ptr<Node>> children;
@@ -124,6 +124,7 @@ private:
     NodePtr makeDir(const std::string& path);
     std::shared_ptr<Open> file(int fd);
     int addFd(std::shared_ptr<Open> f, int from = 0);
+    void cacheUpperMemory();
     s32 openFile(const std::string& path, u32 flags);
     s32 readFile(Open& f, u32 va, u32 n);
     s32 writeFile(Open& f, u32 va, u32 n);
@@ -154,6 +155,7 @@ private:
     s32 system(u32 number, u32* a);
     static constexpr s32 AGAIN = -100000; // the call can't finish yet: try it again later
     s32 block(Time until = ~Time(0));
+    Time sleepUntil(Time length) const;
 
     Gp2x& m_;
     NodePtr root_;

@@ -41,10 +41,14 @@ public:
     void write(u32 pa, u32 value, int bytes) override;
     u8* hostPage(u32 pa, bool forWrite) override;
     Timing timing(u32 pa) override;
+    bool secondRunning() const { return second_.running; }
+    Arm9& secondCpu() { return second_.cpu; }
     u32 memoryPages() const override { return RAM_SIZE >> 10; }
     bool softwareInterrupt(u32 number) override { return linux_.call(number); }
     bool undefinedInstruction(u32 op) override { return linux_.floatingPoint(op); }
     bool pageFault(u32 va, bool write) override { return linux_.pageFault(va, write); }
+    // A loop that's only waiting may be waiting for the time, a button, or the other processor.
+    u64 idleLimit() override { return 4000000 / psPerCycle_; }
 
     // For Linux
     using Time = u64; // picoseconds
@@ -64,12 +68,37 @@ public:
     size_t soundQueued() const { return (sound.queue.size() - sound.at) / 2; }
 
 private:
+    // The ARM940T sees the same memory and chips, but starting from a 16 MB bank of its own:
+    // its address 0 is usually 32 MB up. It runs a program that the main one puts there.
+    struct Second : Bus {
+        explicit Second(Gp2x& m) : m(m), cpu(*this, Arm9::Model::ARM940T) {}
+        u32 at(u32 a) const { return a + (bank << 24); }
+        u32 read(u32 a, int bytes) override { return m.read(at(a), bytes); }
+        void write(u32 a, u32 v, int bytes) override { m.write(at(a), v, bytes); }
+        u8* hostPage(u32 a, bool w) override { return m.hostPage(at(a), w); }
+        Timing timing(u32 a) override { return m.timing(at(a)); }
+        u32 memoryPages() const override { return m.memoryPages(); }
+        u64 idleLimit() override { return 4000000 / psPerCycle; }
+        Gp2x& m;
+        Arm9 cpu;
+        u32 bank = 2;
+        bool running = false;
+        u64 psPerCycle = 5000, time = 0;
+    };
+    void controlSecond();
+    void runSecond();
+    void secondInterrupts();
+    // Its interrupt controller, which only knows the doorbells here.
+    u32 irq2Source_ = 0, irq2Fiq_ = 0, irq2Mask_ = ~0u;
+
     u16& io(u32 a) { return io_[(a & 0xFFFF) >> 1]; }
     u16 ioRead(u32 a);
     void ioWrite(u32 a, u16 v);
     void clockChanged();
     void runUntil(Time t);
     void render();
+    void drawVideo(int region, u32* line, u32 y);
+    void drawStill(int region, u32* line, u32 y);
     void blit();
     u32 fclk();
 
@@ -84,6 +113,7 @@ private:
     Time time_ = 0, psPerCycle_ = 5000, frameStart_ = 0;
     u64 sliceCycles_ = 0;
     Arm9 cpu_;
+    Second second_{*this};
     Linux linux_;
 };
 
