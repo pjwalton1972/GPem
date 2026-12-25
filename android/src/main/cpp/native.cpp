@@ -306,6 +306,14 @@ JNI(jboolean, insertCard)(JNIEnv* env, jobject, jstring path, jstring savePath) 
     return true;
 }
 
+JNI(void, removeCard)(JNIEnv*, jobject) {
+    Engine& e = engine();
+    e.save();
+    std::lock_guard<std::mutex> l(e.machine);
+    e.gp->card().eject();
+    e.cardPath.clear();
+}
+
 // Switches on. firmware: 0 whichever suits the card, 1 GPem's own, 2 the original.
 // Returns whether the original is in use.
 JNI(jboolean, reset)(JNIEnv*, jobject, jint firmware, jint y, jint mo, jint d, jint h, jint mi, jint s, jint holdB) {
@@ -368,6 +376,12 @@ JNI(jstring, problem)(JNIEnv* env, jobject) {
     { std::lock_guard<std::mutex> l(e.machine); if (e.x2) s = e.x2->problem(); }
     for (char& c : s) if (static_cast<unsigned char>(c) >= 127) c = '?';
     return env->NewStringUTF(s.c_str());
+}
+
+JNI(jstring, lastWords)(JNIEnv* env, jobject) {
+    Engine& e = engine();
+    std::lock_guard<std::mutex> l(e.machine);
+    return env->NewStringUTF(e.x2 ? e.x2->lastWords().c_str() : "");
 }
 
 JNI(jboolean, saveState)(JNIEnv* env, jobject, jstring path) {

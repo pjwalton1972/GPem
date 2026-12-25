@@ -303,6 +303,7 @@ Gp2x::Load Gp2x::loadState(const std::vector<u8>& d) {
     cpu_.setBusRatio(1);
     touching_ = touchLifted_ = false;
     problem_.clear();
+    printed_.clear();
     trace.clear();
     audio_.clear();
     return Load::Done;

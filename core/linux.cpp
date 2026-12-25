@@ -540,6 +540,7 @@ s32 Linux::writeFile(Open& f, u32 va, u32 n) {
             std::vector<char> b(std::min(n, 4096u));
             if (!get(va, b.data(), b.size())) return E_FAULT;
             if (m_.trace.size() < 1 << 20) m_.trace.append(b.data(), b.size());
+            m_.printed(b.data(), b.size());
             return static_cast<s32>(n);
         }
         case Node::MEM: case Node::FB: {
@@ -1034,8 +1035,9 @@ bool Linux::schedule(Time& until) {
     if (Task* t = task(main_); t && t->zombie) { // the program is over: so is anything it left running
         if (t->status == 127 << 8) { // the loader gives up like this, having said why
             static const char* const key = "loading shared libraries: ";
-            const size_t a = m_.trace.rfind(key);
-            const std::string name = a == std::string::npos ? "" : m_.trace.substr(a + std::strlen(key), m_.trace.find(':', a + std::strlen(key)) - a - std::strlen(key));
+            const std::string& said = m_.allPrinted();
+            const size_t a = said.rfind(key);
+            const std::string name = a == std::string::npos ? "" : said.substr(a + std::strlen(key), said.find(':', a + std::strlen(key)) - a - std::strlen(key));
             if (!name.empty() && name.size() < 64) m_.failed("It needs " + name + ", which GPem doesn't have");
         }
         for (auto& x : tasks_) if (!x->zombie) { x->parent = 1; exit(*x, 9); }

@@ -12,7 +12,8 @@ static void clear() {
     for (int x = 0; x < 320; x += 40) box(x, 0, 1, 240, grid);
     for (int y = 0; y < 240; y += 40) box(0, y, 320, 1, grid);
 }
-int main(int, char**) {
+int main(int argc, char**) {
+    if (argc > 1) { std::cout << "Starting..." << std::endl; std::cerr << "Can't find DUKE3D.GRP" << std::endl; return 1; } // as a game with a file missing
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK) || !(s = SDL_SetVideoMode(320, 240, 16, SDL_SWSURFACE))) return 1;
     SDL_JoystickOpen(0);
     SDL_ShowCursor(0);

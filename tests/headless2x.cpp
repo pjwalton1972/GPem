@@ -70,6 +70,7 @@ int main(int argc, char** argv) {
     if (const char* saves = std::getenv("GPEM_SAVES")) saveChanges(*g, saves);
     const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     std::printf("%s, %.1f s console in %.2f s, audio %zu frames peak %d\n", !started ? "didn't start" : g->os().running() ? "running" : "ended", last / 60.0, s, samples, peak);
+    if (std::getenv("GPEM_LAST_WORDS")) std::printf("last words:\n%s\n", g->lastWords().c_str());
     std::fputs(g->trace.substr(0, 4000).c_str(), stdout);
     return !started;
 }

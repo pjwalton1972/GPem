@@ -76,6 +76,10 @@ public:
     u32 buttonBits() const; // as /dev/GPIO gives them, 1 = pressed
     void setClock(u32 pll) { io(0x910) = static_cast<u16>(pll); clockChanged(); }
     const std::string& problem() const { return problem_; } // the last thing that went wrong
+    // What the program printed: its last few lines, which often say why it stopped.
+    std::string lastWords() const;
+    void printed(const char* p, size_t n) { printed_.append(p, n); if (printed_.size() > 8192) printed_.erase(0, printed_.size() - 4096); }
+    const std::string& allPrinted() const { return printed_; }
     void failed(const std::string& s) { problem_ = s; note(s); }
     void note(const std::string& s) { if (trace.size() < 1 << 20) trace += s + "\n"; }
 
@@ -131,7 +135,7 @@ private:
     std::vector<int16_t> audio_;
     u32 palette_[256] = {}, paletteAt_ = 0, blitter_[64] = {}, buttons_ = 0, tcountLatch_ = 0;
     std::vector<u32> blitFifo_;
-    std::string problem_;
+    std::string problem_, printed_;
     bool touchUsed_ = false, touching_ = false, touchLifted_ = false;
     int touchX_ = 0, touchY_ = 0, touchReads_ = 0, touchWait_ = 0;
     Time time_ = 0, psPerCycle_ = 5000, frameStart_ = 0;

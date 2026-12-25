@@ -20,6 +20,7 @@ void Gp2x::reset() {
     paletteAt_ = 0;
     sound = {};
     problem_.clear();
+    printed_.clear();
     touchUsed_ = touching_ = touchLifted_ = false;
     trace.clear();
     time_ = frameStart_ = 0;
@@ -49,6 +50,19 @@ void Gp2x::reset() {
     sliceCycles_ = 0;
     clockChanged();
     linux_.reset();
+}
+
+std::string Gp2x::lastWords() const {
+    std::vector<std::string> lines(1);
+    for (const char c : printed_ + "\n") {
+        if (c == '\n' || c == '\r') { if (lines.back().find_first_not_of(' ') != std::string::npos) lines.emplace_back(); else lines.back().clear(); }
+        else if (lines.back().size() < 120) lines.back() += c == '\t' ? ' ' : c >= 32 && c < 127 ? c : '?';
+    }
+    lines.pop_back();
+    std::erase_if(lines, [](const std::string& l) { return l.find("touchscreen calibration") != std::string::npos; }); // SDL says so every time
+    std::string s;
+    for (size_t i = lines.size() > 6 ? lines.size() - 6 : 0; i < lines.size(); i++) s += (s.empty() ? "" : "\n") + lines[i];
+    return s;
 }
 
 u32 Gp2x::fclk() {

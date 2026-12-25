@@ -12,6 +12,7 @@ object Native {
     external fun makeCard(names: Array<String>, files: Array<String>, out: String): Boolean
     external fun loadEeprom(path: String)
     external fun insertCard(path: String, savePath: String): Boolean
+    external fun removeCard()
     external fun reset(firmware: Int, year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int, holdB: Int): Boolean
     external fun startGp2x(folder: String, program: String, saves: String, libraries: String): Boolean
     /** Whether to translate programs to the device's own code. Returns whether it is now. */
@@ -19,6 +20,8 @@ object Native {
     external fun gp2xRunning(): Boolean
     /** The last thing that went wrong in a GP2X program, or nothing. */
     external fun problem(): String
+    /** The last few lines a GP2X program printed. */
+    external fun lastWords(): String
     external fun saveState(path: String): Boolean
     /** 0 or 1: loaded, on GPem's firmware or the original; -1 needs another firmware; -2 no good. */
     external fun loadState(path: String): Int

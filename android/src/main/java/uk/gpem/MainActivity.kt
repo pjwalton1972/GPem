@@ -268,9 +268,25 @@ class MainActivity : Activity() {
         told = true
         val why = Native.problem()
         panelBack = { openMenu() }
-        val rows = listOf(Row("Start it again") { reset() }, Row("Load state") { openStates(false) }, Row("Open something else") { browse(browsing ?: folders.root) })
-        if (why.isEmpty()) showPanel("$card has finished", "", rows)
-        else showPanel("$card stopped", "GPem's GP2X side is new, and this program found something missing:\n$why", rows)
+        val rows = listOf(Row("Start it again") { reset() }, Row("Load state") { openStates(false) }, Row("Open something else") { browse(browsing ?: folders.root) }, Row("Back to the GP32") { backToGp32() })
+        val said = Native.lastWords()
+        val notes = listOf(if (why.isEmpty()) "" else "Something it needed is missing from GPem, or it went wrong:\n$why", if (said.isEmpty()) "" else "The last thing it said:\n$said")
+        showPanel(if (why.isEmpty()) "$card has finished" else "$card stopped", notes.filter { it.isNotEmpty() }.joinToString("\n\n"), rows)
+    }
+
+    /** Puts back the GP32 card that was in last, or else starts with none, at the firmware's own list. */
+    private fun backToGp32() {
+        val file = prefs.getString("gp32Card", null)?.let { File(it) }
+        if (file != null && file.exists()) {
+            val kind = runCatching { Kind.valueOf(prefs.getString("gp32CardKind", "")!!) }.getOrDefault(Kind.CARD)
+            insert(Item(prefs.getString("gp32CardName", file.name)!!, kind, file, prefs.getString("gp32CardEntry", null)))
+            return
+        }
+        prefs.edit().remove("card").apply()
+        Native.removeCard()
+        card = ""
+        restart()
+        browse(folders.root)
     }
 
     private fun reset() {
@@ -364,7 +380,8 @@ class MainActivity : Activity() {
                 busy = false
                 if (ok) {
                     card = item.name.substringBeforeLast('.')
-                    prefs.edit().putString("card", item.file.path).putString("cardName", item.name).putString("cardEntry", item.entry).putString("cardKind", item.kind.name).apply()
+                    prefs.edit().putString("card", item.file.path).putString("cardName", item.name).putString("cardEntry", item.entry).putString("cardKind", item.kind.name)
+                        .putString("gp32Card", item.file.path).putString("gp32CardName", item.name).putString("gp32CardEntry", item.entry).putString("gp32CardKind", item.kind.name).apply()
                     restart()
                     closePanel()
                 } else {
@@ -405,7 +422,8 @@ class MainActivity : Activity() {
         }
         rows += Row("Resume") { closePanel() }
         rows += Row("Open", "GP32 cards (.smc), programs (.fxe, .gxb) and firmware (.bin), GP2X programs (.gpe), or a zip of them") { browse(browsing ?: folders.root) }
-        rows += Row("GP2X programs", "Finds those on this device. GPem becomes a GP2X when you open one, and a GP32 again when you open one of its games") { findGp2x() }
+        rows += Row("GP2X programs", "Finds those on this device. GPem becomes a GP2X when you open one") { findGp2x() }
+        if (gp2x != null) rows += Row("Back to the GP32", "With the card that was in it last") { backToGp32() }
         rows += Row(if (gp2x != null) "Reset the GP2X" else "Reset the GP32") { reset() }
         if (card.isNotEmpty()) {
             if (gp2x == null || Native.gp2xRunning()) rows += Row("Save state", "Keep this exact moment, to come back to") { openStates(true) }

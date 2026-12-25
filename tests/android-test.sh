@@ -69,7 +69,7 @@ adb exec-out screencap -p > shots/5-after-keys.png
 adb shell input keyevent KEYCODE_BACK
 sleep 2
 adb exec-out screencap -p > shots/6-menu.png
-# save a state (menu: Resume, Open, GP2X programs, Reset, Save, Load), move left, load it: the box comes back
+# save a state (menu: Resume, Open, GP2X programs, Reset, Save, Load; the GP2X has Back to the GP32 before Reset), move left, load it: the box comes back
 down() { for i in $(seq $1); do adb shell input keyevent KEYCODE_DPAD_DOWN; done; }
 down 4; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1
 adb exec-out screencap -p > shots/7-states.png
@@ -128,7 +128,7 @@ adb shell input swipe 200 600 1000 800 800; sleep 1
 adb exec-out screencap -p > shots/h-gp2x-paint.png
 # save that, draw a second line, close GPem altogether, and load it: only the first is there
 adb shell input keyevent KEYCODE_BACK; sleep 1
-down 4; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 4
+down 5; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 4
 adb shell ls -l /sdcard/GPem/states | grep "touch.gp2x.1.state"
 adb shell input tap 624 1900; sleep 1
 adb shell input swipe 200 900 1000 700 800; sleep 1
@@ -137,8 +137,19 @@ adb shell am force-stop uk.gpem
 adb shell am start -W -n uk.gpem/.MainActivity; sleep 6
 adb exec-out screencap -p > shots/j-gp2x-fresh.png
 adb shell input keyevent KEYCODE_BACK; sleep 1
-down 5; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 4
+down 6; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 4
 adb exec-out screencap -p > shots/k-gp2x-loaded.png
+# a program that quits says why; and from there, back to the GP32 with its last card
+python3 - <<'PY'
+import zipfile
+with zipfile.ZipFile("duke.zip", "w", zipfile.ZIP_DEFLATED) as z:
+    z.write("tests/testrom2x/touch.gpe", "duke/duke"); z.writestr("duke/duke.gpe", "#!/bin/sh\n./duke go\n")
+PY
+adb push duke.zip /sdcard/GPem/duke.zip
+adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/GPem/duke.zip -t application/zip -n uk.gpem/.MainActivity; sleep 7
+adb exec-out screencap -p > shots/l-gp2x-ended.png
+down 3; adb shell input keyevent KEYCODE_BUTTON_A; sleep 7
+adb exec-out screencap -p > shots/m-back-to-gp32.png
 adb shell wm size reset; adb shell wm density reset; sleep 3
 adb shell pidof uk.gpem
 adb logcat -d | grep -E "FATAL EXCEPTION|Fatal signal" && exit 1

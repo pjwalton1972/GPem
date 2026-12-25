@@ -109,6 +109,7 @@ struct App {
     std::string x2Program;
     fs::path x2Saves;
     bool x2Over = false;
+    std::string gp32Name;                // what's in the GP32 meanwhile
     bool recompile = true;
     bool touching = false, tapped = false; // the mouse on the GP2X's touchscreen
     float touchX = 0, touchY = 0;
@@ -141,6 +142,7 @@ struct App {
     // name is its folder's or zip's; add puts its files on the card.
     void openGp2x(const std::string& name, const std::string& program, const std::function<void(Gp2x&)>& add) {
         save();
+        if (!x2) gp32Name = cardName;
         x2 = std::make_unique<Gp2x>();
         if (!recompile) x2->useRecompiler(false);
         if (const char* base = SDL_GetBasePath()) addLibraries(*x2, utf8(base) / "gp2x" / "lib");
@@ -150,6 +152,18 @@ struct App {
         x2Program = program;
         cardName = name;
         help = false;
+        title();
+        restart();
+    }
+    std::string ending() const { // why the GP2X program stopped, in a line
+        const std::string words = x2->lastWords(), last = words.substr(words.rfind('\n') + 1);
+        return !x2->problem().empty() ? x2->problem().substr(0, 38) : !last.empty() ? last.substr(0, 38) : "It has finished. F5 starts it again";
+    }
+    void toGp32() {
+        if (!x2) return;
+        save();
+        x2.reset();
+        cardName = gp32Name;
         title();
         restart();
     }
@@ -339,6 +353,7 @@ struct App {
                 if (e.key.repeat) break;
                 switch (e.key.key) {
                     case SDLK_F1: choose(); break;
+                    case SDLK_F3: toGp32(); break;
                     case SDLK_F5: save(); restart(); break;
                     case SDLK_F2: {
                         if (x2) break; // it needs none
@@ -393,7 +408,7 @@ struct App {
         } else if (help) {
             shade();
             static const char* const lines[] = {"Drop a game here, or press F1", "", "Arrows     D-pad", "X  Z       A  B    C  V    X  Y", "A  S       L  R    Space   Stick", "Enter      Start", "Backspace  Select",
-                "Mouse      GP2X touchscreen", "F1   open a card, program or zip", "F2   choose the firmware", "F5   reset", "F6   save state      F7  load it", "P    pause", "Tab  fast-forward, while held", "F11  full screen", "H    show or hide this"};
+                "Mouse      GP2X touchscreen", "F1   open a card, program or zip", "F2   choose the firmware", "F3   leave the GP2X   F5  reset", "F6   save state      F7  load it", "P    pause", "Tab  fast-forward, while held", "F11  full screen", "H    show or hide this"};
             for (int i = 0; i < 16; i++) text(32, 36.f + 11.f * static_cast<float>(i), lines[i]);
         } else if (paused) text(136, 116, "PAUSED");
         if (SDL_GetTicks() < messageUntil) text(6, 228, message.c_str());
@@ -456,7 +471,7 @@ int main(int argc, char** argv) {
             }
             if (app.x2 && !app.x2Over && !app.x2->os().running()) {
                 app.x2Over = true;
-                app.say(app.x2->problem().empty() ? "It has finished. F5 starts it again" : app.x2->problem().substr(0, 38));
+                app.say(app.ending());
             }
             auto& a = app.x2 ? app.x2->audio() : app.gp->audio();
             const int queued = app.sound ? SDL_GetAudioStreamQueued(app.sound) : target;

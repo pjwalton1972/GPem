@@ -19,7 +19,7 @@ need a dump of it. GPem then uses it for those games by itself. No firmware dump
 | L / R | A / S | Shoulders |
 | Start / Select | Enter / Backspace | Start / Back |
 
-F1 open file, F2 choose the firmware, F5 reset, F6 save state, F7 load it, P pause, F11 full screen, H shows the keys, hold Tab to fast-forward.
+F1 open file, F2 choose the firmware, F3 go back to the GP32 from a GP2X program, F5 reset, F6 save state, F7 load it, P pause, F11 full screen, H shows the keys, hold Tab to fast-forward.
 A GamePark multi-firmware may want a button held at power-on: hold it while pressing F5.
 
 Changes to a card are saved to a copy in GPem's own settings folder. Your original image is never modified.
