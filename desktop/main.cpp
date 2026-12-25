@@ -52,15 +52,17 @@ class Zip {
 public:
     struct Entry { mz_uint index; std::string path, name; u64 size; };
     std::vector<Entry> entries;
+    std::vector<std::string> folders;
 
     explicit Zip(std::vector<u8> d) : data_(std::move(d)) {
         std::memset(&z_, 0, sizeof z_);
         open_ = mz_zip_reader_init_mem(&z_, data_.data(), data_.size(), 0);
         for (mz_uint i = 0; open_ && i < mz_zip_reader_get_num_files(&z_); i++) {
             mz_zip_archive_file_stat st;
-            if (!mz_zip_reader_file_stat(&z_, i, &st) || st.m_is_directory) continue;
+            if (!mz_zip_reader_file_stat(&z_, i, &st)) continue;
             std::string path = st.m_filename;
             std::replace(path.begin(), path.end(), '\\', '/');
+            if (st.m_is_directory) { if (("/" + path + "/").find("/../") == std::string::npos) folders.push_back(path); continue; }
             const std::string name = path.substr(path.rfind('/') + 1); // the name alone, so nothing lands outside our folder
             if (name.empty() || name[0] == '.' || path.find("__MACOSX") != std::string::npos || ("/" + path).find("/../") != std::string::npos) continue;
             entries.push_back({i, path, name, st.m_uncomp_size});
@@ -76,7 +78,7 @@ public:
         if (!d.empty() && !mz_zip_reader_extract_to_mem(&z_, e.index, d.data(), d.size(), 0)) d.clear();
         return d;
     }
-    static bool isGp2x(const std::string& name) { return upper(name).ends_with(".GPE"); }
+    static bool isGp2x(const std::string& name) { const std::string u = upper(name); return u.ends_with(".GPE") || (u.ends_with(".GPU") && !u.ends_with("AUTORUN.GPU")); }
     static bool isProgram(const std::string& name) { const std::string u = upper(name); return u.ends_with(".FXE") || u.ends_with(".GXB"); }
     static bool usable(const Entry& e) { return isProgram(e.name) || isGp2x(e.name) || upper(e.name).ends_with(".SMC") || (upper(e.name).ends_with(".BIN") && e.size == 0x80000); }
 
@@ -106,7 +108,7 @@ private:
 struct App {
     std::unique_ptr<Gp32> gp = std::make_unique<Gp32>();
     std::unique_ptr<Gp2x> x2;            // the GP2X, while one of its programs is in
-    std::string x2Program;
+    std::string x2Program, x2Own; // its place on the card, and whose folder its saves go by
     fs::path x2Saves;
     bool x2Over = false;
     std::string gp32Name;                // what's in the GP32 meanwhile
@@ -135,27 +137,28 @@ struct App {
     void title() { SDL_SetWindowTitle(window, cardName.empty() ? "GPem" : ("GPem - " + cardName).c_str()); }
 
     void save() {
-        if (x2) { if (!saveChanges(*x2, x2Saves)) say("Couldn't write the saves"); return; }
+        if (x2) { if (!saveChanges(*x2, x2Saves, x2Own)) say("Couldn't write the saves"); return; }
         spit(dir / "eeprom.bin", gp->eeprom());
         if (gp->card().present() && gp->card().dirty() && !cardFile.empty() && spit(cardFile, gp->card().image())) gp->card().clearDirty();
     }
-    // name is its folder's or zip's; add puts its files on the card.
-    void openGp2x(const std::string& name, const std::string& program, const std::function<void(Gp2x&)>& add) {
+    // name is its folder's or zip's; add puts its files on the card, and says where the program is.
+    void openGp2x(const std::string& name, const std::function<std::string(Gp2x&)>& add, bool packed) {
         save();
         if (!x2) gp32Name = cardName;
         x2 = std::make_unique<Gp2x>();
         if (!recompile) x2->useRecompiler(false);
         if (const char* base = SDL_GetBasePath()) addLibraries(*x2, utf8(base) / "gp2x" / "lib");
-        add(*x2);
+        x2Program = add(*x2);
+        x2Own = packed ? "/mnt/sd/" : x2Program;
         x2Saves = dir / "gp2x" / utf8(name.c_str());
-        addSaves(*x2, x2Saves); // what it saved goes over the originals
-        x2Program = program;
+        addSaves(*x2, x2Saves, x2Own); // what it saved goes over the originals
         cardName = name;
         help = false;
         title();
         restart();
     }
     std::string ending() const { // why the GP2X program stopped, in a line
+        if (const std::string m = x2->missingFiles(); x2->problem().empty() && !m.empty()) return ("Missing " + m).substr(0, 38);
         const std::string words = x2->lastWords(), last = words.substr(words.rfind('\n') + 1);
         return !x2->problem().empty() ? x2->problem().substr(0, 38) : !last.empty() ? last.substr(0, 38) : "It has finished. F5 starts it again";
     }
@@ -188,7 +191,7 @@ struct App {
             const std::u8string f = folder.filename().u8string();
             zip.reset();
             choices.clear();
-            openGp2x(f.empty() ? "gp2x" : std::string(f.begin(), f.end()), cardPath(p.filename()), [&](Gp2x& g) { addFolder(g, folder); });
+            openGp2x(f.empty() ? "gp2x" : std::string(f.begin(), f.end()), [&](Gp2x& g) { return addProgram(g, p); }, false);
             return;
         }
         std::vector<u8> d = slurp(p);
@@ -211,9 +214,11 @@ struct App {
         const std::shared_ptr<Zip> z = std::move(zip);
         choices.clear();
         if (Zip::isGp2x(e.name)) {
-            openGp2x(zipName, "/mnt/sd/" + e.path, [&](Gp2x& g) {
+            openGp2x(zipName, [&](Gp2x& g) {
+                for (const std::string& f : z->folders) g.os().addFolder("/mnt/sd/" + f);
                 for (const Zip::Entry& f : z->entries) g.os().addFile("/mnt/sd/" + f.path, static_cast<size_t>(f.size), [z, f] { return z->read(f); }, true);
-            });
+                return "/mnt/sd/" + e.path;
+            }, true);
             return;
         }
         const bool program = Zip::isProgram(e.name);

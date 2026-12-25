@@ -59,9 +59,16 @@ std::string Gp2x::lastWords() const {
         else if (lines.back().size() < 120) lines.back() += c == '\t' ? ' ' : c >= 32 && c < 127 ? c : '?';
     }
     lines.pop_back();
-    std::erase_if(lines, [](const std::string& l) { return l.find("touchscreen calibration") != std::string::npos; }); // SDL says so every time
+    // SDL says these every time, and they never matter.
+    std::erase_if(lines, [](const std::string& l) { return l.find("touchscreen calibration") != std::string::npos || l.rfind("SDL_GP2X: ", 0) == 0 || l.rfind("SDL_SYS_", 0) == 0; });
     std::string s;
     for (size_t i = lines.size() > 6 ? lines.size() - 6 : 0; i < lines.size(); i++) s += (s.empty() ? "" : "\n") + lines[i];
+    return s;
+}
+
+std::string Gp2x::missingFiles() const {
+    std::string s;
+    if (now() < 20 * SECOND) for (const std::string& f : linux_.missing()) s += (s.empty() ? "" : ", ") + f.substr(f.rfind('/') + 1);
     return s;
 }
 

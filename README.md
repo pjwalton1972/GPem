@@ -26,14 +26,19 @@ Changes to a card are saved to a copy in GPem's own settings folder. Your origin
 
 ## GP2X
 
-Open a `.gpe`, on its own (its whole folder goes with it) or in a zip. No firmware is needed: the GP2X runs Linux, and
+Open a `.gpe` (or a tool's `.gpu`), on its own (its whole folder goes with it) or in a zip. No firmware is needed: the GP2X runs Linux, and
 GPem answers its programs' system calls itself. What programs save goes in a `gp2x` folder, and the originals aren't touched.
 C and V are X and Y, Space the stick's click, = and - the volume. The picture is the F200's touchscreen: touch it, or use the
 mouse on a computer. (Its clock can start up to 20 minutes out, as SDL for the GP2X can't read the touchscreen at some times.)
 
+If the program is part of a whole memory card, or of a pack laid out as one (at least three of `roms`, `games`, `emulators`,
+`interpreters`, `tools` and `autorun.gpu` at the top), all of that is on the card too, so emulators find the `roms` folder and
+menus such as GMenu2X can start other programs. Ports of commercial games need the game's own files beside them, such as
+`duke3d.grp` or `hexen.wad`: if a program stops because it couldn't find something, GPem says what it was looking for.
+
 This is new. Working: programs on their own and with shared libraries (GPem has its own builds of SDL and the rest: see
 `gp2x`), threads, sound, the frame buffer, the second processor (ARM940T), video layers, basic 2D graphics hardware,
-the touchscreen and save states. A state holds what the program has changed, but not its own files: keep those as they are.
+the touchscreen, shell scripts, cramfs disc images and save states. A state holds what the program has changed, but not its own files: keep those as they are.
 
 ## Windows, macOS and Linux
 
@@ -55,6 +60,7 @@ Saves are kept in `GPem/saves`, and save states (five for each game) in `GPem/st
 ## Layout
 
 - `core/arm9.*` ARM920T/ARM940T CPU, MMU and MPU. No globals, so the GP2X can use two.
+- `core/linux.*` the GP2X's Linux; `core/shell.cpp` its shell and small commands; `core/cramfs.*` disc images.
 - `core/jit.h`, `core/jit_arm64.inc` the recompiler, for 64-bit ARM: most Android devices, Apple silicon and Raspberry Pi.
   It turns programs into the device's own code, and matches the interpreter to the clock. PCs and 32-bit devices use the
   interpreter. If it ever goes wrong, turn it off in the Android app's menu, or start the desktop app with `--interpret`.

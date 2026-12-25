@@ -4,12 +4,13 @@
 #include <algorithm>
 #include <ctime>
 #include <fstream>
+#include <set>
 #include <iterator>
 
 namespace gpem {
 namespace fs = std::filesystem;
 
-static void addFolder(Gp2x& g, const fs::path& folder, const std::string& at, bool original);
+static void addFolder(Gp2x& g, const fs::path& folder, const std::string& at, bool original, const fs::path& except = {});
 
 std::string cardPath(const fs::path& relative) {
     const std::u8string s = relative.generic_u8string();
@@ -17,15 +18,53 @@ std::string cardPath(const fs::path& relative) {
 }
 
 void addFolder(Gp2x& g, const fs::path& folder) { addFolder(g, folder, "/mnt/sd/", true); }
-void addSaves(Gp2x& g, const fs::path& saves) { addFolder(g, saves, "/mnt/sd/", false); }
+
+// Is this the top of a memory card, or of a pack made to be one?
+static bool cardTop(const fs::path& p) {
+    static const std::set<std::string> usual = {"roms", "games", "emulators", "interpreters", "tools", "autorun.gpu"};
+    std::error_code ec;
+    int found = 0, seen = 0;
+    for (auto it = fs::directory_iterator(p, fs::directory_options::skip_permission_denied, ec); !ec && it != fs::directory_iterator() && ++seen < 200; it.increment(ec)) {
+        const std::u8string u = it->path().filename().u8string();
+        std::string n(u.begin(), u.end());
+        for (char& c : n) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        found += usual.count(n) != 0;
+    }
+    return found >= 3; // any one or two of them could be anywhere
+}
+
+std::string addProgram(Gp2x& g, const fs::path& program) {
+    const fs::path file = fs::absolute(program), folder = file.parent_path();
+    fs::path top = folder;
+    fs::path p = folder;
+    for (int up = 0; up < 4 && p.has_relative_path(); up++) if (cardTop(p = p.parent_path())) { top = p; break; }
+    const std::string at = top == folder ? "/mnt/sd/" : cardPath(folder.lexically_relative(top)) + "/";
+    addFolder(g, folder, at, true); // first, as there's a limit to how many files there can be
+    if (top != folder) addFolder(g, top, "/mnt/sd/", true, folder);
+    return at + cardPath(file.filename()).substr(8);
+}
+
+// What it changed outside its own folder is kept in this one.
+static const char* const ELSEWHERE = ".card";
+static std::string folderOf(const std::string& program) { return program.substr(0, program.rfind('/') + 1); }
+
+void addSaves(Gp2x& g, const fs::path& saves, const std::string& program) {
+    addFolder(g, saves, folderOf(program), false, saves / ELSEWHERE);
+    addFolder(g, saves / ELSEWHERE, "/mnt/sd/", false);
+}
 void addLibraries(Gp2x& g, const fs::path& folder) { addFolder(g, folder, "/gpem/", true); }
 
-static void addFolder(Gp2x& g, const fs::path& folder, const std::string& at, bool original) {
+static void addFolder(Gp2x& g, const fs::path& folder, const std::string& at, bool original, const fs::path& except) {
     std::error_code ec;
     int count = 0;
     for (auto it = fs::recursive_directory_iterator(folder, fs::directory_options::skip_permission_denied, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
         std::error_code e;
         if (it.depth() > 12) it.disable_recursion_pending();
+        if (it->is_directory(e) && !it->is_symlink(e)) { // some matter even when they're empty
+            if (it->path() == except) it.disable_recursion_pending();
+            else if (original) g.os().addFolder(at + cardPath(it->path().lexically_relative(folder)).substr(8));
+            continue;
+        }
         if (!it->is_regular_file(e) || it->is_symlink(e)) continue;
         const u64 size = it->file_size(e);
         if (e || size > 512u << 20) continue;
@@ -43,13 +82,15 @@ static bool safe(const std::string& path) {
     return std::all_of(path.begin(), path.end(), [](char c) { return static_cast<unsigned char>(c) >= 32 && c != '\\' && c != ':'; }) && ("/" + path + "/").find("/../") == std::string::npos;
 }
 
-bool saveChanges(Gp2x& g, const fs::path& saves) {
+bool saveChanges(Gp2x& g, const fs::path& saves, const std::string& program) {
     bool ok = true;
+    const std::string own = folderOf(program);
     g.os().forEachFile("/mnt/sd", [&](const std::string& path, Node& n) {
-        if (!n.changed) return;
-        const std::string rel = path.substr(8);
+        if (!n.changed || n.mounted) return;
+        const bool inside = path.rfind(own, 0) == 0;
+        const std::string rel = path.substr(inside ? own.size() : 8);
         if (!safe(rel)) return;
-        const fs::path to = saves / fs::path(std::u8string(rel.begin(), rel.end()));
+        const fs::path to = (inside ? saves : saves / ELSEWHERE) / fs::path(std::u8string(rel.begin(), rel.end()));
         fs::path tmp = to;
         tmp += ".tmp"; // so that a crash can't leave half a save
         std::error_code ec;

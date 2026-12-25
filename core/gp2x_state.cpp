@@ -24,12 +24,13 @@ template <class T> struct Pool {
     }
 };
 
+static void words(StateWriter& s, const std::vector<std::string>& v) { s(static_cast<u32>(v.size())); for (const std::string& t : v) s.list(t); }
+static void words(StateReader& s, std::vector<std::string>& v) { for (u32 i = s.count(1 << 20); i-- && s.ok();) s.list(v.emplace_back()); }
+
 void Linux::save(StateWriter& s) {
-    s(inodes_); s(main_); s(nextPid_); s(epoch_); s(mixer_); s(seed_); s(eabi_); s(static_cast<u64>(turn_)); s(static_cast<u64>(line_));
+    s(inodes_); s(main_); s(nextPid_); s(epoch_); s(mixer_); s(seed_); s(eabi_); s(static_cast<u64>(turn_));
     s.list(frames_);
     s.list(tableSlots_);
-    s.list(scriptDir_);
-    for (const auto* v : {&script_, &environment_}) { s(static_cast<u32>(v->size())); for (const std::string& t : *v) s.list(t); }
     s(static_cast<u32>(unknown_.size()));
     for (const auto& [n, b] : unknown_) { s(n); s(b); }
 
@@ -55,7 +56,7 @@ void Linux::save(StateWriter& s) {
 
     s(static_cast<u32>(nodes.size()));
     for (Node* n : nodes) {
-        s(n->kind); s(n->inode); s(n->time); s(n->changed);
+        s(n->kind); s(n->inode); s(n->time); s(n->changed); s(n->mounted);
         s.list(n->name); s.list(n->target);
         s.list(n->origin);
         if (!n->origin.empty()) s(static_cast<u64>(originals_.at(n->origin).size));
@@ -89,6 +90,13 @@ void Linux::save(StateWriter& s) {
         s(t->wake); s(t->deadline); s(t->done); s(t->r); s(t->cpsr);
         s(memories.of(t->mem.get())); s(files.of(t->files.get())); s(folders.of(t->cwd.get())); s(actions.of(t->actions.get()));
         s(t->pending); s(t->mask); s(t->oldMask); s(t->restoreMask); s(t->f); s(t->fpsr); s.list(t->name);
+        s(static_cast<bool>(t->shell));
+        if (const Shell* x = t->shell.get()) {
+            s.list(x->text); words(s, x->args); words(s, x->env);
+            s(static_cast<u32>(x->at)); s(x->status); s(x->child); s(x->negate);
+            s(static_cast<u32>(x->loops.size()));
+            for (const Shell::Loop& l : x->loops) { s(l.at); s(l.next); s(l.until); s.list(l.name); words(s, l.words); }
+        }
     }
 }
 
@@ -104,15 +112,11 @@ Linux::Restored Linux::restore(StateReader& s) {
     };
     s(n.inodes_); s(n.main_); s(n.nextPid_); s(n.epoch_); s(n.mixer_); s(n.seed_); flag(s, n.eabi_);
     n.turn_ = static_cast<size_t>(s.get<u64>() % 1024);
-    const u64 line = s.get<u64>();
     s.list(n.frames_);
     pages(n.frames_, POOL_START, POOL_END, PAGE);
     s.list(n.tableSlots_);
     pages(n.tableSlots_, TABLES, POOL_START, 0x4000);
-    s.list(n.scriptDir_);
-    for (auto* v : {&n.script_, &n.environment_}) for (u32 i = s.count(1 << 20); i-- && s.ok();) s.list(v->emplace_back());
-    s.must(line <= n.script_.size() && n.epoch_ > -(s64(1) << 40) && n.epoch_ < s64(1) << 40);
-    n.line_ = static_cast<size_t>(line);
+    s.must(n.epoch_ > -(s64(1) << 40) && n.epoch_ < s64(1) << 40);
     for (u32 i = s.count(100000); i-- && s.ok();) { const u32 k = s.get<u32>(); flag(s, n.unknown_[k]); }
 
     bool other = false; // the files aren't the ones it was saved with
@@ -121,8 +125,8 @@ Linux::Restored Linux::restore(StateReader& s) {
     for (size_t i = 0; i < nodes.size() && s.ok(); i++) {
         auto x = std::make_shared<Node>();
         nodes[i] = x;
-        s(x->kind); s(x->inode); s(x->time); flag(s, x->changed);
-        s.must(x->kind <= Node::TOUCH);
+        s(x->kind); s(x->inode); s(x->time); flag(s, x->changed); flag(s, x->mounted);
+        s.must(x->kind <= Node::FB1);
         s.list(x->name); s.list(x->target);
         s.list(x->origin);
         if (!x->origin.empty()) {
@@ -202,8 +206,25 @@ Linux::Restored Linux::restore(StateReader& s) {
         s(t->pid); s(t->parent); s(t->group); s(t->exitSignal); s(t->status); flag(s, t->zombie); flag(s, t->blocked); flag(s, t->fpUsed);
         s(t->wake); s(t->deadline); s(t->done); s(t->r); s(t->cpsr);
         t->cpsr = (t->cpsr & 0xF0000020) | 0x10; // it's a program, and no more than that
-        t->mem = pick(memories, !t->zombie); t->files = pick(files, !t->zombie); t->cwd = pick(folders, !t->zombie); t->actions = pick(actions, !t->zombie);
+        t->mem = pick(memories, false); t->files = pick(files, !t->zombie); t->cwd = pick(folders, !t->zombie); t->actions = pick(actions, !t->zombie);
         s(t->pending); s(t->mask); s(t->oldMask); flag(s, t->restoreMask); s(t->f); s(t->fpsr); s.list(t->name);
+        bool shell = false;
+        flag(s, shell);
+        s.must(t->zombie || shell != !!t->mem);
+        if (shell && s.ok()) {
+            t->shell = std::make_shared<Shell>();
+            Shell& x = *t->shell;
+            s.list(x.text); words(s, x.args); words(s, x.env);
+            s.must(x.text.size() <= 1u << 20);
+            if (s.ok()) x.read();
+            x.at = s.get<u32>(); s(x.status); s(x.child); flag(s, x.negate);
+            s.must(x.at <= x.tokens.size());
+            for (u32 i = s.count(64); i-- && s.ok();) {
+                Shell::Loop& l = x.loops.emplace_back();
+                s(l.at); s(l.next); flag(s, l.until); s.list(l.name); words(s, l.words);
+                s.must(l.at <= x.tokens.size());
+            }
+        }
         n.tasks_.push_back(std::move(t));
     }
     if (!s.must(!n.tasks_.empty())) return Restored::BAD;
@@ -214,15 +235,15 @@ Linux::Restored Linux::restore(StateReader& s) {
         if (!now.origin.empty()) return;
         if (const NodePtr was = n.find(path); was && was->kind == Node::FILE) was->changed = true;
     });
-    n.forEachFile("/mnt/sd", [&](const std::string&, Node& x) { if (x.origin.empty()) x.changed = true; });
+    n.forEachFile("/mnt/sd", [&](const std::string&, Node& x) { if (x.origin.empty() && !x.mounted) x.changed = true; });
 
     on_ = nullptr;
     mapped_ = nullptr;
     switch_ = false;
     root_ = n.root_;
     inodes_ = n.inodes_; main_ = n.main_; nextPid_ = n.nextPid_; epoch_ = n.epoch_; mixer_ = n.mixer_; seed_ = n.seed_; eabi_ = n.eabi_;
-    turn_ = n.turn_; line_ = n.line_;
-    frames_.swap(n.frames_); tableSlots_.swap(n.tableSlots_); scriptDir_.swap(n.scriptDir_); script_.swap(n.script_); environment_.swap(n.environment_);
+    turn_ = n.turn_;
+    frames_.swap(n.frames_); tableSlots_.swap(n.tableSlots_);
     unknown_.swap(n.unknown_); tasks_.swap(n.tasks_);
     return Restored::YES;
 }
@@ -270,7 +291,7 @@ static u64 hash(const u8* p, size_t n) {
 }
 
 // Header: name and version, then a check on everything after the header.
-static const char NAME[8] = {'G', 'P', '2', 'X', 'S', 't', 'a', '1'};
+static const char NAME[8] = {'G', 'P', '2', 'X', 'S', 't', 'a', '2'};
 static constexpr size_t HEADER = 16;
 
 std::vector<u8> Gp2x::saveState() {

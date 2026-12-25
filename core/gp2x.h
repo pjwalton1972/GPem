@@ -20,6 +20,7 @@ public:
     static constexpr int WIDTH = 320, HEIGHT = 240;
     static constexpr u32 AUDIO_RATE = 44100, RAM_SIZE = 64u << 20;
     static constexpr u32 FRAMEBUFFER = 0x03101000; // where the kernel puts /dev/fb0
+    static constexpr u32 FRAMEBUFFER1 = 0x03381000; // and /dev/fb1
 
     Gp2x();
     void reset(); // power on, with nothing running
@@ -78,6 +79,7 @@ public:
     const std::string& problem() const { return problem_; } // the last thing that went wrong
     // What the program printed: its last few lines, which often say why it stopped.
     std::string lastWords() const;
+    std::string missingFiles() const; // that it wanted, if it ended early: often why
     void printed(const char* p, size_t n) { printed_.append(p, n); if (printed_.size() > 8192) printed_.erase(0, printed_.size() - 4096); }
     const std::string& allPrinted() const { return printed_; }
     void failed(const std::string& s) { problem_ = s; note(s); }

@@ -5,6 +5,7 @@
 #pragma once
 #include "arm9.h"
 #include <functional>
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <string>
@@ -18,7 +19,7 @@ class StateWriter;
 
 // A file, folder or device.
 struct Node {
-    enum Kind : u8 { FILE, DIR, LINK, NUL, ZERO, TTY, MEM, FB, GPIO, DSP, MIXER, RANDOM, OTHER, MMUHACK, TOUCH };
+    enum Kind : u8 { FILE, DIR, LINK, NUL, ZERO, TTY, MEM, FB, GPIO, DSP, MIXER, RANDOM, OTHER, MMUHACK, TOUCH, FB1 };
     Kind kind = FILE;
     std::string name, target; // target: of a link
     std::map<std::string, std::shared_ptr<Node>> children;
@@ -26,6 +27,7 @@ struct Node {
     std::function<std::vector<u8>()> load; // reads data when it's first wanted
     size_t size = 0;                       // until then
     bool changed = false;                  // since it was last kept
+    bool mounted = false;                  // it's from a disc image, and goes when that does
     std::string origin;                    // where it was put on the card, while it's still what was put there
     u32 inode = 0, time = 0;
 
@@ -44,12 +46,14 @@ public:
     NodePtr addFile(const std::string& path, std::vector<u8> data);
     // `original`: it's part of the program, so a save state needn't hold it.
     NodePtr addFile(const std::string& path, size_t size, std::function<std::vector<u8>()> load, bool original);
+    void addFolder(const std::string& path) { makeDir(path); }
     NodePtr find(const std::string& path) { return lookup("/", path); }
     void forEachFile(const std::string& dir, const std::function<void(const std::string&, Node&)>& f);
 
     bool start(const std::string& path); // a .gpe: a program, or a shell script
     bool running() const { return !tasks_.empty(); }
     void setTime(s64 t) { epoch_ = t; }
+    const std::vector<std::string>& missing() const { return missing_; } // the last few files it wanted that aren't on the card
 
     // Save states (linux_state.cpp). Not while a program is on the CPU.
     void save(StateWriter& s);
@@ -93,6 +97,20 @@ private:
     using Files = std::map<int, std::shared_ptr<Open>>;
     struct Action { u32 handler = 0, flags = 0, restorer = 0; u64 mask = 0; };
     struct Actions { Action a[65]; };
+    struct Token { enum Kind : u8 { WORD, KEY, OPERATOR, REDIRECT } kind; int fd; std::string text; };
+    struct Shell { // a script being run (shell.cpp)
+        struct Loop { u32 at, next; bool until; std::string name; std::vector<std::string> words; }; // name: of a for's variable
+        std::string text;
+        std::vector<std::string> args, env;
+        std::vector<Token> tokens; // of the text
+        size_t at = 0;             // the next of them
+        int status = 0, child = 0; // child: the program it's waiting for
+        bool negate = false;
+        std::vector<Loop> loops;
+        void read();
+        void skipTo(std::initializer_list<const char*> ends);
+        void skipCommand(const char* other);
+    };
     struct Task {
         int pid = 0, parent = 0, group = 0, exitSignal = 17, status = 0;
         bool zombie = false, blocked = false, fpUsed = false;
@@ -108,6 +126,7 @@ private:
         double f[8] = {};
         u32 fpsr = 0;
         std::string name;
+        std::shared_ptr<Shell> shell; // it's a shell running a script, not a program
     };
 
     // Memory
@@ -150,7 +169,17 @@ private:
     bool exec(Task& t, const std::string& path, std::vector<std::string> args, const std::vector<std::string>& env);
     bool loadElf(Memory& m, Node& n, u32 bias, u32& entryPoint, u32& headers, u32& count, std::string& interpreter, u32& end);
     void useLibraries(Node& program);
-    void nextLine(); // of the script being run
+    bool becomeShell(Task& t, const std::string& text, const std::vector<std::string>& args, const std::vector<std::string>& env);
+    void runShell(Task& t);
+    bool command(Task& t);
+    bool builtin(Task& t, const std::vector<std::string>& words, std::string& out, std::string& wrong, int& status);
+    std::vector<std::string> expand(Task& t, const std::string& word, bool split = true);
+    std::string output(Task& t, const std::string& command);
+    bool enter(Task& t, const std::string& path);
+    bool mount(Task& t, const std::string& image, const std::string& on);
+    void backToMenu();
+    static bool isShell(const std::string& path);
+    static bool isCommand(const std::string& path);
     Task* task(int pid);
     s32 clone(u32 flags, u32 stack);
     s32 wait(s32 pid, u32 status, u32 options);
@@ -182,9 +211,8 @@ private:
     int nextPid_ = 100, main_ = 0;
     s64 epoch_ = 1135468800; // Christmas 2005, a month after the GP2X came out
     u32 mixer_ = 100 | 100 << 8;
-    std::vector<std::string> script_, environment_;
-    size_t line_ = 0;
-    std::string scriptDir_;
+    int depth_ = 0;
+    std::vector<std::string> missing_;
     std::map<u32, bool> unknown_;
     u32 seed_ = 1;
 };

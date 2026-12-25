@@ -70,7 +70,7 @@ private:
 struct Engine {
     std::unique_ptr<Gp32> gp = std::make_unique<Gp32>();
     std::unique_ptr<Gp2x> x2;                 // the GP2X, while one of its programs is in
-    std::string x2Saves;
+    std::string x2Saves, x2Program;
     bool recompile = true;                    // where it can
     std::mutex machine;                       // guards gp, x2, original and the paths
     std::string cardPath, eepromPath;
@@ -238,7 +238,7 @@ struct Engine {
             if (gp->eeprom() != savedEeprom) eeprom = gp->eeprom();
         }
         bool ok = true;
-        { std::lock_guard<std::mutex> l(machine); if (x2) ok = saveChanges(*x2, x2Saves); }
+        { std::lock_guard<std::mutex> l(machine); if (x2) ok = saveChanges(*x2, x2Saves, x2Program); }
         if (!card.empty() && !spit(cp, card)) {
             ok = false;
             std::lock_guard<std::mutex> l(machine);
@@ -336,13 +336,17 @@ JNI(jboolean, startGp2x)(JNIEnv* env, jobject, jstring folder, jstring program, 
     auto g = std::make_unique<Gp2x>();
     if (!e.recompile) g->useRecompiler(false);
     addLibraries(*g, text(env, libraries));
-    addFolder(*g, text(env, folder));
-    addSaves(*g, text(env, saves));
+    const std::string in = text(env, folder), name = text(env, program);
+    const bool packed = name.find('/') != std::string::npos; // from a zip, which is all on the card
+    if (packed) addFolder(*g, in);
+    const std::string at = packed ? cardPath(name) : addProgram(*g, std::filesystem::path(in) / name), own = packed ? "/mnt/sd/" : at;
+    addSaves(*g, text(env, saves), own);
     g->setTime(localTime());
-    const bool ok = g->start(cardPath(text(env, program)));
+    const bool ok = g->start(at);
     std::lock_guard<std::mutex> l(e.machine);
     e.x2 = std::move(g);
     e.x2Saves = text(env, saves);
+    e.x2Program = own;
     return ok;
 }
 
@@ -382,6 +386,14 @@ JNI(jstring, lastWords)(JNIEnv* env, jobject) {
     Engine& e = engine();
     std::lock_guard<std::mutex> l(e.machine);
     return env->NewStringUTF(e.x2 ? e.x2->lastWords().c_str() : "");
+}
+
+JNI(jstring, missingFiles)(JNIEnv* env, jobject) {
+    Engine& e = engine();
+    std::string s;
+    { std::lock_guard<std::mutex> l(e.machine); if (e.x2) s = e.x2->missingFiles(); }
+    for (char& c : s) if (static_cast<unsigned char>(c) >= 127) c = '?';
+    return env->NewStringUTF(s.c_str());
 }
 
 JNI(jboolean, saveState)(JNIEnv* env, jobject, jstring path) {

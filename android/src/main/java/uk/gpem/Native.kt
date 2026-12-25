@@ -22,6 +22,7 @@ object Native {
     external fun problem(): String
     /** The last few lines a GP2X program printed. */
     external fun lastWords(): String
+    external fun missingFiles(): String
     external fun saveState(path: String): Boolean
     /** 0 or 1: loaded, on GPem's firmware or the original; -1 needs another firmware; -2 no good. */
     external fun loadState(path: String): Int

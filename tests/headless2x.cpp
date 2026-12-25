@@ -18,7 +18,8 @@ int main(int argc, char** argv) {
     if (argc < 4) return 2;
     auto g = std::make_unique<Gp2x>();
     const fs::path root = argv[1];
-    addFolder(*g, root);
+    const std::string program = addProgram(*g, root / argv[2]);
+    if (const char* saves = std::getenv("GPEM_SAVES")) addSaves(*g, saves, program);
     if (const char* libs = std::getenv("GPEM_LIBS")) addLibraries(*g, libs);
     else if (fs::exists("gp2x/lib")) addLibraries(*g, "gp2x/lib");
     static const std::map<std::string, u32> names = {{"UP",1},{"LEFT",2},{"DOWN",4},{"RIGHT",8},{"START",16},{"SELECT",32},{"L",64},{"R",128},{"A",256},{"B",512},{"X",1024},{"Y",2048},{"STICK",0x4000}};
@@ -37,7 +38,7 @@ int main(int argc, char** argv) {
     if (std::getenv("GPEM_INTERPRET")) g->useRecompiler(false);
     const bool hashes = std::getenv("GPEM_HASHES"); // to compare the recompiler with the interpreter
     if (const char* t = std::getenv("GPEM_TIME")) g->setTime(std::atoll(t));
-    const bool started = g->start(std::string("/mnt/sd/") + argv[2]);
+    const bool started = g->start(program);
     const auto t0 = std::chrono::steady_clock::now();
     size_t samples = 0;
     int peak = 0;
@@ -67,10 +68,10 @@ int main(int argc, char** argv) {
             for (u32 c : g->frame()) { o.put(char(c >> 16)); o.put(char(c >> 8)); o.put(char(c)); }
         }
     }
-    if (const char* saves = std::getenv("GPEM_SAVES")) saveChanges(*g, saves);
+    if (const char* saves = std::getenv("GPEM_SAVES")) saveChanges(*g, saves, program);
     const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     std::printf("%s, %.1f s console in %.2f s, audio %zu frames peak %d\n", !started ? "didn't start" : g->os().running() ? "running" : "ended", last / 60.0, s, samples, peak);
-    if (std::getenv("GPEM_LAST_WORDS")) std::printf("last words:\n%s\n", g->lastWords().c_str());
+    if (std::getenv("GPEM_LAST_WORDS")) std::printf("missing files: %s\nlast words:\n%s\n", g->missingFiles().c_str(), g->lastWords().c_str());
     std::fputs(g->trace.substr(0, 4000).c_str(), stdout);
     return !started;
 }

@@ -32,7 +32,7 @@ int main(int argc, char** argv) {
         auto g = std::make_unique<Gp2x>();
         if (std::getenv("GPEM_INTERPRET")) g->useRecompiler(false);
         if (const char* libs = std::getenv("GPEM_LIBS")) addLibraries(*g, libs);
-        if (files) { addFolder(*g, argv[1]); g->start(std::string("/mnt/sd/") + argv[2]); }
+        if (files) { g->start(addProgram(*g, std::filesystem::path(argv[1]) / argv[2])); }
         return g;
     };
     auto a = make(true), b = make(true), empty = make(false);
@@ -57,10 +57,10 @@ int main(int argc, char** argv) {
     auto later = std::make_unique<Gp2x>();
     if (std::getenv("GPEM_INTERPRET")) later->useRecompiler(false);
     if (const char* libs = std::getenv("GPEM_LIBS")) addLibraries(*later, libs);
-    addFolder(*later, argv[1]);
-    const bool kept = saveChanges(*a, saves);
-    addSaves(*later, saves);
-    later->start(std::string("/mnt/sd/") + argv[2]);
+    const std::string program = addProgram(*later, std::filesystem::path(argv[1]) / argv[2]);
+    const bool kept = saveChanges(*a, saves, program);
+    addSaves(*later, saves, program);
+    later->start(program);
     run(*later, 0, 30);
     if (!kept || later->loadState(s) != Gp2x::Load::Done || run(*later, first, first + 150) != heard || later->frame() != a->frame()) { std::puts("DIFFERENT in another session"); return 1; }
     std::filesystem::remove_all(saves);

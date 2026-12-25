@@ -23,9 +23,8 @@ void Linux::reset() {
     on_ = nullptr;
     mapped_ = nullptr;
     tasks_.clear();
-    script_.clear();
-    line_ = 0;
     main_ = 0;
+    missing_.clear();
     nextPid_ = 100;
     frames_.clear();
     tableSlots_.clear();
@@ -33,21 +32,24 @@ void Linux::reset() {
     for (u32 a = POOL_START; a > TABLES; a -= 0x4000) tableSlots_.push_back(a - 0x4000);
     if (root_) return; // the card stays in
     root_ = newNode(Node::DIR, "/");
-    for (const char* d : {"/dev/input", "/dev/sound", "/dev/shm", "/dev/touchscreen", "/mnt/sd", "/mnt/nand", "/mnt/ext", "/proc/self", "/tmp", "/var/tmp", "/usr/gp2x", "/usr/lib", "/etc", "/bin", "/sbin", "/usr/bin", "/root"}) makeDir(d);
+    for (const char* d : {"/dev/input", "/dev/sound", "/dev/shm", "/dev/touchscreen", "/dev/vc", "/mnt/tmp", "/mnt/sd", "/mnt/nand", "/mnt/ext", "/proc/self", "/tmp", "/var/tmp", "/usr/gp2x", "/usr/lib", "/etc", "/bin", "/sbin", "/usr/bin", "/root"}) makeDir(d);
     makeDir("/gpem/soft"); // libraries: see useLibraries()
     makeDir("/gpem/hard");
     const NodePtr lib = newNode(Node::LINK, "lib");
     lib->target = "/gpem/soft";
     root_->children["lib"] = lib;
     static const struct { const char* path; Node::Kind kind; } devices[] = {
-        {"/dev/null", Node::NUL}, {"/dev/zero", Node::ZERO}, {"/dev/tty", Node::TTY}, {"/dev/console", Node::TTY}, {"/dev/mem", Node::MEM},
-        {"/dev/fb0", Node::FB}, {"/dev/GPIO", Node::GPIO}, {"/dev/dsp", Node::DSP}, {"/dev/sound/dsp", Node::DSP}, {"/dev/mixer", Node::MIXER},
+        {"/dev/null", Node::NUL}, {"/dev/zero", Node::ZERO}, {"/dev/tty", Node::TTY}, {"/dev/console", Node::TTY}, {"/dev/tty0", Node::TTY}, {"/dev/vc/0", Node::TTY}, {"/dev/mem", Node::MEM},
+        {"/dev/fb0", Node::FB}, {"/dev/fb1", Node::FB1}, {"/dev/GPIO", Node::GPIO}, {"/dev/dsp", Node::DSP}, {"/dev/sound/dsp", Node::DSP}, {"/dev/mixer", Node::MIXER},
         {"/dev/sound/mixer", Node::MIXER}, {"/dev/random", Node::RANDOM}, {"/dev/urandom", Node::RANDOM}, {"/dev/batt", Node::OTHER}, {"/dev/mmuhack", Node::MMUHACK}, {"/dev/touchscreen/wm97xx", Node::TOUCH}};
     for (const auto& d : devices) addFile(d.path, std::vector<u8>{})->kind = d.kind;
     auto text = [&](const char* p, const char* s) { addFile(p, std::vector<u8>(s, s + std::strlen(s))); };
     text("/proc/cpuinfo", "Processor\t: ARM920Tid(wb) rev 0 (v4l)\nBogoMIPS\t: 99.73\nFeatures\t: swp half thumb \n\nHardware\t: MagicEye-MDK\n");
     text("/proc/meminfo", "        total:    used:    free:  shared: buffers:  cached:\nMem:  31236096 12582912 18653184 0 0 0\nSwap: 0 0 0\nMemTotal:        30504 kB\nMemFree:         18216 kB\n");
     text("/proc/version", "Linux version 2.4.25\n");
+    text("/proc/sys/kernel/version", "#1\n");
+    text("/bin/sh", ""); // the shell is GPem's own: see shell.cpp
+    text("/usr/gp2x/version", "2.0.0\n");
     text("/etc/passwd", "root:x:0:0:root:/root:/bin/sh\n");
     text("/etc/group", "root:x:0:\n");
     text("/etc/pointercal", Gp2x::TOUCH_CALIBRATION);
@@ -64,95 +66,24 @@ bool Linux::start(const std::string& path) {
     const u32 us = static_cast<u32>((epoch_ + static_cast<s64>(m_.now() / Gp2x::SECOND)) * 1000000);
     if (const s64 at = us / 1000000; at >= GOOD) epoch_ += at - GOOD < ROUND - at ? GOOD - at : ROUND - at;
     const std::string dir = path.substr(0, path.rfind('/'));
-    environment_ = {"HOME=" + dir, "PATH=/bin:/sbin:/usr/bin:/usr/gp2x", "LD_LIBRARY_PATH=/lib:/usr/lib:.", "TERM=vt100", "USER=root", "PWD=" + dir};
-    scriptDir_ = dir;
-    const std::vector<u8>& d = n->bytes();
-    if (d.size() > 4 && !std::memcmp(d.data(), "\177ELF", 4)) script_ = {"exec \"" + path + "\""};
-    else {
-        std::string l;
-        for (u8 c : d) { if (c == '\n') { script_.push_back(l); l.clear(); } else if (c != '\r') l += static_cast<char>(c); }
-        script_.push_back(l);
+    auto t = std::make_unique<Task>();
+    t->pid = main_ = nextPid_++;
+    t->parent = 1;
+    t->files = std::make_shared<Files>();
+    t->cwd = std::make_shared<std::string>(dir);
+    t->actions = std::make_shared<Actions>();
+    for (int fd = 0; fd < 3; fd++) {
+        auto o = std::make_shared<Open>();
+        o->node = find("/dev/tty");
+        o->flags = 2;
+        (*t->files)[fd] = o;
     }
-    nextLine();
-    return running();
-}
-
-// Enough shell for what .gpe scripts do: change folder, set variables and run a program.
-void Linux::nextLine() {
-    while (line_ < script_.size()) {
-        std::vector<std::string> w;
-        std::string cur;
-        bool in = false;
-        char quote = 0;
-        for (const char c : script_[line_++] + "\n") {
-            if (quote) { if (c == quote) quote = 0; else cur += c; continue; }
-            if (c == '#' && !in) break;
-            if (c == '"' || c == '\'') { quote = c; in = true; continue; }
-            if (c == ' ' || c == '\t' || c == '\n' || c == ';' || c == '&' || c == '>' || c == '<' || c == '|') {
-                if (in) w.push_back(cur);
-                cur.clear();
-                in = false;
-                if (c != ' ' && c != '\t') break; // redirections and what follows are left out
-                continue;
-            }
-            cur += c;
-            in = true;
-        }
-        for (size_t i = 0; i < w.size();) { // variables; a script here is given no arguments
-            std::string out;
-            const bool had = w[i].find('$') != std::string::npos;
-            for (size_t k = 0; k < w[i].size(); k++) {
-                if (w[i][k] != '$') { out += w[i][k]; continue; }
-                const bool brace = k + 1 < w[i].size() && w[i][k + 1] == '{';
-                size_t e = k + 1 + brace;
-                if (e < w[i].size() && !std::isalnum(static_cast<unsigned char>(w[i][e])) && w[i][e] != '_') e++; // $@ and such
-                else while (e < w[i].size() && (std::isalnum(static_cast<unsigned char>(w[i][e])) || w[i][e] == '_')) e++;
-                const std::string name = w[i].substr(k + 1 + brace, e - k - 1 - brace) + "=";
-                if (name == "PWD=") out += scriptDir_;
-                else for (const std::string& v : environment_) if (v.compare(0, name.size(), name) == 0) out += v.substr(name.size());
-                k = e - (brace && e < w[i].size() && w[i][e] == '}' ? 0 : 1);
-            }
-            if (had && out.empty()) { w.erase(w.begin() + static_cast<std::ptrdiff_t>(i)); continue; }
-            w[i++] = out;
-        }
-        if (w.empty()) continue;
-        if (w[0] == "exec" || w[0] == "export" || w[0] == "nice") w.erase(w.begin());
-        if (w.empty()) continue;
-        if (w[0] == "cd") {
-            if (w.size() > 1) {
-                const std::string p = w[1][0] == '/' ? w[1] : scriptDir_ + "/" + w[1];
-                if (const NodePtr n = find(p); n && n->kind == Node::DIR) scriptDir_ = p;
-            }
-            continue;
-        }
-        if (const size_t eq = w[0].find('='); eq != std::string::npos && w[0].find('/') > eq) {
-            std::string v = w[0];
-            if (const size_t q = v.find("`pwd`"); q != std::string::npos) v.replace(q, 5, scriptDir_);
-            std::erase_if(environment_, [&](const std::string& e) { return e.compare(0, eq + 1, v, 0, eq + 1) == 0; });
-            environment_.push_back(v);
-            continue;
-        }
-        if (w[0].find("gp2xmenu") != std::string::npos) break; // it's done
-        auto t = std::make_unique<Task>();
-        t->pid = main_ = nextPid_++;
-        t->parent = 1;
-        t->files = std::make_shared<Files>();
-        t->cwd = std::make_shared<std::string>(scriptDir_);
-        t->actions = std::make_shared<Actions>();
-        const std::string program = w[0].find('/') == std::string::npos ? "./" + w[0] : w[0];
-        const NodePtr n = lookup(scriptDir_, program);
-        if (!n || n->kind != Node::FILE) continue; // sync, killall and so on
-        for (int fd = 0; fd < 3; fd++) {
-            auto o = std::make_shared<Open>();
-            o->node = find("/dev/tty");
-            o->flags = 2;
-            (*t->files)[fd] = o;
-        }
-        if (!exec(*t, program, w, environment_)) { if (m_.problem().empty()) m_.failed("Can't run " + program); continue; }
-        tasks_.push_back(std::move(t));
-        return;
+    if (!exec(*t, path, {path}, {"HOME=" + dir, "PATH=/bin:/sbin:/usr/bin:/usr/gp2x", "LD_LIBRARY_PATH=/lib:/usr/lib:.", "TERM=vt100", "USER=root", "PWD=" + dir})) {
+        if (m_.problem().empty()) m_.failed("Can't run " + path);
+        return false;
     }
-    script_.clear();
+    tasks_.push_back(std::move(t));
+    return true;
 }
 
 // ---------------------------------------------------------------- memory
@@ -266,6 +197,7 @@ u32 Linux::map(Memory& m, u32 hint, u32 length, u32 prot, u32 flags, NodePtr f, 
     Area a{at, at + length, prot, nullptr, offset, false, 0};
     if (f && f->kind == Node::MEM) { a.physical = true; a.base = offset; }
     else if (f && f->kind == Node::FB) { a.physical = true; a.base = Gp2x::FRAMEBUFFER + offset; }
+    else if (f && f->kind == Node::FB1) { a.physical = true; a.base = Gp2x::FRAMEBUFFER1 + offset; }
     else if (f && f->kind == Node::FILE) a.file = f;
     else if (f && f->kind != Node::ZERO) return static_cast<u32>(E_NODEV);
     m.areas[at] = a;
@@ -461,7 +393,14 @@ s32 Linux::openFile(const std::string& path, u32 flags) {
     std::string last;
     NodePtr n = lookup(*on_->cwd, path, true, &dir, &last);
     if (!n) {
-        if (!(flags & 0x40) || !dir || dir->kind != Node::DIR || last.empty()) return E_NOENT;
+        if (!(flags & 0x40) || !dir || dir->kind != Node::DIR || last.empty()) {
+            if (const std::string full = path.empty() || path[0] == '/' ? path : *on_->cwd + "/" + path; !(flags & 3) && full.rfind("/mnt/sd/", 0) == 0 && full.find(".so") == std::string::npos) {
+                std::erase(missing_, full);
+                missing_.push_back(full);
+                if (missing_.size() > 3) missing_.erase(missing_.begin());
+            }
+            return E_NOENT;
+        }
         n = newNode(Node::FILE, last);
         n->changed = true;
         dir->children[last] = n;
@@ -499,8 +438,8 @@ s32 Linux::readFile(Open& f, u32 va, u32 n) {
         case Node::DIR: return E_ISDIR;
         case Node::GPIO: { const u32 b = m_.buttonBits(); n = std::min(n, 4u); return put(va, &b, n) ? static_cast<s32>(n) : E_FAULT; }
         case Node::TOUCH: { const auto s = m_.touchSample(); return put(va, s.data(), 8) ? 8 : E_FAULT; } // one at a time, whatever's asked for
-        case Node::MEM: case Node::FB: {
-            const u64 pa = f.at + (f.node->kind == Node::FB ? Gp2x::FRAMEBUFFER : 0);
+        case Node::MEM: case Node::FB: case Node::FB1: {
+            const u64 pa = f.at + (f.node->kind == Node::FB ? Gp2x::FRAMEBUFFER : f.node->kind == Node::FB1 ? Gp2x::FRAMEBUFFER1 : 0);
             if (pa + n > Gp2x::RAM_SIZE) return E_FAULT;
             if (!put(va, m_.ram() + pa, n)) return E_FAULT;
             f.at += n;
@@ -543,8 +482,8 @@ s32 Linux::writeFile(Open& f, u32 va, u32 n) {
             m_.printed(b.data(), b.size());
             return static_cast<s32>(n);
         }
-        case Node::MEM: case Node::FB: {
-            const u64 pa = f.at + (f.node->kind == Node::FB ? Gp2x::FRAMEBUFFER : 0);
+        case Node::MEM: case Node::FB: case Node::FB1: {
+            const u64 pa = f.at + (f.node->kind == Node::FB ? Gp2x::FRAMEBUFFER : f.node->kind == Node::FB1 ? Gp2x::FRAMEBUFFER1 : 0);
             if (pa + n > Gp2x::RAM_SIZE) return E_FAULT;
             m_.wrote(pa, n);
             if (!get(va, m_.ram() + pa, n)) return E_FAULT;
@@ -627,11 +566,11 @@ s32 Linux::control(Open& f, u32 cmd, u32 arg) {
             if (arg >= 10 && arg <= 15) m_.setClock(clocks[arg - 10]);
             return 0;
         }
-        case Node::FB:
+        case Node::FB: case Node::FB1:
             if (cmd == 0x4602) { // the fixed facts
                 u8 b[68] = {};
                 std::memcpy(b, "RGB0", 4);
-                wr(b + 16, Gp2x::FRAMEBUFFER);
+                wr(b + 16, f.node->kind == Node::FB ? Gp2x::FRAMEBUFFER : Gp2x::FRAMEBUFFER1);
                 wr(b + 20, 320 * 240 * 2);
                 wr(b + 32, 2);
                 wr(b + 44, 640);
@@ -811,8 +750,24 @@ void Linux::useLibraries(Node& program) {
 }
 
 bool Linux::exec(Task& t, const std::string& path, std::vector<std::string> args, const std::vector<std::string>& env) {
-    const NodePtr n = lookup(*t.cwd, path);
+    NodePtr n = lookup(*t.cwd, path);
+    if (isShell(path) && (!n || !n->length())) { // sh -c "commands", or sh file
+        if (args.size() > 2 && args[1] == "-c") { const std::string text = args[2]; args.erase(args.begin() + (args.size() > 3 ? 0 : 1), args.begin() + 3); return becomeShell(t, text, args, env); }
+        while (args.size() > 1 && args[1][0] == '-') args.erase(args.begin() + 1);
+        if (args.size() < 2) return becomeShell(t, "", args, env);
+        args.erase(args.begin());
+        n = lookup(*t.cwd, args[0]);
+        if (!n || n->kind != Node::FILE) return becomeShell(t, "echo \"sh: can't open $0\"; exit 127", args, env);
+        const std::vector<u8>& d = n->bytes();
+        return becomeShell(t, std::string(d.begin(), d.end()), args, env);
+    }
+    if (!n && isCommand(path)) { args.insert(args.begin(), "sh"); if (args.size() > 1) args[1] = path; return becomeShell(t, "\"$@\"", args, env); }
     if (!n || n->kind != Node::FILE) return false;
+    if (const std::vector<u8>& d = n->bytes(); d.size() < 4 || std::memcmp(d.data(), "\177ELF", 4)) { // a script, if it's text
+        if (d.empty() || std::find(d.begin(), d.begin() + static_cast<std::ptrdiff_t>(std::min<size_t>(d.size(), 512)), u8(0)) != d.begin() + static_cast<std::ptrdiff_t>(std::min<size_t>(d.size(), 512))) return false;
+        if (args.empty()) args.push_back(path); else args[0] = path;
+        return becomeShell(t, std::string(d.begin(), d.end()), args, env);
+    }
     auto m = newMemory();
     if (!m) return false;
     u32 start = 0, headers = 0, count = 0, end = 0, base = 0;
@@ -851,6 +806,10 @@ bool Linux::exec(Task& t, const std::string& path, std::vector<std::string> args
     push(table.data(), static_cast<u32>(table.size() * 4));
 
     releaseMemory(t.mem);
+    t.shell = nullptr;
+    t.blocked = false;
+    t.wake = t.deadline = 0;
+    t.done = 0;
     t.mem = m;
     m.reset();
     if (mapped_ && on_ == &t) mapped_ = nullptr;
@@ -918,6 +877,13 @@ void Linux::exit(Task& t, int status) {
     if (t.zombie) return;
     t.zombie = true;
     t.status = status;
+    if (status == 127 << 8 && !t.shell) { // the loader gives up like this, having said why
+        static const char* const key = "loading shared libraries: ";
+        const std::string& said = m_.allPrinted();
+        const size_t a = said.rfind(key);
+        const std::string name = a == std::string::npos ? "" : said.substr(a + std::strlen(key), said.find(':', a + std::strlen(key)) - a - std::strlen(key));
+        if (!name.empty() && name.size() < 64) m_.failed("It needs " + name + ", which GPem doesn't have");
+    }
     t.files.reset();
     if (on_ == &t) { on_ = nullptr; m_.cpu().stop(); }
     releaseMemory(t.mem);
@@ -925,6 +891,11 @@ void Linux::exit(Task& t, int status) {
     if (Task* p = task(t.parent); p && !p->zombie) { if (t.exitSignal) kill(*p, t.exitSignal); }
     else t.parent = 1;
     wakeAll();
+}
+
+void Linux::backToMenu() {
+    if (Task* t = task(main_); t && t != on_) { on_->parent = 1; exit(*t, 0); }
+    if (on_) exit(*on_, 0);
 }
 
 void Linux::kill(Task& t, int signal) { if (signal > 0 && signal <= 64 && !t.zombie) { t.pending |= u64(1) << (signal - 1); t.wake = 0; m_.cpu().stop(); } }
@@ -1032,17 +1003,13 @@ Linux::Time Linux::sleepUntil(Time length) const {
 bool Linux::schedule(Time& until) {
     // Nobody waits for these any more.
     std::erase_if(tasks_, [&](const auto& t) { return t->zombie && t->parent == 1 && t->pid != main_; });
+    for (size_t i = 0; i < tasks_.size(); i++) { // shells first: what they start is then ready to go
+        Task& t = *tasks_[i];
+        if (t.shell && !t.zombie && (!t.blocked || t.wake <= m_.now() || t.pending)) runShell(t);
+    }
     if (Task* t = task(main_); t && t->zombie) { // the program is over: so is anything it left running
-        if (t->status == 127 << 8) { // the loader gives up like this, having said why
-            static const char* const key = "loading shared libraries: ";
-            const std::string& said = m_.allPrinted();
-            const size_t a = said.rfind(key);
-            const std::string name = a == std::string::npos ? "" : said.substr(a + std::strlen(key), said.find(':', a + std::strlen(key)) - a - std::strlen(key));
-            if (!name.empty() && name.size() < 64) m_.failed("It needs " + name + ", which GPem doesn't have");
-        }
         for (auto& x : tasks_) if (!x->zombie) { x->parent = 1; exit(*x, 9); }
         tasks_.clear();
-        nextLine();
     }
     const Time now = m_.now();
     Time soonest = ~Time(0);
@@ -1052,6 +1019,7 @@ bool Linux::schedule(Time& until) {
         const size_t k = (turn_ + 1 + i) % tasks_.size();
         Task& t = *tasks_[k];
         if (t.zombie) continue;
+        if (t.shell) { soonest = std::min(soonest, std::max(t.wake, now + 1)); continue; }
         if ((t.pending & ~t.mask) || (t.pending >> (SIG_KILL - 1) & 1)) { if (!deliver(t)) { until = now + 1; return false; } }
         if (t.blocked && t.wake > now) { soonest = std::min(soonest, t.wake); continue; }
         ready++;
@@ -1132,11 +1100,10 @@ s32 Linux::system(u32 n, u32* a) {
             for (u32 p = a[1], s; p && (s = get32(p)) && args.size() < 512; p += 4) args.push_back(string(s));
             for (u32 p = a[2], s; p && (s = get32(p)) && env.size() < 512; p += 4) env.push_back(string(s));
             if (path.find("gp2xmenu") != std::string::npos) { // back to the menu: finished
-                if (Task* t = task(main_)) { on_->parent = 1; if (t != on_) exit(*t, 0); }
-                if (on_) exit(*on_, 0);
+                backToMenu();
                 return 0;
             }
-            if (!lookup(*on_->cwd, path)) return E_NOENT;
+            if (!lookup(*on_->cwd, path) && !isShell(path) && !isCommand(path)) return E_NOENT;
             Task& t = *on_;
             if (!exec(t, path, args, env)) return E_NOEXEC;
             on_ = nullptr; // its registers are the new program's
@@ -1146,17 +1113,7 @@ s32 Linux::system(u32 n, u32* a) {
         case 12: {
             const std::string p = string(a[0]);
             const NodePtr d = lookup(*on_->cwd, p);
-            if (!d) return E_NOENT;
-            if (d->kind != Node::DIR) return E_NOTDIR;
-            std::string full = p[0] == '/' ? p : *on_->cwd + "/" + p, out;
-            for (size_t i = 0; i < full.size();) {
-                const size_t e = std::min(full.find('/', i), full.size());
-                const std::string x = full.substr(i, e - i);
-                if (x == "..") out.erase(std::min(out.rfind('/'), out.size())); else if (!x.empty() && x != ".") out += "/" + x;
-                i = e + 1;
-            }
-            *on_->cwd = out.empty() ? "/" : out;
-            return 0;
+            return !d ? E_NOENT : enter(*on_, p) ? 0 : E_NOTDIR;
         }
         case 13: { const u32 t = static_cast<u32>(epoch_ + static_cast<s64>(elapsed() / 1000000)); if (a[0]) put32(a[0], t); return static_cast<s32>(t); }
         case 19: case 140: {
@@ -1176,7 +1133,7 @@ s32 Linux::system(u32 n, u32* a) {
         case 65: case 57: case 66: case 147: case 132: return on_->pid == 0 ? 0 : 100;
         case 24: case 47: case 49: case 50: case 199: case 200: case 201: case 202: case 23: case 46: return 0;
         case 33: return lookup(*on_->cwd, string(a[0])) ? 0 : E_NOENT;
-        case 34: case 36: case 118: case 144: case 148: case 143: case 97: case 96: case 15: case 94: case 30: case 21: case 22: case 52: case 212: case 207: case 182: return 0;
+        case 34: case 36: case 118: case 144: case 148: case 143: case 97: case 96: case 15: case 94: case 30: case 21: case 22: case 52: case 212: case 207: case 182: case 70: case 71: case 164: case 170: case 203: case 204: case 208: case 210: return 0; // whose it is: all root's
         case 37: return kill(static_cast<int>(a[0]), static_cast<int>(a[1]));
         case 38: {
             NodePtr from, to; std::string x, y;

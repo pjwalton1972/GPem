@@ -270,8 +270,16 @@ class MainActivity : Activity() {
         panelBack = { openMenu() }
         val rows = listOf(Row("Start it again") { reset() }, Row("Load state") { openStates(false) }, Row("Open something else") { browse(browsing ?: folders.root) }, Row("Back to the GP32") { backToGp32() })
         val said = Native.lastWords()
-        val notes = listOf(if (why.isEmpty()) "" else "Something it needed is missing from GPem, or it went wrong:\n$why", if (said.isEmpty()) "" else "The last thing it said:\n$said")
+        val missing = Native.missingFiles()
+        val notes = listOf(if (why.isEmpty()) "" else "Something it needed is missing from GPem, or it went wrong:\n$why", if (missing.isEmpty()) "" else "It couldn't find: $missing\n${whereFiles()}", if (said.isEmpty()) "" else "The last thing it said:\n$said")
         showPanel(if (why.isEmpty()) "$card has finished" else "$card stopped", notes.filter { it.isNotEmpty() }.joinToString("\n\n"), rows)
+    }
+
+    /** What to do about a GP2X program's missing files. */
+    private fun whereFiles(): String {
+        val g = gp2x ?: return ""
+        return if (g.entry != null) "If those are a game's own files, unpack the zip and copy them in beside ${g.name}, then open that"
+        else "If those are a game's own files, copy them into the ${g.file.parentFile?.name} folder, beside ${g.name}"
     }
 
     /** Puts back the GP32 card that was in last, or else starts with none, at the firmware's own list. */

@@ -42,7 +42,7 @@ class Folders(private val context: Context) {
                 if (stop() || found.size >= 500 || System.currentTimeMillis() > until) return
                 if (f.name.startsWith(".")) continue
                 if (f.isDirectory) { if (depth < 8 && f.path != ours && !(depth == 0 && f.name == "Android")) look(f, depth + 1) }
-                else if (f.name.endsWith(".gpe", true)) found += Item(f.name, Kind.GP2X, f)
+                else if (kind(f.name, 0) == Kind.GP2X) found += Item(f.name, Kind.GP2X, f)
                 else if (f.name.endsWith(".zip", true)) found += inside(f).filter { it.kind == Kind.GP2X }
             }
         }
@@ -91,11 +91,12 @@ class Folders(private val context: Context) {
     /** Unpacks a whole zip, for a GP2X program and its files. It's kept until another is needed. */
     fun unpack(zip: File): File {
         val all = File(cacheRoot(), "gp2x")
-        val dir = File(all, "${zip.name}-${zip.length()}-${zip.lastModified()}")
+        val dir = File(all, "${zip.name}-${zip.length()}-${zip.lastModified()}-2")
         val done = File(dir, ".done")
         if (done.exists()) return dir
         all.deleteRecursively()
         ZipFile(zip).use { z ->
+            for (e in z.entries()) if (e.isDirectory && !e.name.split('/', '\\').contains("..")) File(dir, e.name.replace('\\', '/')).mkdirs() // programs miss even empty ones
             for (e in usable(z)) {
                 val f = File(dir, e.name.replace('\\', '/'))
                 f.parentFile?.mkdirs()
@@ -117,7 +118,8 @@ class Folders(private val context: Context) {
         fun kind(name: String, size: Long): Kind? = when {
             name.endsWith(".smc", true) -> Kind.CARD
             name.endsWith(".fxe", true) || name.endsWith(".gxb", true) -> Kind.PROGRAM
-            name.endsWith(".gpe", true) -> Kind.GP2X
+            // .gpu is for tools. The autorun ones only start another, at a place on a card.
+            name.endsWith(".gpe", true) || (name.endsWith(".gpu", true) && !name.substringAfterLast('/').equals("autorun.gpu", true)) -> Kind.GP2X
             name.endsWith(".bin", true) && size == FIRMWARE_SIZE -> Kind.FIRMWARE
             else -> null
         }
