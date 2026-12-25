@@ -9,12 +9,17 @@
 namespace gpem {
 namespace fs = std::filesystem;
 
+static void addFolder(Gp2x& g, const fs::path& folder, const std::string& at);
+
 std::string cardPath(const fs::path& relative) {
     const std::u8string s = relative.generic_u8string();
     return "/mnt/sd/" + std::string(s.begin(), s.end());
 }
 
-void addFolder(Gp2x& g, const fs::path& folder) {
+void addFolder(Gp2x& g, const fs::path& folder) { addFolder(g, folder, "/mnt/sd/"); }
+void addLibraries(Gp2x& g, const fs::path& folder) { addFolder(g, folder, "/gpem/"); }
+
+static void addFolder(Gp2x& g, const fs::path& folder, const std::string& at) {
     std::error_code ec;
     int count = 0;
     for (auto it = fs::recursive_directory_iterator(folder, fs::directory_options::skip_permission_denied, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
@@ -24,7 +29,7 @@ void addFolder(Gp2x& g, const fs::path& folder) {
         const u64 size = it->file_size(e);
         if (e || size > 512u << 20) continue;
         const fs::path p = it->path();
-        g.os().addFile(cardPath(p.lexically_relative(folder)), static_cast<size_t>(size), [p] {
+        g.os().addFile(at + cardPath(p.lexically_relative(folder)).substr(8), static_cast<size_t>(size), [p] {
             std::ifstream f(p, std::ios::binary);
             return std::vector<u8>{std::istreambuf_iterator<char>(f), {}};
         });

@@ -27,6 +27,8 @@ android {
             keyPassword = "gpemdev"
         }
     }
+    // The GP2X's libraries: soft and hard, at the top of the assets.
+    sourceSets.getByName("main").assets.srcDir(rootProject.file("gp2x/lib"))
     buildTypes {
         getByName("release") {
             isMinifyEnabled = false

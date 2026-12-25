@@ -9,6 +9,7 @@
 namespace gpem {
 
 void addFolder(Gp2x& g, const std::filesystem::path& folder);
+void addLibraries(Gp2x& g, const std::filesystem::path& folder); // GPem's own gp2x/lib
 bool saveChanges(Gp2x& g, const std::filesystem::path& saves);
 std::string cardPath(const std::filesystem::path& relative); // where a file goes on the card
 s64 localTime(); // the clock on the wall, as the console keeps it

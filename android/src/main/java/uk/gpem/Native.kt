@@ -13,7 +13,7 @@ object Native {
     external fun loadEeprom(path: String)
     external fun insertCard(path: String, savePath: String): Boolean
     external fun reset(firmware: Int, year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int, holdB: Int): Boolean
-    external fun startGp2x(folder: String, program: String, saves: String): Boolean
+    external fun startGp2x(folder: String, program: String, saves: String, libraries: String): Boolean
     external fun gp2xRunning(): Boolean
     /** The last thing that went wrong in a GP2X program, or nothing. */
     external fun problem(): String

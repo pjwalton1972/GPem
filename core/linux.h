@@ -137,6 +137,7 @@ private:
     // Programs
     bool exec(Task& t, const std::string& path, std::vector<std::string> args, const std::vector<std::string>& env);
     bool loadElf(Memory& m, Node& n, u32 bias, u32& entryPoint, u32& headers, u32& count, std::string& interpreter, u32& end);
+    void useLibraries(Node& program);
     void nextLine(); // of the script being run
     Task* task(int pid);
     s32 clone(u32 flags, u32 stack);

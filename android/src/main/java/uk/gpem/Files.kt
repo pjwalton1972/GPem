@@ -46,6 +46,22 @@ class Folders(private val context: Context) {
     /** What a GP2X program changes is kept here, apart from its own files. */
     fun gp2xSaves(name: String) = File(File(root, "gp2x"), name)
 
+    /** GPem's GP2X libraries, copied out of the app the first time and after each update. */
+    fun libraries(): File {
+        val dir = File(context.filesDir, "gp2xlib")
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        val done = File(dir, ".done")
+        val stamp = info.lastUpdateTime.toString()
+        if (runCatching { done.readText() }.getOrNull() == stamp) return dir
+        done.delete()
+        for (kind in listOf("soft", "hard")) {
+            val to = File(dir, kind).apply { mkdirs() }
+            for (name in context.assets.list(kind).orEmpty()) context.assets.open("$kind/$name").use { i -> File(to, name).outputStream().use { o -> i.copyTo(o, 1 shl 16) } }
+        }
+        done.writeText(stamp)
+        return dir
+    }
+
     /** Unpacks a whole zip, for a GP2X program and its files. It's kept until another is needed. */
     fun unpack(zip: File): File {
         val all = File(cacheRoot(), "gp2x")

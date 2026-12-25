@@ -6,7 +6,7 @@ name: Desktop
 on:
   push:
     branches: [main]
-    paths: ['core/**', 'desktop/**', 'CMakeLists.txt', '.github/workflows/desktop.yml']
+    paths: ['core/**', 'desktop/**', 'gp2x/**', 'CMakeLists.txt', '.github/workflows/desktop.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -47,7 +47,8 @@ jobs:
           esac
           $app --frames 200 --shot shots/${{ matrix.name }}-start.png
           $app --frames 200 --shot shots/${{ matrix.name }}-program.png tests/testrom/gpem-test.gxb
-          [ -s shots/${{ matrix.name }}-program.png ]
+          $app --frames 200 --shot shots/${{ matrix.name }}-gp2x.png tests/testrom2x/libs-hard.gpe
+          [ -s shots/${{ matrix.name }}-gp2x.png ]
       - name: Pack
         run: |
           mkdir out
@@ -56,8 +57,8 @@ jobs:
               lipo -info build/GPem.app/Contents/MacOS/GPem
               codesign --force --deep -s - build/GPem.app
               ditto -c -k --keepParent build/GPem.app out/GPem-${{ matrix.name }}.zip ;;
-            Windows) cp LICENSE build/Release/ && cd build/Release && 7z a ../../out/GPem-${{ matrix.name }}.zip GPem.exe LICENSE ;;
-            Linux) strip build/GPem && cp LICENSE build/ && tar -C build -czf out/GPem-${{ matrix.name }}.tar.gz GPem LICENSE ;;
+            Windows) cp LICENSE build/Release/ && cd build/Release && 7z a ../../out/GPem-${{ matrix.name }}.zip GPem.exe gp2x LICENSE ;;
+            Linux) strip build/GPem && cp LICENSE build/ && tar -C build -czf out/GPem-${{ matrix.name }}.tar.gz GPem gp2x LICENSE ;;
           esac
       - name: Publish
         if: github.ref == 'refs/heads/main'

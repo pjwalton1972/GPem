@@ -283,7 +283,7 @@ class MainActivity : Activity() {
                 val folder = if (item.entry != null) folders.unpack(item.file) else item.file.parentFile!!
                 val program = item.entry?.replace('\\', '/') ?: item.file.name
                 val name = if (item.entry != null) item.file.name.substringBeforeLast('.') else folder.name
-                Native.startGp2x(folder.path, program, folders.gp2xSaves(name).path)
+                Native.startGp2x(folder.path, program, folders.gp2xSaves(name).path, folders.libraries().path)
             }.getOrDefault(false)
             runOnUiThread {
                 busy = false
@@ -312,7 +312,7 @@ class MainActivity : Activity() {
                     forGp2x.size == 1 -> choose(forGp2x[0])
                     forGp2x.isNotEmpty() -> {
                         panelBack = { browse(item.file.parentFile ?: folders.root) }
-                        showPanel(item.name, "Choose one", forGp2x.map { i -> Row(i.name, label(i)) { choose(i) } })
+                        showPanel(item.name, "Choose one", forGp2x.map { i -> Row(i.name, i.entry?.substringBeforeLast('/', "") ?: "") { choose(i) } })
                     }
                     others.isEmpty() -> insert(item)
                     others.size == 1 && !programs -> choose(others[0])

@@ -30,8 +30,8 @@ Open a `.gpe`, on its own (its whole folder goes with it) or in a zip. No firmwa
 GPem answers its programs' system calls itself. What programs save goes in a `gp2x` folder, and the originals aren't touched.
 C and V are X and Y, Space the stick's click, = and - the volume.
 
-This is new. Working: programs that include all their libraries (statically linked), threads, sound, the
-frame buffer and basic 2D graphics hardware. Not yet: shared libraries, the second processor (ARM940T), video layers,
+This is new. Working: programs on their own and with shared libraries (GPem has its own builds of SDL and the rest: see
+`gp2x`), threads, sound, the frame buffer and basic 2D graphics hardware. Not yet: the second processor (ARM940T), video layers,
 the F200's touchscreen, save states.
 
 ## Windows, macOS and Linux

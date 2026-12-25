@@ -38,6 +38,10 @@ add_executable(headless2x tests/headless2x.cpp)
 target_link_libraries(headless2x gpem_core)
 add_test(NAME gp2x COMMAND headless2x ${CMAKE_SOURCE_DIR}/tests/testrom2x gpem-test.gpe ${CMAKE_BINARY_DIR}/shot2x 90:RIGHT 160:shot)
 set_tests_properties(gp2x PROPERTIES PASS_REGULAR_EXPRESSION "peak 6000[^a-z]*all checks passed")
+foreach(kind soft hard)
+  add_test(NAME gp2x-libs-${kind} COMMAND headless2x ${CMAKE_SOURCE_DIR}/tests/testrom2x libs-${kind}.gpe ${CMAKE_BINARY_DIR}/shotlibs-${kind} 120:shot)
+  set_tests_properties(gp2x-libs-${kind} PROPERTIES PASS_REGULAR_EXPRESSION "running.*all checks passed" ENVIRONMENT "GPEM_LIBS=${CMAKE_SOURCE_DIR}/gp2x/lib")
+endforeach()
 add_library(gpem_fuzz SHARED tests/capi.cpp)
 target_link_libraries(gpem_fuzz gpem_core)
 set(G ${CMAKE_SOURCE_DIR}/tests/gba-tests)
@@ -63,6 +67,16 @@ if(GPEM_APP)
   endif()
   target_include_directories(GPem SYSTEM PRIVATE ${miniz_SOURCE_DIR})
   target_link_libraries(GPem gpem_core SDL3::SDL3-static)
+  # The GP2X's libraries go beside the program, or in a Mac app's Resources.
+  if(APPLE)
+    set(BESIDE $<TARGET_BUNDLE_CONTENT_DIR:GPem>/Resources)
+  else()
+    set(BESIDE $<TARGET_FILE_DIR:GPem>)
+  endif()
+  add_custom_command(TARGET GPem POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/gp2x/lib ${BESIDE}/gp2x/lib
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/gp2x/licences ${BESIDE}/gp2x/licences
+    COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/gp2x/README.md ${BESIDE}/gp2x/README.md)
   set_target_properties(GPem PROPERTIES MACOSX_BUNDLE_BUNDLE_NAME GPem MACOSX_BUNDLE_GUI_IDENTIFIER uk.gpem MACOSX_BUNDLE_ICON_FILE gpem.icns
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION})
 endif()

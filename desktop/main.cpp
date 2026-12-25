@@ -139,6 +139,7 @@ struct App {
     void openGp2x(const std::string& name, const std::string& program, const std::function<void(Gp2x&)>& add) {
         save();
         x2 = std::make_unique<Gp2x>();
+        if (const char* base = SDL_GetBasePath()) addLibraries(*x2, utf8(base) / "gp2x" / "lib");
         add(*x2);
         x2Saves = dir / "gp2x" / utf8(name.c_str());
         addFolder(*x2, x2Saves); // what it saved goes over the originals
@@ -346,6 +347,12 @@ struct App {
         SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
         SDL_RenderDebugText(renderer, x, y, s);
     }
+    // By name; or, where two are the same, the end of its path.
+    std::string label(size_t i) const {
+        const Zip::Entry& e = choices[i];
+        if (std::count_if(choices.begin(), choices.end(), [&](const auto& c) { return c.name == e.name; }) < 2) return e.name.substr(0, 33);
+        return e.path.size() <= 33 ? e.path : ".." + e.path.substr(e.path.size() - 31);
+    }
     void shade() {
         SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
         SDL_SetRenderDrawColor(renderer, 10, 16, 34, 225);
@@ -360,7 +367,7 @@ struct App {
             shade();
             text(24, 14, "Which one? Up, Down, Enter");
             const int n = static_cast<int>(choices.size()), first = std::clamp(choice - 9, 0, std::max(0, n - 19));
-            for (int i = first; i < std::min(n, first + 19); i++) text(24, 32.f + 10.f * static_cast<float>(i - first), ((i == choice ? "> " : "  ") + choices[static_cast<size_t>(i)].name.substr(0, 33)).c_str());
+            for (int i = first; i < std::min(n, first + 19); i++) text(24, 32.f + 10.f * static_cast<float>(i - first), ((i == choice ? "> " : "  ") + label(static_cast<size_t>(i))).c_str());
         } else if (help) {
             shade();
             static const char* const lines[] = {"Drop a game here, or press F1", "", "Arrows     D-pad", "X  Z       A  B    C  V    X  Y", "A  S       L  R    Space   Stick", "Enter      Start", "Backspace  Select", "",

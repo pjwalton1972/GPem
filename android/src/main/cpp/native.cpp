@@ -313,10 +313,11 @@ JNI(jboolean, reset)(JNIEnv*, jobject, jint firmware, jint y, jint mo, jint d, j
 }
 
 // Runs a GP2X program from a folder of files; what they change is kept in saves.
-JNI(jboolean, startGp2x)(JNIEnv* env, jobject, jstring folder, jstring program, jstring saves) {
+JNI(jboolean, startGp2x)(JNIEnv* env, jobject, jstring folder, jstring program, jstring saves, jstring libraries) {
     Engine& e = engine();
     e.save();
     auto g = std::make_unique<Gp2x>();
+    addLibraries(*g, text(env, libraries));
     addFolder(*g, text(env, folder));
     addFolder(*g, text(env, saves));
     g->setTime(localTime());

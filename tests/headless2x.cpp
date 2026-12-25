@@ -18,6 +18,7 @@ int main(int argc, char** argv) {
     auto g = std::make_unique<Gp2x>();
     const fs::path root = argv[1];
     addFolder(*g, root);
+    if (const char* libs = std::getenv("GPEM_LIBS")) addLibraries(*g, libs);
     static const std::map<std::string, u32> names = {{"UP",1},{"LEFT",2},{"DOWN",4},{"RIGHT",8},{"START",16},{"SELECT",32},{"L",64},{"R",128},{"A",256},{"B",512},{"X",1024},{"Y",2048},{"STICK",0x4000}};
     std::multimap<int, u32> down;
     std::set<int> shots;

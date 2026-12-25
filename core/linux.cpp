@@ -33,7 +33,12 @@ void Linux::reset() {
     for (u32 a = POOL_START; a > TABLES; a -= 0x4000) tableSlots_.push_back(a - 0x4000);
     if (root_) return; // the card stays in
     root_ = newNode(Node::DIR, "/");
-    for (const char* d : {"/dev/input", "/dev/sound", "/dev/shm", "/mnt/sd", "/mnt/nand", "/mnt/ext", "/proc/self", "/tmp", "/var/tmp", "/usr/gp2x", "/usr/lib", "/lib", "/etc", "/bin", "/sbin", "/usr/bin", "/root"}) makeDir(d);
+    for (const char* d : {"/dev/input", "/dev/sound", "/dev/shm", "/mnt/sd", "/mnt/nand", "/mnt/ext", "/proc/self", "/tmp", "/var/tmp", "/usr/gp2x", "/usr/lib", "/etc", "/bin", "/sbin", "/usr/bin", "/root"}) makeDir(d);
+    makeDir("/gpem/soft"); // libraries: see useLibraries()
+    makeDir("/gpem/hard");
+    const NodePtr lib = newNode(Node::LINK, "lib");
+    lib->target = "/gpem/soft";
+    root_->children["lib"] = lib;
     static const struct { const char* path; Node::Kind kind; } devices[] = {
         {"/dev/null", Node::NUL}, {"/dev/zero", Node::ZERO}, {"/dev/tty", Node::TTY}, {"/dev/console", Node::TTY}, {"/dev/mem", Node::MEM},
         {"/dev/fb0", Node::FB}, {"/dev/GPIO", Node::GPIO}, {"/dev/dsp", Node::DSP}, {"/dev/sound/dsp", Node::DSP}, {"/dev/mixer", Node::MIXER},
@@ -750,6 +755,13 @@ bool Linux::loadElf(Memory& m, Node& n, u32 bias, u32& entryPoint, u32& headers,
     return true;
 }
 
+// Programs come in two kinds that differ in where functions leave floating-point results: in
+// the FPA's registers, or (a flag in the file says so) in the ARM's. Each needs its own libraries.
+void Linux::useLibraries(Node& program) {
+    const std::vector<u8>& d = program.bytes();
+    if (d.size() >= 52) root_->children["lib"]->target = rd(&d[36]) & 0x200 ? "/gpem/soft" : "/gpem/hard";
+}
+
 bool Linux::exec(Task& t, const std::string& path, std::vector<std::string> args, const std::vector<std::string>& env) {
     const NodePtr n = lookup(*t.cwd, path);
     if (!n || n->kind != Node::FILE) return false;
@@ -760,12 +772,13 @@ bool Linux::exec(Task& t, const std::string& path, std::vector<std::string> args
     bool ok = loadElf(*m, *n, 0, start, headers, count, interpreter, end);
     const u32 own = start;
     if (ok && !interpreter.empty()) {
+        useLibraries(*n);
         const NodePtr ld = lookup("/", interpreter);
         u32 h = 0, c = 0, e = 0;
         std::string none;
         base = 0x40000000;
         ok = ld && ld->kind == Node::FILE && loadElf(*m, *ld, base, start, h, c, none, e);
-        if (!ok) m_.failed("It needs shared libraries, still to come");
+        if (!ok) m_.failed("GPem's GP2X libraries are missing");
     }
     if (!ok) { releaseMemory(m); return false; }
     m->brk = m->brkStart = (end + PAGE - 1) & ~(PAGE - 1);
@@ -896,6 +909,7 @@ bool Linux::deliver(Task& t) {
         Action& a = t.actions->a[s];
         if (s == static_cast<int>(SIG_KILL) || a.handler == 0) {
             if (s == 17 || s == 18 || s == 23 || s == 28 || (s >= 19 && s <= 22)) continue;
+            if (s != static_cast<int>(SIG_KILL) && s != 15 && s < 32) m_.failed(t.name + " stopped itself (signal " + std::to_string(s) + ")");
             exit(t, s);
             return false;
         }
@@ -963,6 +977,12 @@ bool Linux::schedule(Time& until) {
     // Nobody waits for these any more.
     std::erase_if(tasks_, [&](const auto& t) { return t->zombie && t->parent == 1 && t->pid != main_; });
     if (Task* t = task(main_); t && t->zombie) { // the program is over: so is anything it left running
+        if (t->status == 127 << 8) { // the loader gives up like this, having said why
+            static const char* const key = "loading shared libraries: ";
+            const size_t a = m_.trace.rfind(key);
+            const std::string name = a == std::string::npos ? "" : m_.trace.substr(a + std::strlen(key), m_.trace.find(':', a + std::strlen(key)) - a - std::strlen(key));
+            if (!name.empty() && name.size() < 64) m_.failed("It needs " + name + ", which GPem doesn't have");
+        }
         for (auto& x : tasks_) if (!x->zombie) { x->parent = 1; exit(*x, 9); }
         tasks_.clear();
         nextLine();
@@ -1026,9 +1046,7 @@ s32 Linux::system(u32 n, u32* a) {
     auto elapsed = [&] { return m_.now() / US; }; // microseconds
     switch (n) {
         case 1: exit(*on_, static_cast<int>(a[0] & 0xFF) << 8); return 0;
-        case 248: { const auto mem = on_->mem.get(); const int s = static_cast<int>(a[0] & 0xFF) << 8; // the whole program
-            for (auto& t : tasks_) if (t->mem.get() == mem && t.get() != on_) exit(*t, s);
-            exit(*on_, s); return 0; }
+        case 248: return E_NOSYS; // came after 2.4: a thread that ends tries this first, meaning only itself
         case 2: case 190: return clone(SIG_CHLD, 0);
         case 120: return clone(a[0], a[1]);
         case 3: { const auto f = open(a[0]); return f ? readFile(*f, a[1], a[2]) : E_BADF; }

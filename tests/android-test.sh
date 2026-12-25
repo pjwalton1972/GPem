@@ -102,8 +102,15 @@ adb exec-out screencap -p > shots/e-gp2x-touch.png
 adb shell input keyevent KEYCODE_HOME; sleep 3
 adb shell "ls -lR /sdcard/GPem/gp2x"
 adb shell "cat '/sdcard/GPem/gp2x/gp2xtest/Test 2X/test dir/Save.DAT'" | grep "hello card"
-adb shell am start -W -n uk.gpem/.MainActivity
-sleep 2
+# one that shares libraries: the screen is green if every check in it passed
+python3 - <<'PY'
+import zipfile
+with zipfile.ZipFile("libs.zip", "w", zipfile.ZIP_DEFLATED) as z: z.write("tests/testrom2x/libs-hard.gpe", "libs-hard.gpe")
+PY
+adb push libs.zip /sdcard/GPem/libs.zip
+adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/GPem/libs.zip -t application/zip -n uk.gpem/.MainActivity
+sleep 8
+adb exec-out screencap -p > shots/f-gp2x-libs.png
 adb shell pidof uk.gpem
 adb logcat -d | grep -E "FATAL EXCEPTION|Fatal signal" && exit 1
 # the picture: blue at the top left corner of the gradient, and not a black screen
