@@ -5,8 +5,8 @@ so no firmware is needed. There are two sets, because programs come in two kinds
 floating-point results in the ARM's registers, `hard` for ones that use the FPA's. GPem picks by a flag in each program.
 
 They were built on 25 December 2026 with the scripts in `build`, using the compiler and C library sources that the Open2x
-project collected (github.com/lheckemann/open2x, commit 6dca2669). The exact source is attached to this repo's
-`gp2x-libs-source` release. To build them again on Linux (x86-64, with gcc, bison, flex, gawk, perl and automake):
+project collected (github.com/lheckemann/open2x, commit 6dca2669). The exact source is in this repo too,
+on the `gp2x-libs-source` branch. To build them again on Linux (x86-64, with gcc, bison, flex, gawk, perl and automake):
 
     export OPEN2X=/path/to/open2x WORK=/path/to/build
     for K in soft hard; do for s in toolchain libs collect test; do gp2x/build/$s.sh $K; done; done
