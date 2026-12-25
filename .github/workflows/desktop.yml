@@ -1,10 +1,21 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pete Walton
-# Desktop apps, run by hand (Actions > Desktop > Run workflow).
+# Desktop apps on GitHub's own machines, put on the "desktop" release. Each one is started
+# there too, and leaves a picture of itself on the desktop-shots branch.
 name: Desktop
-on: workflow_dispatch
+on:
+  push:
+    branches: [main]
+    paths: ['core/**', 'desktop/**', 'CMakeLists.txt', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: desktop
+  cancel-in-progress: true
 jobs:
   build:
+    if: ${{ !github.event.repository.private }}
     strategy:
       fail-fast: false
       matrix:
@@ -12,21 +23,63 @@ jobs:
           - { os: macos-latest, name: macos-universal }
           - { os: windows-latest, name: windows-x64 }
           - { os: ubuntu-22.04, name: linux-x64 }
+          - { os: ubuntu-22.04-arm, name: linux-arm64 }
     runs-on: ${{ matrix.os }}
+    defaults: { run: { shell: bash } }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libpulse-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev libegl1-mesa-dev libgles2-mesa-dev libudev-dev libdbus-1-dev
-      - run: cmake -B build -DCMAKE_BUILD_TYPE=Release ${{ matrix.os == 'macos-latest' && '"-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0' || '' }}
+        run: sudo apt-get update && sudo apt-get install -y xvfb libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev libdecor-0-dev libdrm-dev libgbm-dev libegl1-mesa-dev libgles2-mesa-dev libudev-dev libdbus-1-dev
+      - run: cmake -B build -DCMAKE_BUILD_TYPE=Release ${{ runner.os == 'macOS' && '"-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0' || '' }}
       - run: cmake --build build --config Release --parallel 4
       - run: ctest --test-dir build -C Release --output-on-failure
-      - shell: bash
+      - name: Start it
+        timeout-minutes: 5
+        env: { SDL_AUDIO_DRIVER: dummy }
+        run: |
+          mkdir shots
+          case "$RUNNER_OS" in
+            macOS) app=build/GPem.app/Contents/MacOS/GPem ;;
+            Windows) app=build/Release/GPem.exe ;;
+            Linux) app="xvfb-run -a build/GPem" ;;
+          esac
+          $app --frames 200 --shot shots/${{ matrix.name }}-start.png
+          $app --frames 200 --shot shots/${{ matrix.name }}-program.png tests/testrom/gpem-test.gxb
+          [ -s shots/${{ matrix.name }}-program.png ]
+      - name: Pack
         run: |
           mkdir out
           case "$RUNNER_OS" in
-            macOS) codesign --force --deep -s - build/GPem.app; ditto -c -k --keepParent build/GPem.app out/GPem-${{ matrix.name }}.zip ;;
-            Windows) cp build/Release/GPem.exe out/ ;;
-            Linux) tar -C build -czf out/GPem-${{ matrix.name }}.tar.gz GPem ;;
+            macOS)
+              lipo -info build/GPem.app/Contents/MacOS/GPem
+              codesign --force --deep -s - build/GPem.app
+              ditto -c -k --keepParent build/GPem.app out/GPem-${{ matrix.name }}.zip ;;
+            Windows) cp LICENSE build/Release/ && cd build/Release && 7z a ../../out/GPem-${{ matrix.name }}.zip GPem.exe LICENSE ;;
+            Linux) strip build/GPem && cp LICENSE build/ && tar -C build -czf out/GPem-${{ matrix.name }}.tar.gz GPem LICENSE ;;
           esac
       - uses: actions/upload-artifact@v4
         with: { name: 'GPem-${{ matrix.name }}', path: out }
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: 'shots-${{ matrix.name }}', path: shots }
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with: { path: got }
+      - name: Screenshots to the desktop-shots branch
+        run: |
+          mkdir shots && cp got/shots-*/* shots/ && cd shots && git init -q -b desktop-shots && git add -A
+          git -c user.name=ci -c user.email=ci@localhost commit -qm "Run ${{ github.run_number }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" desktop-shots
+      - name: Publish
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh release delete desktop --yes --cleanup-tag || true
+          gh release create desktop got/GPem-*/* --prerelease --target "$GITHUB_SHA" \
+            --title "Desktop build ${{ github.run_number }} ($(git rev-parse --short HEAD))" \
+            --notes "Windows, macOS (Intel and Apple Silicon) and Linux (x64 and arm64). These builds aren't signed. On a Mac, if it won't open: System Settings, Privacy & Security, Open Anyway. On Windows: More info, Run anyway."

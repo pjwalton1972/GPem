@@ -4,8 +4,8 @@ An emulator for the GamePark GP32 handheld (2001), written to be portable. The G
 
 It has its own free firmware (in `firmware/`), so homebrew runs with nothing else needed. Open:
 
-- a program: `.fxe` or `.gxb` (on Android, also a zip with its data files)
-- a card image: `.smc`
+- a program: `.fxe` or `.gxb` or a zip of one with its data files
+- a card image: `.smc`, zipped or not
 - a GamePark firmware dump, if you have one: a 512 KB `.bin`
 
 GamePark's own games are copy-protected: each is tied to its card by the original firmware, so those
@@ -18,10 +18,15 @@ need a dump of it. GPem then uses it for those games by itself. No firmware dump
 | L / R | A / S | Shoulders |
 | Start / Select | Enter / Backspace | Start / Back |
 
-F1 open file, F2 choose the firmware, F5 reset, F6 save state, F7 load it, P pause, F11 full screen, hold Tab to fast-forward.
+F1 open file, F2 choose the firmware, F5 reset, F6 save state, F7 load it, P pause, F11 full screen, H shows the keys, hold Tab to fast-forward.
 A GamePark multi-firmware may want a button held at power-on: hold it while pressing F5.
 
 Changes to a card are saved to a copy in GPem's own settings folder. Your original image is never modified.
+
+## Windows, macOS and Linux
+
+Each change to the core or desktop app puts new builds on the repo's `desktop` release. They aren't signed.
+On a Mac, if it won't open: System Settings, Privacy & Security, Open Anyway. On Windows: More info, Run anyway.
 
 ## Android
 
@@ -61,3 +66,5 @@ font8x8. Firmware call numbers come from the GP32 SDK and Mirko Roller's libmirk
 Copyright (C) 2026 Pete Walton. GPem is free software under the GNU General Public License,
 version 3 or later (see `LICENSE`). `tests/gba-tests` is under its own MIT licence.
 No GP32 firmware or games are included.
+
+The desktop app uses SDL3 (zlib licence) and miniz (MIT), downloaded when building.

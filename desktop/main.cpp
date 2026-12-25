@@ -5,7 +5,11 @@
 #include "../core/gp32.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+#include <miniz.h>
 #include <algorithm>
+#include <cctype>
+#include <cstdlib>
+#include <cstring>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -32,6 +36,70 @@ static bool spit(const fs::path& p, const std::vector<u8>& d) {
     return !ec;
 }
 
+static const unsigned char ICON[] = {
+#include "icon/icon.inc"
+};
+
+static std::string upper(std::string s) {
+    for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    return s;
+}
+
+// The files in a zip that could matter to a GP32.
+class Zip {
+public:
+    struct Entry { mz_uint index; std::string path, name; u64 size; };
+    std::vector<Entry> entries;
+
+    explicit Zip(std::vector<u8> d) : data_(std::move(d)) {
+        std::memset(&z_, 0, sizeof z_);
+        open_ = mz_zip_reader_init_mem(&z_, data_.data(), data_.size(), 0);
+        for (mz_uint i = 0; open_ && i < mz_zip_reader_get_num_files(&z_); i++) {
+            mz_zip_archive_file_stat st;
+            if (!mz_zip_reader_file_stat(&z_, i, &st) || st.m_is_directory) continue;
+            std::string path = st.m_filename;
+            std::replace(path.begin(), path.end(), '\\', '/');
+            const std::string name = path.substr(path.rfind('/') + 1); // the name alone, so nothing lands outside our folder
+            if (name.empty() || name[0] == '.' || path.find("__MACOSX") != std::string::npos || ("/" + path).find("/../") != std::string::npos) continue;
+            entries.push_back({i, path, name, st.m_uncomp_size});
+        }
+    }
+    ~Zip() { if (open_) mz_zip_reader_end(&z_); }
+    Zip(const Zip&) = delete;
+    Zip& operator=(const Zip&) = delete;
+
+    std::vector<u8> read(const Entry& e) {
+        if (e.size > 256u << 20) return {}; // no card is that big
+        std::vector<u8> d(static_cast<size_t>(e.size));
+        if (!d.empty() && !mz_zip_reader_extract_to_mem(&z_, e.index, d.data(), d.size(), 0)) d.clear();
+        return d;
+    }
+    static bool isProgram(const std::string& name) { const std::string u = upper(name); return u.ends_with(".FXE") || u.ends_with(".GXB"); }
+    static bool usable(const Entry& e) { return isProgram(e.name) || upper(e.name).ends_with(".SMC") || (upper(e.name).ends_with(".BIN") && e.size == 0x80000); }
+
+    // A card with everything on it: programs often need the files that came with them.
+    // A zip laid out like a card keeps its folders; anything else goes in GAME.
+    std::vector<u8> card() {
+        std::string wrap = entries.empty() ? "" : top(entries[0].path); // one folder around it all is just how it was zipped
+        u64 total = 0;
+        for (const Entry& e : entries) { if (top(e.path) != wrap) wrap.clear(); total += e.size; }
+        if (total > 128u << 20) return {};
+        size_t skip = wrap.empty() || cardFolder(wrap) ? 0 : wrap.size() + 1;
+        bool asCard = false;
+        for (const Entry& e : entries) asCard |= cardFolder(top(e.path.substr(skip)));
+        std::vector<CardFile> files = {{"AUTORUN.GPM", {}}};
+        for (const Entry& e : entries) files.push_back({(asCard ? "" : "GAME/") + e.path.substr(skip), read(e)});
+        return makeCard(files);
+    }
+
+private:
+    static std::string top(const std::string& p) { const size_t s = p.find('/'); return s == std::string::npos ? "" : p.substr(0, s); }
+    static bool cardFolder(const std::string& f) { const std::string u = upper(f); return u == "GAME" || u == "GPMM" || u == "GPETC" || u == "GPSYS" || u == "MP3"; }
+    std::vector<u8> data_;
+    mz_zip_archive z_;
+    bool open_ = false;
+};
+
 struct App {
     std::unique_ptr<Gp32> gp = std::make_unique<Gp32>();
     SDL_Window* window = nullptr;
@@ -45,9 +113,13 @@ struct App {
     Uint64 messageUntil = 0;
     std::vector<u8> original; // a GamePark firmware dump, if there is one
     int firmware = 0;         // 0 whichever suits the card, 1 GPem's own, 2 the original
-    bool paused = false;
+    bool paused = false, help = false;
+    std::unique_ptr<Zip> zip;            // while choosing which of its files to open
+    std::vector<Zip::Entry> choices;
+    int choice = 0;
 
     void say(std::string s) { message = std::move(s); messageUntil = SDL_GetTicks() + 4000; }
+    bool stopped() const { return paused || !choices.empty(); }
     void title() { SDL_SetWindowTitle(window, cardName.empty() ? "GPem" : ("GPem - " + cardName).c_str()); }
 
     void save() {
@@ -64,30 +136,49 @@ struct App {
     }
     void open(const fs::path& p) {
         std::vector<u8> d = slurp(p);
-        if (d.size() == 0x80000) {
+        zip.reset();
+        choices.clear();
+        const std::u8string n = p.filename().u8string();
+        const std::string name(n.begin(), n.end());
+        if (!upper(name).ends_with(".ZIP")) { insert(name, std::move(d), false, p); return; }
+        zip = std::make_unique<Zip>(std::move(d));
+        for (const Zip::Entry& e : zip->entries) if (Zip::usable(e)) choices.push_back(e);
+        std::sort(choices.begin(), choices.end(), [](const auto& a, const auto& b) { return upper(a.name) < upper(b.name); });
+        choice = 0;
+        if (choices.empty()) { zip.reset(); say("No GP32 card, program or firmware there"); }
+        else if (choices.size() == 1) take();
+    }
+    void take() { // the chosen file in the zip
+        const Zip::Entry e = choices[static_cast<size_t>(choice)];
+        const std::unique_ptr<Zip> z = std::move(zip);
+        choices.clear();
+        const bool program = Zip::isProgram(e.name);
+        insert(e.name, program ? z->card() : z->read(e), program, {});
+    }
+    // d is a card, a program or a firmware; or made already, a card with the program on it.
+    void insert(const std::string& name, std::vector<u8> d, bool made, const fs::path& from) {
+        if (d.size() == 0x80000 && !Zip::isProgram(name)) {
             spit(dir / "firmware.bin", d);
             original = std::move(d);
             say("GamePark firmware installed");
+            save();
             restart();
             return;
         }
-        // The original image is never modified: changes go to a copy in GPem's own folder.
-        std::string ext = p.extension().string();
-        for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        fs::path copy = dir / "cards" / p.filename();
-        if (ext == ".fxe" || ext == ".gxb") { // a program: put it on a card of its own
-            const std::u8string n = p.filename().u8string();
-            d = makeCard({{"GAME/" + std::string(n.begin(), n.end()), std::move(d)}, {"AUTORUN.GPM", {}}});
+        // The original is never modified: changes go to a copy in GPem's own folder.
+        fs::path copy = dir / "cards" / utf8(name.c_str());
+        if (Zip::isProgram(name)) { // it goes on a card of its own
+            if (!made) d = makeCard({{"GAME/" + name, std::move(d)}, {"AUTORUN.GPM", {}}});
             copy += ".smc";
         }
+        save(); // before reading the copy, which may be of the card that's in now
         std::error_code ec;
-        const bool original = fs::equivalent(p, copy, ec);
-        if (!original && fs::exists(copy, ec)) if (std::vector<u8> s = slurp(copy); s.size() == d.size()) d = std::move(s);
-        save();
+        const bool same = !from.empty() && fs::equivalent(from, copy, ec);
+        if (!same && fs::exists(copy, ec)) if (std::vector<u8> s = slurp(copy); s.size() == d.size()) d = std::move(s);
         if (!gp->card().load(std::move(d))) { say("Not a GP32 card, program or firmware"); return; }
         cardFile = copy;
-        const std::u8string stem = p.stem().u8string();
-        cardName.assign(stem.begin(), stem.end());
+        cardName = name.substr(0, name.rfind('.'));
+        help = false;
         title();
         say("Card inserted");
         restart();
@@ -113,6 +204,12 @@ struct App {
         e.type = static_cast<App*>(self)->fileEvent;
         e.user.data1 = SDL_strdup(*files);
         SDL_PushEvent(&e);
+    }
+    void choosing(int move, bool ok, bool cancel) {
+        const int n = static_cast<int>(choices.size());
+        choice = (choice + move + n) % n;
+        if (cancel) { choices.clear(); zip.reset(); }
+        else if (ok) take();
     }
     void choose() { SDL_ShowOpenFileDialog(picked, this, window, nullptr, 0, nullptr, false); }
 
@@ -151,7 +248,17 @@ struct App {
             case SDL_EVENT_GAMEPAD_REMOVED:
                 if (pad && SDL_GetGamepadID(pad) == e.gdevice.which) { SDL_CloseGamepad(pad); pad = nullptr; }
                 break;
+            case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+                if (choices.empty()) break;
+                choosing((e.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_DOWN) - (e.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_UP),
+                    e.gbutton.button == SDL_GAMEPAD_BUTTON_SOUTH || e.gbutton.button == SDL_GAMEPAD_BUTTON_START, e.gbutton.button == SDL_GAMEPAD_BUTTON_EAST);
+                break;
             case SDL_EVENT_KEY_DOWN:
+                if (!choices.empty()) {
+                    const SDL_Keycode k = e.key.key;
+                    choosing((k == SDLK_DOWN) - (k == SDLK_UP), !e.key.repeat && (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_X), k == SDLK_ESCAPE);
+                    break;
+                }
                 if (e.key.repeat) break;
                 switch (e.key.key) {
                     case SDLK_F1: choose(); break;
@@ -167,6 +274,8 @@ struct App {
                     case SDLK_F6: state(true); break;
                     case SDLK_F7: state(false); break;
                     case SDLK_P: paused = !paused; if (paused) save(); break;
+                    case SDLK_H: help = !help; break;
+                    case SDLK_ESCAPE: SDL_SetWindowFullscreen(window, false); break;
                     case SDLK_F11: SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN)); break;
                     default: break;
                 }
@@ -182,13 +291,29 @@ struct App {
         SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
         SDL_RenderDebugText(renderer, x, y, s);
     }
-    void draw() {
+    void shade() {
+        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(renderer, 10, 16, 34, 225);
+        SDL_RenderFillRect(renderer, nullptr);
+    }
+    void draw(const char* shot = nullptr) {
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
         SDL_RenderClear(renderer);
         SDL_UpdateTexture(screen, nullptr, gp->frame().data(), Gp32::WIDTH * 4);
         SDL_RenderTexture(renderer, screen, nullptr, nullptr);
-        if (paused) text(136, 116, "PAUSED");
+        if (!choices.empty()) {
+            shade();
+            text(24, 14, "Which one? Up, Down, Enter");
+            const int n = static_cast<int>(choices.size()), first = std::clamp(choice - 9, 0, std::max(0, n - 19));
+            for (int i = first; i < std::min(n, first + 19); i++) text(24, 32.f + 10.f * static_cast<float>(i - first), ((i == choice ? "> " : "  ") + choices[static_cast<size_t>(i)].name.substr(0, 33)).c_str());
+        } else if (help) {
+            shade();
+            static const char* const lines[] = {"Drop a game here, or press F1", "", "Arrows     D-pad", "X  Z       A  B", "A  S       L  R", "Enter      Start", "Backspace  Select", "",
+                "F1   open a card, program or zip", "F2   choose the firmware", "F5   reset", "F6   save state      F7  load it", "P    pause", "Tab  fast-forward, while held", "F11  full screen", "H    show or hide this"};
+            for (int i = 0; i < 16; i++) text(32, 36.f + 11.f * static_cast<float>(i), lines[i]);
+        } else if (paused) text(136, 116, "PAUSED");
         if (SDL_GetTicks() < messageUntil) text(6, 228, message.c_str());
+        if (shot) if (SDL_Surface* s = SDL_RenderReadPixels(renderer, nullptr)) { SDL_SavePNG(s, shot); SDL_DestroySurface(s); }
         SDL_RenderPresent(renderer);
     }
 };
@@ -207,6 +332,7 @@ int main(int argc, char** argv) {
     SDL_SetRenderLogicalPresentation(app.renderer, Gp32::WIDTH, Gp32::HEIGHT, SDL_LOGICAL_PRESENTATION_LETTERBOX);
     app.screen = SDL_CreateTexture(app.renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, Gp32::WIDTH, Gp32::HEIGHT);
     SDL_SetTextureScaleMode(app.screen, SDL_SCALEMODE_NEAREST);
+    if (SDL_Surface* icon = SDL_LoadPNG_IO(SDL_IOFromConstMem(ICON, sizeof ICON), true)) { SDL_SetWindowIcon(app.window, icon); SDL_DestroySurface(icon); }
     app.fileEvent = SDL_RegisterEvents(1);
     const SDL_AudioSpec spec = {SDL_AUDIO_S16, 2, int(Gp32::AUDIO_RATE)};
     app.sound = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
@@ -222,9 +348,12 @@ int main(int argc, char** argv) {
     app.original = slurp(app.dir / "firmware.bin");
     if (app.original.size() != 0x80000) app.original.clear();
     app.restart();
+    app.help = true; // until there's a card
     int testFrames = -1; // --frames N: exit after N frames (automated check)
+    const char* shot = nullptr; // --shot F: and leave a picture of the last one
     for (int i = 1; i < argc; i++) {
         if (std::string(argv[i]) == "--frames" && i + 1 < argc) testFrames = std::atoi(argv[++i]);
+        else if (std::string(argv[i]) == "--shot" && i + 1 < argc) shot = argv[++i];
         else app.open(utf8(argv[i]));
     }
 
@@ -235,7 +364,7 @@ int main(int argc, char** argv) {
         while (SDL_PollEvent(&e)) running = app.handle(e) && running;
         const bool fast = SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_TAB];
         const Uint64 now = SDL_GetTicksNS();
-        if (!app.paused && (fast || now >= due)) {
+        if (!app.stopped() && (fast || now >= due)) {
             app.gp->setButtons(app.buttons());
             for (int i = 0; i < (fast ? 4 : 1); i++) app.gp->runFrame();
             auto& a = app.gp->audio();
@@ -246,7 +375,7 @@ int main(int argc, char** argv) {
             const Uint64 step = queued < target ? 16000000 : queued > target * 2 ? 17300000 : 16666667;
             due = now > due + 100000000 ? now + step : due + step;
             if (testFrames > 0 && --testFrames == 0) running = false;
-        } else if (app.paused) {
+        } else if (app.stopped()) {
             SDL_Delay(15);
             if (testFrames > 0 && --testFrames == 0) running = false;
         } else {
@@ -254,7 +383,7 @@ int main(int argc, char** argv) {
             continue;
         }
         if (SDL_GetTicks() - lastSave > 30000) { app.save(); lastSave = SDL_GetTicks(); }
-        app.draw();
+        app.draw(running ? nullptr : shot);
     }
     app.save();
     SDL_Quit();
