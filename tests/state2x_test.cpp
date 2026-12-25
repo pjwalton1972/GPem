@@ -25,6 +25,12 @@ static u64 hash(const u8* p, size_t n) { // as gp2x_state.cpp has it
     while (n--) h = (h ^ *p++) * 0x100000001B3u;
     return h;
 }
+// The program; or, with GPEM_MENU, the menu with all that's in the folder, and the first game started from it
+static std::string add(Gp2x& g, char** argv, const std::filesystem::path& saves, Places& places) {
+    if (const char* menu = std::getenv("GPEM_MENU")) { places = addMenu(g, menu, saves, findPrograms(argv[1])); return g.os().menu(); }
+    return addProgram(g, std::filesystem::path(argv[1]) / argv[2], "", saves, places);
+}
+
 int main(int argc, char** argv) {
     if (argc < 3) return 2;
     const int first = argc > 3 ? std::atoi(argv[3]) : 100, broken = argc > 4 ? std::atoi(argv[4]) : 0;
@@ -32,7 +38,7 @@ int main(int argc, char** argv) {
         auto g = std::make_unique<Gp2x>();
         if (std::getenv("GPEM_INTERPRET")) g->useRecompiler(false);
         if (const char* libs = std::getenv("GPEM_LIBS")) addLibraries(*g, libs);
-        if (files) { g->start(addProgram(*g, std::filesystem::path(argv[1]) / argv[2])); }
+        if (files) { Places p; g->start(add(*g, argv, "", p)); }
         return g;
     };
     auto a = make(true), b = make(true), empty = make(false);
@@ -57,9 +63,10 @@ int main(int argc, char** argv) {
     auto later = std::make_unique<Gp2x>();
     if (std::getenv("GPEM_INTERPRET")) later->useRecompiler(false);
     if (const char* libs = std::getenv("GPEM_LIBS")) addLibraries(*later, libs);
-    const std::string program = addProgram(*later, std::filesystem::path(argv[1]) / argv[2]);
-    const bool kept = saveChanges(*a, saves, program);
-    addSaves(*later, saves, program);
+    Places places;
+    const std::string program = add(*later, argv, saves, places);
+    const bool kept = saveChanges(*a, places);
+    addSaves(*later, places);
     later->start(program);
     run(*later, 0, 30);
     if (!kept || later->loadState(s) != Gp2x::Load::Done || run(*later, first, first + 150) != heard || later->frame() != a->frame()) { std::puts("DIFFERENT in another session"); return 1; }

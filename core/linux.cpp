@@ -24,6 +24,8 @@ void Linux::reset() {
     mapped_ = nullptr;
     tasks_.clear();
     main_ = 0;
+    menuDue_ = inMenu_ = false;
+    launched_ = 0;
     missing_.clear();
     nextPid_ = 100;
     frames_.clear();
@@ -55,6 +57,8 @@ void Linux::reset() {
     text("/etc/pointercal", Gp2x::TOUCH_CALIBRATION);
     text("/etc/ts.conf", "module_raw ucb1x00\nmodule pthres pmin=1\nmodule variance delta=30\nmodule dejitter delta=100\nmodule linear\n");
 }
+
+void Linux::passTime() { epoch_ += static_cast<s64>(m_.now() / Gp2x::SECOND); }
 
 bool Linux::start(const std::string& path) {
     const NodePtr n = find(path);
@@ -750,6 +754,16 @@ void Linux::useLibraries(Node& program) {
 }
 
 bool Linux::exec(Task& t, const std::string& path, std::vector<std::string> args, const std::vector<std::string>& env) {
+    const bool isMenu = !menu_.empty() && find(menu_) && lookup(*t.cwd, path) == find(menu_);
+    if (!load(t, path, std::move(args), env)) return false;
+    if (t.pid == main_) {
+        if (!isMenu && (inMenu_ || menu_.empty())) { launched_ = m_.now(); missing_.clear(); }
+        inMenu_ = isMenu;
+    }
+    return true;
+}
+
+bool Linux::load(Task& t, const std::string& path, std::vector<std::string> args, const std::vector<std::string>& env) {
     NodePtr n = lookup(*t.cwd, path);
     if (isShell(path) && (!n || !n->length())) { // sh -c "commands", or sh file
         if (args.size() > 2 && args[1] == "-c") { const std::string text = args[2]; args.erase(args.begin() + (args.size() > 3 ? 0 : 1), args.begin() + 3); return becomeShell(t, text, args, env); }
@@ -1010,6 +1024,7 @@ bool Linux::schedule(Time& until) {
     if (Task* t = task(main_); t && t->zombie) { // the program is over: so is anything it left running
         for (auto& x : tasks_) if (!x->zombie) { x->parent = 1; exit(*x, 9); }
         tasks_.clear();
+        menuDue_ = !menu_.empty() && !inMenu_;
     }
     const Time now = m_.now();
     Time soonest = ~Time(0);

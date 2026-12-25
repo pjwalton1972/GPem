@@ -25,3 +25,15 @@ on the `gp2x-libs-source` branch. To build them again on Linux (x86-64, with gcc
 | libunicodefont, libSDL_inifile | GPem's own stand-ins, GPL 3 or later |
 
 The texts are in `licences`. These versions are old on purpose, to match the programs. They only ever run inside the emulated console.
+
+# The menu
+
+`share/menu` is GMenu2X, by Massimiliano Torromeo: the menu most GP2X owners put on theirs. GPem starts it with a link to
+every program it's given. It's under the GPL, version 2 or later (`COPYING` beside it), built from github.com/mtorromeo/gmenu2x,
+commit 98a2251, with the small changes in `build/gmenu2x.patch`: for an older SDL_ttf and SDL_gfx, and without the TV and USB
+items, which would do nothing here. Its font is replaced by DejaVu Sans Condensed (`licences/dejavu.txt`). To build it again,
+after the libraries:
+
+    WORK=/path/to/build gp2x/build/gmenu2x.sh /path/to/gmenu2x
+
+Its source is on the `gp2x-libs-source` branch as well.

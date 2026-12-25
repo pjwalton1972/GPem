@@ -52,17 +52,15 @@ class Zip {
 public:
     struct Entry { mz_uint index; std::string path, name; u64 size; };
     std::vector<Entry> entries;
-    std::vector<std::string> folders;
 
     explicit Zip(std::vector<u8> d) : data_(std::move(d)) {
         std::memset(&z_, 0, sizeof z_);
         open_ = mz_zip_reader_init_mem(&z_, data_.data(), data_.size(), 0);
         for (mz_uint i = 0; open_ && i < mz_zip_reader_get_num_files(&z_); i++) {
             mz_zip_archive_file_stat st;
-            if (!mz_zip_reader_file_stat(&z_, i, &st)) continue;
+            if (!mz_zip_reader_file_stat(&z_, i, &st) || st.m_is_directory) continue;
             std::string path = st.m_filename;
             std::replace(path.begin(), path.end(), '\\', '/');
-            if (st.m_is_directory) { if (("/" + path + "/").find("/../") == std::string::npos) folders.push_back(path); continue; }
             const std::string name = path.substr(path.rfind('/') + 1); // the name alone, so nothing lands outside our folder
             if (name.empty() || name[0] == '.' || path.find("__MACOSX") != std::string::npos || ("/" + path).find("/../") != std::string::npos) continue;
             entries.push_back({i, path, name, st.m_uncomp_size});
@@ -108,8 +106,9 @@ private:
 struct App {
     std::unique_ptr<Gp32> gp = std::make_unique<Gp32>();
     std::unique_ptr<Gp2x> x2;            // the GP2X, while one of its programs is in
-    std::string x2Program, x2Own; // its place on the card, and whose folder its saves go by
-    fs::path x2Saves;
+    std::string x2Program; // its place on the card
+    Places x2Places;
+    Uint32 folderEvent = 0;
     bool x2Over = false;
     std::string gp32Name;                // what's in the GP32 meanwhile
     bool recompile = true;
@@ -130,6 +129,7 @@ struct App {
     std::shared_ptr<Zip> zip;            // while choosing which of its files to open
     std::vector<Zip::Entry> choices;
     std::string zipName;
+    fs::path zipFile;
     int choice = 0;
 
     void say(std::string s) { message = std::move(s); messageUntil = SDL_GetTicks() + 4000; }
@@ -137,25 +137,42 @@ struct App {
     void title() { SDL_SetWindowTitle(window, cardName.empty() ? "GPem" : ("GPem - " + cardName).c_str()); }
 
     void save() {
-        if (x2) { if (!saveChanges(*x2, x2Saves, x2Own)) say("Couldn't write the saves"); return; }
+        if (x2) { if (!saveChanges(*x2, x2Places)) say("Couldn't write the saves"); return; }
         spit(dir / "eeprom.bin", gp->eeprom());
         if (gp->card().present() && gp->card().dirty() && !cardFile.empty() && spit(cardFile, gp->card().image())) gp->card().clearDirty();
     }
     // name is its folder's or zip's; add puts its files on the card, and says where the program is.
-    void openGp2x(const std::string& name, const std::function<std::string(Gp2x&)>& add, bool packed) {
+    void openGp2x(const std::string& name, const std::function<std::string(Gp2x&, Places&)>& add) {
         save();
         if (!x2) gp32Name = cardName;
         x2 = std::make_unique<Gp2x>();
         if (!recompile) x2->useRecompiler(false);
-        if (const char* base = SDL_GetBasePath()) addLibraries(*x2, utf8(base) / "gp2x" / "lib");
-        x2Program = add(*x2);
-        x2Own = packed ? "/mnt/sd/" : x2Program;
-        x2Saves = dir / "gp2x" / utf8(name.c_str());
-        addSaves(*x2, x2Saves, x2Own); // what it saved goes over the originals
+        if (!base().empty()) addLibraries(*x2, base() / "lib");
+        x2Program = add(*x2, x2Places);
         cardName = name;
         help = false;
         title();
         restart();
+    }
+    static fs::path base() { const char* b = SDL_GetBasePath(); return b ? utf8(b) / "gp2x" : fs::path(); } // what comes with GPem for the GP2X
+    // The GP2X's menu, with the programs in the folder chosen for them.
+    void openMenu(bool ask) {
+        const std::vector<u8> kept = slurp(dir / "gp2x-folder.txt");
+        const fs::path folder = utf8(std::string(kept.begin(), kept.end()).c_str());
+        std::error_code ec;
+        if (ask || kept.empty() || !fs::is_directory(folder, ec)) { SDL_ShowOpenFolderDialog(pickedFolder, this, window, nullptr, false); return; }
+        const std::vector<Found> found = findPrograms(folder);
+        zip.reset();
+        choices.clear();
+        openGp2x("GP2X", [&](Gp2x& g, Places& places) { places = addMenu(g, base() / "share" / "menu", dir / "gp2x", found); return g.os().menu(); });
+        if (found.empty()) say("No GP2X programs there: Shift+F4");
+    }
+    static void SDLCALL pickedFolder(void* self, const char* const* files, int) {
+        if (!files || !*files) return;
+        SDL_Event e{};
+        e.type = static_cast<App*>(self)->folderEvent;
+        e.user.data1 = SDL_strdup(*files);
+        SDL_PushEvent(&e);
     }
     std::string ending() const { // why the GP2X program stopped, in a line
         if (const std::string m = x2->missingFiles(); x2->problem().empty() && !m.empty()) return ("Missing " + m).substr(0, 38);
@@ -187,13 +204,14 @@ struct App {
     }
     void open(const fs::path& p) {
         if (Zip::isGp2x(p.filename().string())) { // it needs the files around it
-            const fs::path folder = fs::absolute(p).parent_path();
-            const std::u8string f = folder.filename().u8string();
+            const std::u8string f = fs::absolute(p).parent_path().filename().u8string();
+            const std::string name = f.empty() ? "gp2x" : std::string(f.begin(), f.end());
             zip.reset();
             choices.clear();
-            openGp2x(f.empty() ? "gp2x" : std::string(f.begin(), f.end()), [&](Gp2x& g) { return addProgram(g, p); }, false);
+            openGp2x(name, [&](Gp2x& g, Places& places) { return addProgram(g, p, "", dir / "gp2x" / utf8(name.c_str()), places); });
             return;
         }
+        zipFile = fs::absolute(p);
         std::vector<u8> d = slurp(p);
         zip.reset();
         choices.clear();
@@ -214,11 +232,7 @@ struct App {
         const std::shared_ptr<Zip> z = std::move(zip);
         choices.clear();
         if (Zip::isGp2x(e.name)) {
-            openGp2x(zipName, [&](Gp2x& g) {
-                for (const std::string& f : z->folders) g.os().addFolder("/mnt/sd/" + f);
-                for (const Zip::Entry& f : z->entries) g.os().addFile("/mnt/sd/" + f.path, static_cast<size_t>(f.size), [z, f] { return z->read(f); }, true);
-                return "/mnt/sd/" + e.path;
-            }, true);
+            openGp2x(zipName, [&](Gp2x& g, Places& places) { return addProgram(g, zipFile, e.path, dir / "gp2x" / utf8(zipName.c_str()), places); });
             return;
         }
         const bool program = Zip::isProgram(e.name);
@@ -325,6 +339,13 @@ struct App {
     }
 
     bool handle(const SDL_Event& e) {
+        if (e.type == folderEvent) {
+            const std::string f = static_cast<const char*>(e.user.data1);
+            SDL_free(e.user.data1);
+            spit(dir / "gp2x-folder.txt", std::vector<u8>(f.begin(), f.end()));
+            openMenu(false);
+            return true;
+        }
         if (e.type == fileEvent) { open(utf8(static_cast<const char*>(e.user.data1))); SDL_free(e.user.data1); return true; }
         switch (e.type) {
             case SDL_EVENT_QUIT: return false;
@@ -359,6 +380,7 @@ struct App {
                 switch (e.key.key) {
                     case SDLK_F1: choose(); break;
                     case SDLK_F3: toGp32(); break;
+                    case SDLK_F4: openMenu(e.key.mod & SDL_KMOD_SHIFT); break;
                     case SDLK_F5: save(); restart(); break;
                     case SDLK_F2: {
                         if (x2) break; // it needs none
@@ -413,7 +435,7 @@ struct App {
         } else if (help) {
             shade();
             static const char* const lines[] = {"Drop a game here, or press F1", "", "Arrows     D-pad", "X  Z       A  B    C  V    X  Y", "A  S       L  R    Space   Stick", "Enter      Start", "Backspace  Select",
-                "Mouse      GP2X touchscreen", "F1   open a card, program or zip", "F2   choose the firmware", "F3   leave the GP2X   F5  reset", "F6   save state      F7  load it", "P    pause", "Tab  fast-forward, while held", "F11  full screen", "H    show or hide this"};
+                "Mouse      GP2X touchscreen", "F1   open a card, program or zip", "F2   choose the firmware", "F3   leave the GP2X   F4  its menu", "F5   reset", "F6   save state      F7  load it", "P    pause", "Tab  fast-forward, while held", "F11  full screen", "H    show or hide this"};
             for (int i = 0; i < 16; i++) text(32, 36.f + 11.f * static_cast<float>(i), lines[i]);
         } else if (paused) text(136, 116, "PAUSED");
         if (SDL_GetTicks() < messageUntil) text(6, 228, message.c_str());
@@ -438,6 +460,7 @@ int main(int argc, char** argv) {
     SDL_SetTextureScaleMode(app.screen, SDL_SCALEMODE_NEAREST);
     if (SDL_Surface* icon = SDL_LoadPNG_IO(SDL_IOFromConstMem(ICON, sizeof ICON), true)) { SDL_SetWindowIcon(app.window, icon); SDL_DestroySurface(icon); }
     app.fileEvent = SDL_RegisterEvents(1);
+    app.folderEvent = SDL_RegisterEvents(1);
     const SDL_AudioSpec spec = {SDL_AUDIO_S16, 2, int(Gp32::AUDIO_RATE)};
     app.sound = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
     if (app.sound) SDL_ResumeAudioStreamDevice(app.sound);
@@ -458,6 +481,7 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; i++) {
         if (std::string(argv[i]) == "--frames" && i + 1 < argc) testFrames = std::atoi(argv[++i]);
         else if (std::string(argv[i]) == "--shot" && i + 1 < argc) shot = argv[++i];
+        else if (std::string(argv[i]) == "--menu" && i + 1 < argc) { const std::string f = argv[++i]; spit(app.dir / "gp2x-folder.txt", std::vector<u8>(f.begin(), f.end())); app.openMenu(false); }
         else if (std::string(argv[i]) == "--interpret") { app.recompile = false; app.gp->cpu().useRecompiler(false); }
         else app.open(utf8(argv[i]));
     }
@@ -474,6 +498,7 @@ int main(int argc, char** argv) {
                 if (app.x2) { app.x2->setTouch(app.touching || app.tapped, int(app.touchX), int(app.touchY)); app.tapped = false; app.x2->setButtons(Gp2x::fromPad(app.buttons())); app.x2->runFrame(); }
                 else { app.gp->setButtons(app.buttons()); app.gp->runFrame(); }
             }
+            if (app.x2) if (std::string m = app.x2->takeNotice(); !m.empty()) app.say(m.replace(0, m.rfind("It couldn't find: ", 0) == 0 ? 18 : 0, m.rfind("It couldn't find: ", 0) == 0 ? "Missing " : "").substr(0, 38));
             if (app.x2 && !app.x2Over && !app.x2->os().running()) {
                 app.x2Over = true;
                 app.say(app.ending());

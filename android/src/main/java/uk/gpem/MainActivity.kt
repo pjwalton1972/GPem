@@ -167,6 +167,7 @@ class MainActivity : Activity() {
             speed.text = speedText()
             // Games write to the card as you play: keep up with them, off the main thread.
             if (started && ++n % 10 == 0) thread { Native.save() }
+            if (gp2x?.kind == Kind.MENU && !busy && panel.visibility != View.VISIBLE) notice()
             if (gp2x != null && !told && !busy && panel.visibility != View.VISIBLE && !Native.gp2xRunning()) finished()
         }
     }
@@ -271,15 +272,19 @@ class MainActivity : Activity() {
         val rows = listOf(Row("Start it again") { reset() }, Row("Load state") { openStates(false) }, Row("Open something else") { browse(browsing ?: folders.root) }, Row("Back to the GP32") { backToGp32() })
         val said = Native.lastWords()
         val missing = Native.missingFiles()
-        val notes = listOf(if (why.isEmpty()) "" else "Something it needed is missing from GPem, or it went wrong:\n$why", if (missing.isEmpty()) "" else "It couldn't find: $missing\n${whereFiles()}", if (said.isEmpty()) "" else "The last thing it said:\n$said")
+        val notes = listOf(if (why.isEmpty()) "" else "Something it needed is missing from GPem, or it went wrong:\n$why", if (missing.isEmpty()) "" else "It couldn't find: $missing\n${whereFiles(Native.missingFolder())}", if (said.isEmpty()) "" else "The last thing it said:\n$said")
         showPanel(if (why.isEmpty()) "$card has finished" else "$card stopped", notes.filter { it.isNotEmpty() }.joinToString("\n\n"), rows)
     }
 
     /** What to do about a GP2X program's missing files. */
-    private fun whereFiles(): String {
-        val g = gp2x ?: return ""
-        return if (g.entry != null) "If those are a game's own files, unpack the zip and copy them in beside ${g.name}, then open that"
-        else "If those are a game's own files, copy them into the ${g.file.parentFile?.name} folder, beside ${g.name}"
+    private fun whereFiles(folder: String) = if (folder.isEmpty()) "" else "If those are a game's own files, copy them into this folder, then start it again:\n${folders.short(folder)}"
+
+    /** Says why a program that was started from the GP2X's menu went straight back there. */
+    private fun notice() {
+        val (said, folder) = Native.takeNotice()
+        if (said.isEmpty()) return
+        panelBack = { closePanel() }
+        showPanel("That didn't last", "$said\n${whereFiles(folder)}".trim(), listOf(Row("Back to the GP2X menu") { closePanel() }, Row("Start the GP2X again", "Once you've copied any files it needs") { reset() }))
     }
 
     /** Puts back the GP32 card that was in last, or else starts with none, at the firmware's own list. */
@@ -302,15 +307,35 @@ class MainActivity : Activity() {
         if (g != null) insertGp2x(g) else { restart(); closePanel() }
     }
 
+    /** The GP2X's own menu, with every program on this device in it. */
+    private fun gp2xMenu() = Item("GP2X", Kind.MENU, folders.root)
+
+    /** The menu starts with the programs found last time. This finds what's changed since, for next time. */
+    private fun lookAgain(known: List<Item>) = thread {
+        fun key(i: Item) = i.file.path + "\n" + i.entry
+        val now = runCatching { folders.findGp2x { !started } }.getOrNull() ?: return@thread
+        val had = known.map(::key).toSet()
+        val more = now.count { key(it) !in had }
+        if (more == 0 && now.size == known.size) return@thread
+        folders.rememberGp2x(now)
+        if (more > 0) runOnUiThread { if (gp2x?.kind == Kind.MENU) toast(if (more == 1) "Found another GP2X program. Reset the GP2X to put it in the menu" else "Found $more more GP2X programs. Reset the GP2X to put them in the menu") }
+    }
+
     private fun insertGp2x(item: Item) {
+        if (item.kind == Kind.MENU && folders.knownGp2x() == null) { panelBack = {}; showPanel("GP2X", "Looking for GP2X programs on this device...", emptyList()) }
         busy = true
         updateRunning()
         thread {
             val ok = runCatching {
-                val folder = if (item.entry != null) folders.unpack(item.file) else item.file.parentFile!!
-                val program = item.entry?.replace('\\', '/') ?: item.file.name
-                val name = if (item.entry != null) item.file.name.substringBeforeLast('.') else folder.name
-                Native.startGp2x(folder.path, program, folders.gp2xSaves(name).path, folders.libraries().path)
+                val libraries = folders.libraries().path
+                if (item.kind == Kind.MENU) {
+                    val known = folders.knownGp2x()
+                    val all = known ?: folders.findGp2x { false }.also { folders.rememberGp2x(it) }
+                    if (known != null) lookAgain(known)
+                    return@runCatching Native.startMenu(all.map { it.file.path }.toTypedArray(), all.map { it.entry?.replace('\\', '/') ?: "" }.toTypedArray(), folders.gp2xSaves("").path.trimEnd('/'), libraries, folders.menu().path)
+                }
+                val name = if (item.entry != null) item.file.name.substringBeforeLast('.') else item.file.parentFile!!.name
+                Native.startGp2x(item.file.path, item.entry?.replace('\\', '/') ?: "", folders.gp2xSaves(name).path, libraries)
             }.getOrDefault(false)
             runOnUiThread {
                 busy = false
@@ -351,7 +376,7 @@ class MainActivity : Activity() {
                 }
             }
             Kind.FIRMWARE -> installFirmware(item)
-            Kind.CARD, Kind.PROGRAM, Kind.GP2X -> insert(item)
+            Kind.CARD, Kind.PROGRAM, Kind.GP2X, Kind.MENU -> insert(item)
         }
     }
 
@@ -370,7 +395,7 @@ class MainActivity : Activity() {
     }
 
     private fun insert(item: Item) {
-        if (item.kind == Kind.GP2X) { insertGp2x(item); return }
+        if (item.kind == Kind.GP2X || item.kind == Kind.MENU) { insertGp2x(item); return }
         busy = true
         updateRunning()
         val saved = File(folders.saves, if (item.kind == Kind.CARD) item.name else item.name + ".smc")
@@ -430,7 +455,8 @@ class MainActivity : Activity() {
         }
         rows += Row("Resume") { closePanel() }
         rows += Row("Open", "GP32 cards (.smc), programs (.fxe, .gxb) and firmware (.bin), GP2X programs (.gpe), or a zip of them") { browse(browsing ?: folders.root) }
-        rows += Row("GP2X programs", "Finds those on this device. GPem becomes a GP2X when you open one") { findGp2x() }
+        rows += Row(if (gp2x?.kind == Kind.MENU) "GP2X menu" else "Switch to the GP2X", "Its menu, with all the GP2X programs on this device sorted into sections") { insert(gp2xMenu()) }
+        rows += Row("GP2X programs", "A plain list, to open one by itself") { findGp2x() }
         if (gp2x != null) rows += Row("Back to the GP32", "With the card that was in it last") { backToGp32() }
         rows += Row(if (gp2x != null) "Reset the GP2X" else "Reset the GP32") { reset() }
         if (card.isNotEmpty()) {
@@ -500,11 +526,11 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun label(i: Item) = when (i.kind) { Kind.CARD -> "Game card"; Kind.PROGRAM -> "Program"; Kind.FIRMWARE -> "Firmware"; Kind.ZIP -> "Zip"; Kind.GP2X -> "GP2X program"; else -> "" }
+    private fun label(i: Item) = when (i.kind) { Kind.MENU -> "Menu"; Kind.CARD -> "Game card"; Kind.PROGRAM -> "Program"; Kind.FIRMWARE -> "Firmware"; Kind.ZIP -> "Zip"; Kind.GP2X -> "GP2X program"; else -> "" }
 
     /** Lists every GP2X program on the device's storage. */
     private fun findGp2x() {
-        val none = "The GP2X has no menu of its own here: it starts when you open a program for it. That's a .gpe file with its folder, or a zip with one inside."
+        val none = "A GP2X program is a .gpe file with its folder, or a zip with one inside."
         panelBack = { openMenu() }
         showPanel("GP2X programs", "Looking...", listOf(Row("Back") { openMenu() }))
         val mine = shows

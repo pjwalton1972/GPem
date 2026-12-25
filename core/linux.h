@@ -52,13 +52,19 @@ public:
 
     bool start(const std::string& path); // a .gpe: a program, or a shell script
     bool running() const { return !tasks_.empty(); }
+    // A program that others are started from, and which comes back when they end.
+    void setMenu(const std::string& path) { menu_ = path; inMenu_ = false; }
+    const std::string& menu() const { return menu_; }
+    bool menuDue() const { return tasks_.empty() && menuDue_; }
+    u64 launched() const { return launched_; } // when the program now running was started from it
     void setTime(s64 t) { epoch_ = t; }
+    void passTime(); // before the machine's clock goes back to nothing
     const std::vector<std::string>& missing() const { return missing_; } // the last few files it wanted that aren't on the card
 
     // Save states (linux_state.cpp). Not while a program is on the CPU.
     void save(StateWriter& s);
     enum class Restored { YES, BAD, OTHER_FILES };
-    Restored restore(StateReader& s); // changes nothing unless all's well
+    Restored restore(StateReader& s, bool older); // changes nothing unless all's well
     const std::vector<u32>& freeFrames() const { return frames_; }
 
     // From the CPU
@@ -166,6 +172,7 @@ private:
     bool ready(int fd, bool write);
 
     // Programs
+    bool load(Task& t, const std::string& path, std::vector<std::string> args, const std::vector<std::string>& env);
     bool exec(Task& t, const std::string& path, std::vector<std::string> args, const std::vector<std::string>& env);
     bool loadElf(Memory& m, Node& n, u32 bias, u32& entryPoint, u32& headers, u32& count, std::string& interpreter, u32& end);
     void useLibraries(Node& program);
@@ -212,6 +219,9 @@ private:
     s64 epoch_ = 1135468800; // Christmas 2005, a month after the GP2X came out
     u32 mixer_ = 100 | 100 << 8;
     int depth_ = 0;
+    std::string menu_;
+    bool inMenu_ = false, menuDue_ = false;
+    Time launched_ = 0;
     std::vector<std::string> missing_;
     std::map<u32, bool> unknown_;
     u32 seed_ = 1;

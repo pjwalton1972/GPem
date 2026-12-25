@@ -11,7 +11,7 @@ endif()
 option(GPEM_APP "Build the desktop app" ON)
 
 add_library(gpem_core STATIC core/arm9.cpp core/gp32.cpp core/smartmedia.cpp core/cardimage.cpp
-  core/gp2x.cpp core/linux.cpp core/shell.cpp core/cramfs.cpp core/gp2x_state.cpp core/fpa.cpp core/gp2x_files.cpp)
+  core/gp2x.cpp core/linux.cpp core/shell.cpp core/cramfs.cpp core/zip.cpp core/gp2x_state.cpp core/fpa.cpp core/gp2x_files.cpp core/gp2x_menu.cpp)
 set_target_properties(gpem_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 if(MSVC)
   target_compile_definitions(gpem_core PUBLIC _CRT_SECURE_NO_WARNINGS NOMINMAX)
@@ -44,6 +44,12 @@ add_test(NAME gp2x-touch COMMAND headless2x ${CMAKE_SOURCE_DIR}/tests/testrom2x 
 set_tests_properties(gp2x-touch PROPERTIES PASS_REGULAR_EXPRESSION "down 0 0\nup\ndown 319 239\nup\ndown 160 120\nup" ENVIRONMENT "GPEM_LIBS=${CMAKE_SOURCE_DIR}/gp2x/lib")
 add_test(NAME gp2x-shell COMMAND headless2x ${CMAKE_SOURCE_DIR}/tests/testrom2x shell.gpe ${CMAKE_BINARY_DIR}/shotshell 60:shot)
 set_tests_properties(gp2x-shell PROPERTIES PASS_REGULAR_EXPRESSION "running.*all checks passed")
+# The menu, with those in it: starts the first of the games, which are the library tests; and one that can't find its file
+add_test(NAME gp2x-menu COMMAND headless2x ${CMAKE_SOURCE_DIR}/tests/testrom2x - ${CMAKE_BINARY_DIR}/shotmenu 120:B 300:shot)
+set_tests_properties(gp2x-menu PROPERTIES PASS_REGULAR_EXPRESSION "running.*all checks passed" ENVIRONMENT "GPEM_LIBS=${CMAKE_SOURCE_DIR}/gp2x/lib;GPEM_MENU=${CMAKE_SOURCE_DIR}/gp2x/share/menu")
+file(WRITE ${CMAKE_BINARY_DIR}/lacking/duke/duke.gpe "#!/bin/sh\ncat pak0.grp\n./nothing < duke3d.grp\n")
+add_test(NAME gp2x-menu-lacking COMMAND headless2x ${CMAKE_BINARY_DIR}/lacking - ${CMAKE_BINARY_DIR}/shotlacking 120:R 160:B 300:shot)
+set_tests_properties(gp2x-menu-lacking PROPERTIES PASS_REGULAR_EXPRESSION "notice: It couldn't find: duke3d.grp.*running" ENVIRONMENT "GPEM_LIBS=${CMAKE_SOURCE_DIR}/gp2x/lib;GPEM_MENU=${CMAKE_SOURCE_DIR}/gp2x/share/menu")
 file(READ ${CMAKE_SOURCE_DIR}/tests/testrom2x/shell.gpe SCRIPT) # and with Windows line endings
 string(REPLACE "\r" "" SCRIPT "${SCRIPT}")
 file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/shell-crlf/shell.gpe CONTENT "${SCRIPT}" @ONLY NEWLINE_STYLE CRLF)
@@ -54,6 +60,8 @@ add_executable(state2x_test tests/state2x_test.cpp)
 target_link_libraries(state2x_test gpem_core)
 add_test(NAME gp2x-state COMMAND state2x_test ${CMAKE_SOURCE_DIR}/tests/testrom2x touch.gpe 60 300)
 add_test(NAME gp2x-state-shell COMMAND state2x_test ${CMAKE_SOURCE_DIR}/tests/testrom2x shell.gpe 60 300)
+add_test(NAME gp2x-state-menu COMMAND state2x_test ${CMAKE_SOURCE_DIR}/tests/testrom2x menu 200 200)
+set_tests_properties(gp2x-state-menu PROPERTIES ENVIRONMENT "GPEM_LIBS=${CMAKE_SOURCE_DIR}/gp2x/lib;GPEM_MENU=${CMAKE_SOURCE_DIR}/gp2x/share/menu")
 add_test(NAME gp2x-state-dual COMMAND state2x_test ${CMAKE_SOURCE_DIR}/tests/testrom2x dual-test.gpe 60 300)
 set_tests_properties(gp2x-state gp2x-state-dual PROPERTIES ENVIRONMENT "GPEM_LIBS=${CMAKE_SOURCE_DIR}/gp2x/lib")
 foreach(kind soft hard)
@@ -96,6 +104,7 @@ if(GPEM_APP)
   endif()
   add_custom_command(TARGET GPem POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/gp2x/lib ${BESIDE}/gp2x/lib
+    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/gp2x/share ${BESIDE}/gp2x/share
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/gp2x/licences ${BESIDE}/gp2x/licences
     COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/gp2x/README.md ${BESIDE}/gp2x/README.md)
   set_target_properties(GPem PROPERTIES MACOSX_BUNDLE_BUNDLE_NAME GPem MACOSX_BUNDLE_GUI_IDENTIFIER uk.gpem MACOSX_BUNDLE_ICON_FILE gpem.icns

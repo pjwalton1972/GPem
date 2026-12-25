@@ -42,7 +42,7 @@ class Folders(private val context: Context) {
                 if (stop() || found.size >= 500 || System.currentTimeMillis() > until) return
                 if (f.name.startsWith(".")) continue
                 if (f.isDirectory) { if (depth < 8 && f.path != ours && !(depth == 0 && f.name == "Android")) look(f, depth + 1) }
-                else if (kind(f.name, 0) == Kind.GP2X) found += Item(f.name, Kind.GP2X, f)
+                else if (kind(f.path, 0) == Kind.GP2X) found += Item(f.name, Kind.GP2X, f)
                 else if (f.name.endsWith(".zip", true)) found += inside(f).filter { it.kind == Kind.GP2X }
             }
         }
@@ -72,41 +72,41 @@ class Folders(private val context: Context) {
     /** What a GP2X program changes is kept here, apart from its own files. */
     fun gp2xSaves(name: String) = File(File(root, "gp2x"), name)
 
-    /** GPem's GP2X libraries, copied out of the app the first time and after each update. */
+    /** The GP2X programs found last time, to start the menu with while looking again. */
+    private val list get() = File(File(root, "gp2x"), ".programs")
+    fun knownGp2x(): List<Item>? = runCatching {
+        list.readLines().filter { it.isNotEmpty() }.map { l -> val p = l.split('\t'); val f = File(p[0]); Item((p.getOrNull(1) ?: f.name).substringAfterLast('/'), Kind.GP2X, f, p.getOrNull(1)) }.filter { it.file.exists() }
+    }.getOrNull()
+    fun rememberGp2x(items: List<Item>) {
+        runCatching { list.parentFile?.mkdirs(); list.writeText(items.joinToString("\n") { i -> i.file.path + (i.entry?.let { "\t" + it } ?: "") }) }
+    }
+
+    /** GPem's GP2X libraries and menu, copied out of the app the first time and after each update. */
     fun libraries(): File {
         val dir = File(context.filesDir, "gp2xlib")
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
-        val done = File(dir, ".done")
+        val done = File(context.filesDir, "gp2x.done")
         val stamp = info.lastUpdateTime.toString()
         if (runCatching { done.readText() }.getOrNull() == stamp) return dir
         done.delete()
-        for (kind in listOf("soft", "hard")) {
-            val to = File(dir, kind).apply { mkdirs() }
-            for (name in context.assets.list(kind).orEmpty()) context.assets.open("$kind/$name").use { i -> File(to, name).outputStream().use { o -> i.copyTo(o, 1 shl 16) } }
+        dir.deleteRecursively()
+        menu().deleteRecursively()
+        File(context.externalCacheDir ?: context.cacheDir, "gp2x").deleteRecursively() // zips were unpacked there once
+        fun copy(from: String, to: File) {
+            val inside = context.assets.list(from).orEmpty()
+            if (inside.isEmpty()) context.assets.open(from).use { i -> to.outputStream().use { o -> i.copyTo(o, 1 shl 16) } }
+            else { to.mkdirs(); for (n in inside) copy("$from/$n", File(to, n)) }
         }
+        copy("soft", File(dir, "soft"))
+        copy("hard", File(dir, "hard"))
+        copy("menu", menu())
         done.writeText(stamp)
         return dir
     }
+    fun menu() = File(context.filesDir, "gp2xmenu")
 
-    /** Unpacks a whole zip, for a GP2X program and its files. It's kept until another is needed. */
-    fun unpack(zip: File): File {
-        val all = File(cacheRoot(), "gp2x")
-        val dir = File(all, "${zip.name}-${zip.length()}-${zip.lastModified()}-2")
-        val done = File(dir, ".done")
-        if (done.exists()) return dir
-        all.deleteRecursively()
-        ZipFile(zip).use { z ->
-            for (e in z.entries()) if (e.isDirectory && !e.name.split('/', '\\').contains("..")) File(dir, e.name.replace('\\', '/')).mkdirs() // programs miss even empty ones
-            for (e in usable(z)) {
-                val f = File(dir, e.name.replace('\\', '/'))
-                f.parentFile?.mkdirs()
-                z.getInputStream(e).use { i -> f.outputStream().use { o -> i.copyTo(o, 1 shl 16) } }
-            }
-        }
-        done.createNewFile()
-        return dir
-    }
-    private fun cacheRoot() = context.externalCacheDir ?: context.cacheDir
+    /** A path in words: from the top of the storage it's on. */
+    fun short(path: String) = volumes().firstOrNull { path.startsWith(it.path + "/") }?.let { path.removePrefix(it.path + "/") } ?: path
 
     companion object {
         /** Just the file's name, so that a zip can't write outside our folder. */
@@ -119,6 +119,8 @@ class Folders(private val context: Context) {
             name.endsWith(".smc", true) -> Kind.CARD
             name.endsWith(".fxe", true) || name.endsWith(".gxb", true) -> Kind.PROGRAM
             // .gpu is for tools. The autorun ones only start another, at a place on a card.
+            // Those in other menus' scripts folders do things to the console, not for us.
+            "/$name".contains("/scripts/", true) -> null
             name.endsWith(".gpe", true) || (name.endsWith(".gpu", true) && !name.substringAfterLast('/').equals("autorun.gpu", true)) -> Kind.GP2X
             name.endsWith(".bin", true) && size == FIRMWARE_SIZE -> Kind.FIRMWARE
             else -> null
@@ -180,6 +182,6 @@ class Folders(private val context: Context) {
 
 private val CARD_FOLDERS = setOf("GAME", "GPMM", "GPETC", "GPSYS", "MP3")
 
-enum class Kind { UP, FOLDER, ZIP, CARD, PROGRAM, FIRMWARE, GP2X }
+enum class Kind { UP, FOLDER, ZIP, CARD, PROGRAM, FIRMWARE, GP2X, MENU }
 
 class Item(val name: String, val kind: Kind, val file: File, val entry: String? = null)

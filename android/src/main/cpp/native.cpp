@@ -70,7 +70,7 @@ private:
 struct Engine {
     std::unique_ptr<Gp32> gp = std::make_unique<Gp32>();
     std::unique_ptr<Gp2x> x2;                 // the GP2X, while one of its programs is in
-    std::string x2Saves, x2Program;
+    Places x2Places;
     bool recompile = true;                    // where it can
     std::mutex machine;                       // guards gp, x2, original and the paths
     std::string cardPath, eepromPath;
@@ -238,7 +238,7 @@ struct Engine {
             if (gp->eeprom() != savedEeprom) eeprom = gp->eeprom();
         }
         bool ok = true;
-        { std::lock_guard<std::mutex> l(machine); if (x2) ok = saveChanges(*x2, x2Saves, x2Program); }
+        { std::lock_guard<std::mutex> l(machine); if (x2) ok = saveChanges(*x2, x2Places); }
         if (!card.empty() && !spit(cp, card)) {
             ok = false;
             std::lock_guard<std::mutex> l(machine);
@@ -329,25 +329,73 @@ JNI(jboolean, reset)(JNIEnv*, jobject, jint firmware, jint y, jint mo, jint d, j
     return real;
 }
 
-// Runs a GP2X program from a folder of files; what they change is kept in saves.
-JNI(jboolean, startGp2x)(JNIEnv* env, jobject, jstring folder, jstring program, jstring saves, jstring libraries) {
-    Engine& e = engine();
+namespace {
+bool begin(Engine& e, std::unique_ptr<Gp2x> g, const std::string& program, Places places) {
+    g->setTime(localTime());
+    const bool ok = g->start(program);
+    std::lock_guard<std::mutex> l(e.machine);
+    e.x2 = std::move(g);
+    e.x2Places = std::move(places);
+    return ok;
+}
+std::unique_ptr<Gp2x> newGp2x(Engine& e, const std::string& libraries) {
     e.save();
     auto g = std::make_unique<Gp2x>();
     if (!e.recompile) g->useRecompiler(false);
-    addLibraries(*g, text(env, libraries));
-    const std::string in = text(env, folder), name = text(env, program);
-    const bool packed = name.find('/') != std::string::npos; // from a zip, which is all on the card
-    if (packed) addFolder(*g, in);
-    const std::string at = packed ? cardPath(name) : addProgram(*g, std::filesystem::path(in) / name), own = packed ? "/mnt/sd/" : at;
-    addSaves(*g, text(env, saves), own);
-    g->setTime(localTime());
-    const bool ok = g->start(at);
-    std::lock_guard<std::mutex> l(e.machine);
-    e.x2 = std::move(g);
-    e.x2Saves = text(env, saves);
-    e.x2Program = own;
-    return ok;
+    addLibraries(*g, libraries);
+    return g;
+}
+std::string plain(std::string s) { for (char& c : s) if (static_cast<unsigned char>(c) >= 127) c = '?'; return s; }
+std::string folderFor(const Places& places, const std::string& missing) { // made, so that it's easy to find
+    if (missing.empty()) return "";
+    const std::filesystem::path p = outside(places, missing).parent_path();
+    std::error_code ec;
+    if (!p.empty()) std::filesystem::create_directories(p, ec);
+    return p.string();
+}
+}
+
+// Runs a GP2X program, with the folder or the zip it's in; what they change is kept in saves.
+JNI(jboolean, startGp2x)(JNIEnv* env, jobject, jstring file, jstring entry, jstring saves, jstring libraries) {
+    Engine& e = engine();
+    auto g = newGp2x(e, text(env, libraries));
+    Places places;
+    const std::string program = addProgram(*g, text(env, file), text(env, entry), text(env, saves), places);
+    return begin(e, std::move(g), program, std::move(places));
+}
+
+// Runs the GP2X's menu, with all these programs in it.
+JNI(jboolean, startMenu)(JNIEnv* env, jobject, jobjectArray files, jobjectArray entries, jstring saves, jstring libraries, jstring menu) {
+    Engine& e = engine();
+    auto g = newGp2x(e, text(env, libraries));
+    std::vector<Found> found;
+    for (jsize i = 0, n = env->GetArrayLength(files); i < n; i++) {
+        auto f = static_cast<jstring>(env->GetObjectArrayElement(files, i)), z = static_cast<jstring>(env->GetObjectArrayElement(entries, i));
+        found.push_back({text(env, f), text(env, z)});
+        env->DeleteLocalRef(f);
+        env->DeleteLocalRef(z);
+    }
+    Places places = addMenu(*g, text(env, menu), text(env, saves), found);
+    const std::string program = g->os().menu();
+    return begin(e, std::move(g), program, std::move(places));
+}
+
+// Why the last program started from the menu didn't last, and the folder for what it lacked.
+JNI(jobjectArray, takeNotice)(JNIEnv* env, jobject) {
+    Engine& e = engine();
+    std::string s, at;
+    { std::lock_guard<std::mutex> l(e.machine); if (e.x2) { s = plain(e.x2->takeNotice(&at)); at = folderFor(e.x2Places, at); } }
+    jobjectArray a = env->NewObjectArray(2, env->FindClass("java/lang/String"), nullptr);
+    env->SetObjectArrayElement(a, 0, env->NewStringUTF(s.c_str()));
+    env->SetObjectArrayElement(a, 1, env->NewStringUTF(at.c_str()));
+    return a;
+}
+
+JNI(jstring, missingFolder)(JNIEnv* env, jobject) {
+    Engine& e = engine();
+    std::string s;
+    { std::lock_guard<std::mutex> l(e.machine); if (e.x2) s = folderFor(e.x2Places, e.x2->missingAt()); }
+    return env->NewStringUTF(s.c_str());
 }
 
 // Returns whether it's on, which it can't be on every device.

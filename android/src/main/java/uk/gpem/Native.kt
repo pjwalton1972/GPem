@@ -14,7 +14,12 @@ object Native {
     external fun insertCard(path: String, savePath: String): Boolean
     external fun removeCard()
     external fun reset(firmware: Int, year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int, holdB: Int): Boolean
-    external fun startGp2x(folder: String, program: String, saves: String, libraries: String): Boolean
+    /** Entry: of the program, if the file's a zip; or else nothing. */
+    external fun startGp2x(file: String, entry: String, saves: String, libraries: String): Boolean
+    external fun startMenu(files: Array<String>, entries: Array<String>, saves: String, libraries: String, menu: String): Boolean
+    /** Why the last program the menu started didn't last, and a folder to put what it lacked in. Said once. */
+    external fun takeNotice(): Array<String>
+    external fun missingFolder(): String
     /** Whether to translate programs to the device's own code. Returns whether it is now. */
     external fun setRecompiler(on: Boolean): Boolean
     external fun gp2xRunning(): Boolean

@@ -10,6 +10,7 @@
 namespace gpem {
 
 // Unpacks a zlib stream into at most `most` bytes. False if it's damaged.
+bool inflate(const u8* p, size_t n, std::vector<u8>& out, size_t most); // the same, without zlib's wrapping
 bool unzlib(const u8* p, size_t n, std::vector<u8>& out, size_t most);
 
 // Calls `add` with everything in the image: its path, mode (as Linux has it), size, and how to

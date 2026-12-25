@@ -29,6 +29,7 @@ static void words(StateReader& s, std::vector<std::string>& v) { for (u32 i = s.
 
 void Linux::save(StateWriter& s) {
     s(inodes_); s(main_); s(nextPid_); s(epoch_); s(mixer_); s(seed_); s(eabi_); s(static_cast<u64>(turn_));
+    s.list(menu_); s(inMenu_); s(launched_);
     s.list(frames_);
     s.list(tableSlots_);
     s(static_cast<u32>(unknown_.size()));
@@ -103,7 +104,7 @@ void Linux::save(StateWriter& s) {
 // A true or false, which mustn't be read as anything else.
 static void flag(StateReader& s, bool& b) { const u8 v = s.get<u8>(); s.must(v < 2); b = v == 1; }
 
-Linux::Restored Linux::restore(StateReader& s) {
+Linux::Restored Linux::restore(StateReader& s, bool older) {
     constexpr u32 PAGE = 4096, POOL_START = 0x00100000, POOL_END = 0x02000000, TABLES = 0x00010000;
     Linux n(m_); // it's all put together here first
     const auto pages = [&](const std::vector<u32>& v, u32 from, u32 to, u32 size) {
@@ -112,6 +113,7 @@ Linux::Restored Linux::restore(StateReader& s) {
     };
     s(n.inodes_); s(n.main_); s(n.nextPid_); s(n.epoch_); s(n.mixer_); s(n.seed_); flag(s, n.eabi_);
     n.turn_ = static_cast<size_t>(s.get<u64>() % 1024);
+    if (!older) { s.list(n.menu_); flag(s, n.inMenu_); s(n.launched_); } // versions before the menu
     s.list(n.frames_);
     pages(n.frames_, POOL_START, POOL_END, PAGE);
     s.list(n.tableSlots_);
@@ -242,6 +244,8 @@ Linux::Restored Linux::restore(StateReader& s) {
     switch_ = false;
     root_ = n.root_;
     inodes_ = n.inodes_; main_ = n.main_; nextPid_ = n.nextPid_; epoch_ = n.epoch_; mixer_ = n.mixer_; seed_ = n.seed_; eabi_ = n.eabi_;
+    menu_ = n.menu_; inMenu_ = n.inMenu_; launched_ = n.launched_; menuDue_ = false;
+    missing_.clear();
     turn_ = n.turn_;
     frames_.swap(n.frames_); tableSlots_.swap(n.tableSlots_);
     unknown_.swap(n.unknown_); tasks_.swap(n.tasks_);
@@ -291,7 +295,7 @@ static u64 hash(const u8* p, size_t n) {
 }
 
 // Header: name and version, then a check on everything after the header.
-static const char NAME[8] = {'G', 'P', '2', 'X', 'S', 't', 'a', '2'};
+static const char NAME[8] = {'G', 'P', '2', 'X', 'S', 't', 'a', '3'};
 static constexpr size_t HEADER = 16;
 
 std::vector<u8> Gp2x::saveState() {
@@ -307,12 +311,12 @@ std::vector<u8> Gp2x::saveState() {
 }
 
 Gp2x::Load Gp2x::loadState(const std::vector<u8>& d) {
-    if (d.size() < HEADER || std::memcmp(d.data(), NAME, 8)) return Load::Bad;
+    if (d.size() < HEADER || std::memcmp(d.data(), NAME, 7) || (d[7] != '2' && d[7] != '3')) return Load::Bad;
     u64 check;
     std::memcpy(&check, &d[8], 8);
     if (check != hash(d.data() + HEADER, d.size() - HEADER)) return Load::Bad;
     StateReader r(d.data() + HEADER, d.size() - HEADER);
-    const Linux::Restored l = linux_.restore(r);
+    const Linux::Restored l = linux_.restore(r, d[7] == '2');
     if (l != Linux::Restored::YES) return l == Linux::Restored::BAD ? Load::Bad : Load::OtherFiles;
     state(r);
     const bool good = r.finished() && sane();

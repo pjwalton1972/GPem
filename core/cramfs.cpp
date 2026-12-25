@@ -12,32 +12,44 @@ namespace {
 struct Bits {
     const u8* p;
     size_t n;
-    u32 hold = 0;
+    u64 hold = 0;
     int have = 0;
     bool ok = true;
+    void fill() { while (have <= 56 && n) { hold |= u64(*p++) << have; n--; have += 8; } }
+    void drop(int k) { if (k > have) { ok = false; k = have; } hold >>= k; have -= k; }
     u32 take(int k) {
-        while (have < k) { if (!n) { ok = false; return 0; } hold |= u32(*p++) << have; n--; have += 8; }
-        const u32 v = hold & ((1u << k) - 1);
-        hold >>= k;
-        have -= k;
+        if (have < k) fill();
+        const u32 v = static_cast<u32>(hold) & ((1u << k) - 1);
+        drop(k);
         return v;
     }
 };
 struct Codes {
-    u16 count[16] = {}, symbol[288] = {};
+    static constexpr int QUICK = 10; // codes this long or less are looked up whole
+    u16 count[16] = {}, symbol[288] = {}, quick[1 << QUICK] = {}; // quick: symbol << 4 | length
     void make(const u8* length, int n) {
         std::fill(count, count + 16, u16(0));
+        std::fill(quick, quick + (1 << QUICK), u16(0));
         for (int i = 0; i < n; i++) count[length[i]]++;
         count[0] = 0;
-        u16 at[17] = {};
-        for (int i = 1; i < 16; i++) at[i + 1] = static_cast<u16>(at[i] + count[i]);
-        for (int i = 0; i < n; i++) if (length[i]) symbol[at[length[i]]++] = static_cast<u16>(i);
+        u32 at[17] = {}, code[17] = {};
+        for (int i = 1; i < 16; i++) { at[i + 1] = at[i] + count[i]; code[i + 1] = (code[i] + count[i]) << 1; }
+        for (int i = 0; i < n; i++) if (const int len = length[i]) {
+            symbol[at[len]++] = static_cast<u16>(i);
+            const u32 c = code[len]++;
+            if (len > QUICK || c >> len) continue;
+            u32 r = 0;
+            for (int b = 0; b < len; b++) r |= (c >> b & 1) << (len - 1 - b);
+            for (; r < 1u << QUICK; r += 1u << len) quick[r] = static_cast<u16>(i << 4 | len);
+        }
     }
     int read(Bits& b) const {
+        if (b.have < 15) b.fill();
+        if (const u16 q = quick[b.hold & ((1 << QUICK) - 1)]) { b.drop(q & 15); return q >> 4; }
         int code = 0, first = 0, index = 0;
-        for (int len = 1; len < 16 && b.ok; len++) {
-            code |= static_cast<int>(b.take(1));
-            if (code - count[len] < first) return symbol[index + code - first];
+        for (int len = 1; len < 16; len++) {
+            code |= static_cast<int>(b.hold >> (len - 1) & 1);
+            if (code - count[len] < first) { b.drop(len); return symbol[index + code - first]; }
             index += count[len];
             first = (first + count[len]) << 1;
             code <<= 1;
@@ -48,17 +60,19 @@ struct Codes {
 };
 }
 
-bool unzlib(const u8* p, size_t n, std::vector<u8>& out, size_t most) {
+bool inflate(const u8* p, size_t n, std::vector<u8>& out, size_t most) {
     static const u16 lengths[] = {3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258};
     static const u16 distances[] = {1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577};
     static const u8 order[] = {16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
     out.clear();
-    if (n < 2 || (p[0] & 15) != 8 || (p[0] << 8 | p[1]) % 31 || (p[1] & 32)) return false;
-    Bits b{p + 2, n - 2};
+    Bits b{p, n};
     for (bool last = false; !last && b.ok;) {
         last = b.take(1);
         const u32 type = b.take(2);
         if (type == 0) {
+            b.drop(b.have & 7); // to a whole byte, and hand back those not used
+            b.p -= b.have / 8;
+            b.n += static_cast<size_t>(b.have / 8);
             b.hold = 0;
             b.have = 0;
             if (b.n < 4) return false;
@@ -108,10 +122,17 @@ bool unzlib(const u8* p, size_t n, std::vector<u8>& out, size_t most) {
             if (!b.ok || d > 29) return false;
             const size_t back = distances[d] + b.take(d < 2 ? 0 : (d - 2) / 2);
             if (!b.ok || back > out.size() || out.size() + k > most) return false;
-            for (size_t x = 0; x < k; x++) out.push_back(out[out.size() - back]);
+            const size_t at = out.size();
+            out.resize(at + k);
+            for (size_t x = 0; x < k; x++) out[at + x] = out[at + x - back];
         }
     }
     return b.ok;
+}
+
+bool unzlib(const u8* p, size_t n, std::vector<u8>& out, size_t most) {
+    out.clear();
+    return n >= 2 && (p[0] & 15) == 8 && (p[0] << 8 | p[1]) % 31 == 0 && !(p[1] & 32) && inflate(p + 2, n - 2, out, most);
 }
 
 // ---------------------------------------------------------------- cramfs

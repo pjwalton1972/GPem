@@ -18,8 +18,12 @@ int main(int argc, char** argv) {
     if (argc < 4) return 2;
     auto g = std::make_unique<Gp2x>();
     const fs::path root = argv[1];
-    const std::string program = addProgram(*g, root / argv[2]);
-    if (const char* saves = std::getenv("GPEM_SAVES")) addSaves(*g, saves, program);
+    const fs::path saves = std::getenv("GPEM_SAVES") ? std::getenv("GPEM_SAVES") : "";
+    Places places;
+    std::string program;
+    if (const char* menu = std::getenv("GPEM_MENU")) { places = addMenu(*g, menu, saves, findPrograms(root)); program = g->os().menu(); } // with all that's in the folder
+    else if (root.extension() == ".zip") program = addProgram(*g, root, argv[2], saves, places);
+    else program = addProgram(*g, root / argv[2], "", saves, places);
     if (const char* libs = std::getenv("GPEM_LIBS")) addLibraries(*g, libs);
     else if (fs::exists("gp2x/lib")) addLibraries(*g, "gp2x/lib");
     static const std::map<std::string, u32> names = {{"UP",1},{"LEFT",2},{"DOWN",4},{"RIGHT",8},{"START",16},{"SELECT",32},{"L",64},{"R",128},{"A",256},{"B",512},{"X",1024},{"Y",2048},{"STICK",0x4000}};
@@ -68,7 +72,8 @@ int main(int argc, char** argv) {
             for (u32 c : g->frame()) { o.put(char(c >> 16)); o.put(char(c >> 8)); o.put(char(c)); }
         }
     }
-    if (const char* saves = std::getenv("GPEM_SAVES")) saveChanges(*g, saves, program);
+    if (!saves.empty()) saveChanges(*g, places);
+    if (const std::string n = g->takeNotice(); !n.empty()) std::printf("notice: %s\n", n.c_str());
     const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     std::printf("%s, %.1f s console in %.2f s, audio %zu frames peak %d\n", !started ? "didn't start" : g->os().running() ? "running" : "ended", last / 60.0, s, samples, peak);
     if (std::getenv("GPEM_LAST_WORDS")) std::printf("missing files: %s\nlast words:\n%s\n", g->missingFiles().c_str(), g->lastWords().c_str());

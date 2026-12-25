@@ -69,9 +69,9 @@ adb exec-out screencap -p > shots/5-after-keys.png
 adb shell input keyevent KEYCODE_BACK
 sleep 2
 adb exec-out screencap -p > shots/6-menu.png
-# save a state (menu: Resume, Open, GP2X programs, Reset, Save, Load; the GP2X has Back to the GP32 before Reset), move left, load it: the box comes back
+# save a state (menu: Resume, Open, Switch to the GP2X, GP2X programs, Reset, Save, Load; the GP2X has Back to the GP32 before Reset), move left, load it: the box comes back
 down() { for i in $(seq $1); do adb shell input keyevent KEYCODE_DPAD_DOWN; done; }
-down 4; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1
+down 5; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1
 adb exec-out screencap -p > shots/7-states.png
 adb shell input keyevent KEYCODE_BUTTON_A; sleep 4
 adb exec-out screencap -p > shots/8-saved.png
@@ -79,7 +79,7 @@ adb shell ls -l /sdcard/GPem/states | grep "0game.1.state"
 for i in $(seq 8); do adb shell input keyevent --longpress KEYCODE_DPAD_LEFT; done
 adb exec-out screencap -p > shots/9-moved.png
 adb shell input keyevent KEYCODE_BACK; sleep 1
-down 5; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1
+down 6; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1
 adb shell input keyevent KEYCODE_BUTTON_A; sleep 4
 adb exec-out screencap -p > shots/a-loaded.png
 # a GP2X program, in a folder in a zip: it runs, answers the buttons, and what it saves is kept
@@ -118,7 +118,7 @@ adb push tests/testrom2x/touch.gpe /sdcard/GPem/Paint/touch.gpe
 adb shell settings put system user_rotation 0
 adb shell wm size 1248x1972; adb shell wm density 411; sleep 4
 adb shell input keyevent KEYCODE_BACK; sleep 1
-down 2; adb shell input keyevent KEYCODE_BUTTON_A; sleep 5
+down 3; adb shell input keyevent KEYCODE_BUTTON_A; sleep 5
 adb exec-out screencap -p > shots/g-gp2x-list.png
 down 2; adb shell input keyevent KEYCODE_BUTTON_A; sleep 6
 adb shell input tap 624 1900; sleep 1
@@ -128,7 +128,7 @@ adb shell input swipe 200 600 1000 800 800; sleep 1
 adb exec-out screencap -p > shots/h-gp2x-paint.png
 # save that, draw a second line, close GPem altogether, and load it: only the first is there
 adb shell input keyevent KEYCODE_BACK; sleep 1
-down 5; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 4
+down 6; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 4
 adb shell ls -l /sdcard/GPem/states | grep "touch.gp2x.1.state"
 adb shell input tap 624 1900; sleep 1
 adb shell input swipe 200 900 1000 700 800; sleep 1
@@ -137,7 +137,7 @@ adb shell am force-stop uk.gpem
 adb shell am start -W -n uk.gpem/.MainActivity; sleep 6
 adb exec-out screencap -p > shots/j-gp2x-fresh.png
 adb shell input keyevent KEYCODE_BACK; sleep 1
-down 6; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 4
+down 7; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 4
 adb exec-out screencap -p > shots/k-gp2x-loaded.png
 # a program that quits says why; and from there, back to the GP32 with its last card
 python3 - <<'PY'
@@ -150,6 +150,23 @@ adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/GPem/duke.
 adb exec-out screencap -p > shots/l-gp2x-ended.png
 down 3; adb shell input keyevent KEYCODE_BUTTON_A; sleep 7
 adb exec-out screencap -p > shots/m-back-to-gp32.png
+# the GP2X's menu, with all of those in it; it's what comes up again after closing GPem; one that lacks a file says where to put it
+adb shell input keyevent KEYCODE_BACK; sleep 1
+down 2; adb shell input keyevent KEYCODE_BUTTON_A; sleep 12
+adb exec-out screencap -p > shots/n-menu.png
+adb shell am force-stop uk.gpem
+python3 - <<'PY'
+import zipfile
+with zipfile.ZipFile("lacking.zip", "w", zipfile.ZIP_DEFLATED) as z: z.writestr("games/aaa/aaa.gpe", "#!/bin/sh\n./nothing < data.grp\n")
+PY
+adb push lacking.zip /sdcard/GPem/lacking.zip
+adb shell rm /sdcard/GPem/gp2x/.programs
+adb shell am start -W -n uk.gpem/.MainActivity; sleep 12
+adb exec-out screencap -p > shots/o-menu-again.png
+adb shell input keyevent --longpress KEYCODE_BUTTON_B # what the GP2X uses to choose
+sleep 4
+adb exec-out screencap -p > shots/p-lacking.png
+adb shell "find /sdcard/GPem/gp2x/GMenu2X/sections -type f; ls -d /sdcard/GPem/gp2x/lacking/games/aaa"
 adb shell wm size reset; adb shell wm density reset; sleep 3
 adb shell pidof uk.gpem
 adb logcat -d | grep -E "FATAL EXCEPTION|Fatal signal" && exit 1

@@ -36,6 +36,7 @@ public:
     void setTouch(bool down, int x = 0, int y = 0);
     bool usesTouch() const { return touchUsed_; } // the program has opened it (all that use SDL do)
     void setTime(s64 unixTime) { linux_.setTime(unixTime); }
+    void backToMenu();
     const std::vector<u32>& frame() const { return frame_; } // 0xRRGGBB, WIDTH x HEIGHT
     std::vector<int16_t>& audio() { return audio_; }          // interleaved stereo; caller clears
     Linux& os() { return linux_; }
@@ -79,6 +80,8 @@ public:
     const std::string& problem() const { return problem_; } // the last thing that went wrong
     // What the program printed: its last few lines, which often say why it stopped.
     std::string lastWords() const;
+    std::string takeNotice(std::string* missing = nullptr) { if (missing) missing->swap(noticeAt_); noticeAt_.clear(); std::string s; s.swap(notice_); return s; } // why a program started from the menu didn't last, once
+    std::string missingAt() const { return linux_.missing().empty() ? "" : linux_.missing().back(); } // where the last of them should be
     std::string missingFiles() const; // that it wanted, if it ended early: often why
     void printed(const char* p, size_t n) { printed_.append(p, n); if (printed_.size() > 8192) printed_.erase(0, printed_.size() - 4096); }
     const std::string& allPrinted() const { return printed_; }
@@ -137,7 +140,7 @@ private:
     std::vector<int16_t> audio_;
     u32 palette_[256] = {}, paletteAt_ = 0, blitter_[64] = {}, buttons_ = 0, tcountLatch_ = 0;
     std::vector<u32> blitFifo_;
-    std::string problem_, printed_;
+    std::string problem_, printed_, notice_, noticeAt_;
     bool touchUsed_ = false, touching_ = false, touchLifted_ = false;
     int touchX_ = 0, touchY_ = 0, touchReads_ = 0, touchWait_ = 0;
     Time time_ = 0, psPerCycle_ = 5000, frameStart_ = 0;

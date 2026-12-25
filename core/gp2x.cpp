@@ -68,8 +68,18 @@ std::string Gp2x::lastWords() const {
 
 std::string Gp2x::missingFiles() const {
     std::string s;
-    if (now() < 20 * SECOND) for (const std::string& f : linux_.missing()) s += (s.empty() ? "" : ", ") + f.substr(f.rfind('/') + 1);
+    if (now() - linux_.launched() < 20 * SECOND) for (const std::string& f : linux_.missing()) s += (s.empty() ? "" : ", ") + f.substr(f.rfind('/') + 1);
     return s;
+}
+
+// The program has ended: start the menu again, on a console as it is at switch-on.
+void Gp2x::backToMenu() {
+    if (!problem_.empty()) notice_ = problem_;
+    else if (now() - linux_.launched() < 3 * SECOND && !missingFiles().empty()) { notice_ = "It couldn't find: " + missingFiles(); noticeAt_ = missingAt(); }
+    linux_.passTime();
+    const std::string said = std::move(trace);
+    start(linux_.menu());
+    trace = said + trace;
 }
 
 u32 Gp2x::fclk() {
@@ -450,6 +460,7 @@ void Gp2x::runFrame() {
     render();
     // SDL needs to see a touch twice before it believes it.
     if (touchLifted_ && (touchReads_ >= 3 || !--touchWait_)) touching_ = touchLifted_ = false;
+    if (linux_.menuDue()) backToMenu();
 }
 
 } // namespace gpem
