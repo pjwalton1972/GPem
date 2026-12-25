@@ -43,6 +43,7 @@ public:
     Timing timing(u32 pa) override;
     bool secondRunning() const { return second_.running; }
     Arm9& secondCpu() { return second_.cpu; }
+    void useRecompiler(bool on) { cpu_.useRecompiler(on); second_.cpu.useRecompiler(on); }
     u32 memoryPages() const override { return RAM_SIZE >> 10; }
     bool softwareInterrupt(u32 number) override { return linux_.call(number); }
     bool undefinedInstruction(u32 op) override { return linux_.floatingPoint(op); }

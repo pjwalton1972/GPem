@@ -139,6 +139,7 @@ private:
         u8* lines = nullptr; // flags for its 32 lines, or noLines if not cached (or, for writes, not write-back)
         u8 cost4 = 1, cost2 = 1;          // to write a word or less, in CPU clocks
         u8 read = 1, next = 1, fill = 1;  // in bus clocks
+        u8 plain = 0;                   // CPU clocks to read uncached memory, 0 if it's cached or there's no host
         bool hits(u32 va) const { return (tag & ~NO_HOST) == (va & ~0x3FFu); }
         bool direct() const { return !(tag & NO_HOST); }
     };
@@ -176,7 +177,10 @@ private:
     bool store32(u32 va, u32 v) { return store<4>(va, v, privileged()); }
     bool refillFetch(u32 va);
     void loopedBack();
+    static constexpr u32 SETTLE = 16, GIVE_UP = 0x80000000u; // for loopCount_
     bool onlyWaits(u32 from, u32 to) const;
+    static u32 writes(bool thumb, u32 op);
+    static u32 steps(bool thumb, u32 op);
 
     void execThumb(u32 op);
     u32 cp15Read(u32 op);

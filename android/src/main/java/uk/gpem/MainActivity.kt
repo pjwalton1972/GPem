@@ -50,6 +50,7 @@ class MainActivity : Activity() {
     private lateinit var screen: GameScreen
     private lateinit var controls: TouchControls
     private lateinit var panel: ListPanel
+    private var canRecompile = false
     private lateinit var speed: TextView
     private val handler = Handler(Looper.getMainLooper())
 
@@ -81,6 +82,8 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences("settings", Context.MODE_PRIVATE)
+        canRecompile = Native.setRecompiler(true)
+        if (!prefs.getBoolean("recompiler", true)) Native.setRecompiler(false)
         folders = Folders(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
@@ -427,6 +430,7 @@ class MainActivity : Activity() {
             toggle("Hold B at switch-on", "holdB", true, "Takes a GamePark multi-firmware past its boot selector")
         }
         toggle("Show speed", "speed", false)
+        if (canRecompile) toggle("Recompiler", "recompiler", true, "Much faster. Turn it off only if something goes wrong") { Native.setRecompiler(prefs.getBoolean("recompiler", true)) }
         rows += Row("Close GPem") { finish() }
         val v = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""
         val about = listOf(card, (if (gp2x != null) "GP2X" else if (usingOriginal) "GP32, GamePark firmware" else "GP32, GPem firmware"), "Last speed: " + speedText()).filter { it.isNotEmpty() }.joinToString("\n")

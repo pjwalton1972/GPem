@@ -30,7 +30,7 @@ int main(int argc, char** argv) {
         last = std::max(last, f + 1);
         if (k == "shot") shots.insert(f); else down.insert({f, names.at(k)});
     }
-    if (std::getenv("GPEM_INTERPRET")) { g->cpu().useRecompiler(false); g->secondCpu().useRecompiler(false); }
+    if (std::getenv("GPEM_INTERPRET")) g->useRecompiler(false);
     const bool hashes = std::getenv("GPEM_HASHES"); // to compare the recompiler with the interpreter
     const bool started = g->start(std::string("/mnt/sd/") + argv[2]);
     const auto t0 = std::chrono::steady_clock::now();

@@ -70,6 +70,7 @@ private:
     Jit(Arm9& c, CodeWatch& w, u32* code) : c_(c), watch_(w), code_(code), at_(code), pages_(w.has.size()) {}
 
     static u64 takeOver(Jit* j, u32 site);
+    static u64 fetchLine(Arm9* c, u8* line, u32 fill);
     const u32* find();
     const u32* translate(const Id& id);
     bool thunks();
@@ -83,7 +84,7 @@ private:
     CodeWatch& watch_;
     u32 *code_, *at_, *start_ = nullptr; // start_: after the thunks
     // The thunks
-    u32 *enter_ = nullptr, *slow_ = nullptr, *leave_ = nullptr, *dispatch_ = nullptr;
+    u32 *enter_ = nullptr, *slow_ = nullptr, *leave_ = nullptr, *dispatch_ = nullptr, *miss_ = nullptr;
     std::vector<Page> pages_;
     struct Entry { const u32* code = nullptr; size_t page = 0; };
     std::unordered_map<Id, Entry, IdHash> blocks_;

@@ -241,6 +241,7 @@ void Arm9::describe(TlbEntry& e, u32 va, u32 pa, Access kind, u32 cb) {
     e.read = t.read;
     e.next = t.next;
     e.fill = t.fill;
+    e.plain = host && !cached ? static_cast<u8>(t.read * ratio_) : 0;
 }
 
 void Arm9::cacheMiss(u8* flags, bool data, u32 fill) {
@@ -369,7 +370,6 @@ void Arm9::loopedBack() {
         loopCount_ = 0;
         return;
     }
-    constexpr u32 SETTLE = 16, GIVE_UP = 0x80000000u;
     if (loopCount_ >= GIVE_UP || ++loopCount_ < SETTLE) return;
     if (loopCount_ == SETTLE && !onlyWaits(next_, cur_)) { loopCount_ = GIVE_UP; return; }
     const u32 flags = cpsr();
@@ -388,11 +388,48 @@ void Arm9::loopedBack() {
     }
 }
 
+// Which registers an instruction may write, as a mask. (Not r15.)
+u32 Arm9::writes(bool thumb, u32 op) {
+    if (thumb) {
+        const u32 low = 1u << (op & 7), h = 1u << (op >> 8 & 7);
+        if (op < 0x2000) return low;
+        if (op < 0x4000) return op >> 11 == 5 ? 0 : h;
+        if (op < 0x4400) { const u32 k = op >> 6 & 15; return k == 8 || k == 10 || k == 11 ? 0 : low; }
+        if (op < 0x4800) return op >> 9 == 0x22 || op >> 8 == 0x46 ? (1u << ((op & 7) | (op >> 4 & 8))) & 0x7FFF : 0;
+        if (op < 0x5000) return h;
+        if (op < 0xA000) return op >> 12 == 9 ? h : low;
+        if (op < 0xB000) return h;
+        if (op < 0xC000) return 0x2000 | (op & 0xFF);
+        if (op < 0xD000) return h | (op & 0xFF);
+        return op >> 12 == 15 ? 0x4000 : op >> 8 == 0xDF ? ~0u : 0;
+    }
+    const u32 k = op >> 25 & 7, rd = 1u << (op >> 12 & 15), rn = 1u << (op >> 16 & 15);
+    if (k == 0 && (op & 0x90) == 0x90) return rd | rn; // multiplies, swaps and halfwords
+    if (k < 2) return (op >> 23 & 3) == 2 ? (op & 1 << 20 ? 0 : rd) : rd; // compares don't
+    if (k < 4) return rn | (op & 1 << 20 ? rd : 0);
+    if (k == 4) return rn | (op & 0xFFFF);
+    return k == 5 ? (op & 1 << 24 ? 0x4000 : 0) : ~0u;
+}
+
+// The register that it always moves on by a constant, if any, as a mask.
+u32 Arm9::steps(bool thumb, u32 op) {
+    if (thumb) return op >= 0x3000 && op < 0x4000 && (op & 0xFF) ? 1u << (op >> 8 & 7) : 0;
+    if (op >> 28 != 14) return 0;
+    const u32 rd = op >> 12 & 15, rn = op >> 16 & 15, code = op >> 21 & 15;
+    if ((op >> 25 & 7) == 1) return rd == rn && (code == 2 || code == 4) && (op & 0xFF) ? 1u << rd : 0; // SUB, ADD
+    return (op >> 25 & 7) == 2 && !(op & 1 << 24) && (op & 0xFFF) && rd != rn ? 1u << rn : 0;          // LDR r, [rn], n
+}
+
 bool Arm9::onlyWaits(u32 from, u32 to) const {
     if (!fetchHost_ || from >> 10 != fetchTag_ || to >> 10 != fetchTag_) return false;
+    u32 once = 0, twice = 0, step = 0;
     for (u32 a = from; a <= to; a += thumb_ ? 2 : 4) {
         u32 op = 0;
         std::memcpy(&op, fetchHost_ + (a & 0x3FF), thumb_ ? 2 : 4);
+        const u32 w = writes(thumb_, op);
+        twice |= once & w;
+        once |= w;
+        step |= steps(thumb_, op);
         if (thumb_) {
             const u32 t = op >> 11;
             if ((op >> 9 >= 0x28 && op >> 9 <= 0x2A) || t == 12 || t == 14 || t == 16 || t == 18 || t == 22 || t == 24 ||
@@ -404,7 +441,7 @@ bool Arm9::onlyWaits(u32 from, u32 to) const {
                 (k == 5 && op & 1 << 24)) return false;
         }
     }
-    return true;
+    return !(step & ~twice); // if a register counts, no two passes are alike
 }
 
 // ---------------------------------------------------------------- CP15

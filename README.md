@@ -54,18 +54,22 @@ Saves are kept in `GPem/saves`, and save states (five for each game) in `GPem/st
 ## Layout
 
 - `core/arm9.*` ARM920T/ARM940T CPU, MMU and MPU. No globals, so the GP2X can use two.
+- `core/jit.h`, `core/jit_arm64.inc` the recompiler, for 64-bit ARM: most Android devices, Apple silicon and Raspberry Pi.
+  It turns programs into the device's own code, and matches the interpreter to the clock. PCs and 32-bit devices use the
+  interpreter. If it ever goes wrong, turn it off in the Android app's menu, or start the desktop app with `--interpret`.
 - `core/gp32.*` the console: S3C2400 peripherals, LCD, sound, EEPROM.
 - `core/gp2x.*` the GP2X's chips. `core/linux.*` stands in for its Linux kernel, and `core/fpa.cpp` for the floating-point
   instructions that kernel emulated.
 - `core/smartmedia.*` the memory card. `core/cardimage.*` makes cards from files.
 - `firmware/` GPem's own GP32 firmware, written from the published call names and observed behaviour.
   `firmware/build.sh` (clang and lld) turns it into `core/firmware_image.inc`.
-- `android/` Android app. `desktop/` SDL3 app. `tests/` CPU tests, a headless runner and a fuzzer that compares against Unicorn/QEMU.
+- `android/` Android app. `desktop/` SDL3 app. `tests/` CPU tests, headless runners, a fuzzer that compares against
+  Unicorn/QEMU, and `recompiler_test`, which compares the recompiler with the interpreter on random programs.
 
 ## Not done yet
 
 Exact memory timing (instructions and caches are timed, memory speeds are estimates), USB PC-Link, RF multiplayer, serial
-port, a recompiler. The firmware's card functions for programs cover reading and writing
+port. The firmware's card functions for programs cover reading and writing
 through the SDK's own library; USB calls answer "not connected".
 
 ## Credits

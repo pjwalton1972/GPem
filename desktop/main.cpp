@@ -109,6 +109,7 @@ struct App {
     std::string x2Program;
     fs::path x2Saves;
     bool x2Over = false;
+    bool recompile = true;
     SDL_Window* window = nullptr;
     SDL_Renderer* renderer = nullptr;
     SDL_Texture* screen = nullptr;
@@ -139,6 +140,7 @@ struct App {
     void openGp2x(const std::string& name, const std::string& program, const std::function<void(Gp2x&)>& add) {
         save();
         x2 = std::make_unique<Gp2x>();
+        if (!recompile) x2->useRecompiler(false);
         if (const char* base = SDL_GetBasePath()) addLibraries(*x2, utf8(base) / "gp2x" / "lib");
         add(*x2);
         x2Saves = dir / "gp2x" / utf8(name.c_str());
@@ -416,6 +418,7 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; i++) {
         if (std::string(argv[i]) == "--frames" && i + 1 < argc) testFrames = std::atoi(argv[++i]);
         else if (std::string(argv[i]) == "--shot" && i + 1 < argc) shot = argv[++i];
+        else if (std::string(argv[i]) == "--interpret") { app.recompile = false; app.gp->cpu().useRecompiler(false); }
         else app.open(utf8(argv[i]));
     }
 

@@ -71,6 +71,7 @@ struct Engine {
     std::unique_ptr<Gp32> gp = std::make_unique<Gp32>();
     std::unique_ptr<Gp2x> x2;                 // the GP2X, while one of its programs is in
     std::string x2Saves;
+    bool recompile = true;                    // where it can
     std::mutex machine;                       // guards gp, x2, original and the paths
     std::string cardPath, eepromPath;
     std::vector<u8> original;                 // a GamePark firmware dump, if there is one
@@ -317,6 +318,7 @@ JNI(jboolean, startGp2x)(JNIEnv* env, jobject, jstring folder, jstring program, 
     Engine& e = engine();
     e.save();
     auto g = std::make_unique<Gp2x>();
+    if (!e.recompile) g->useRecompiler(false);
     addLibraries(*g, text(env, libraries));
     addFolder(*g, text(env, folder));
     addFolder(*g, text(env, saves));
@@ -326,6 +328,16 @@ JNI(jboolean, startGp2x)(JNIEnv* env, jobject, jstring folder, jstring program, 
     e.x2 = std::move(g);
     e.x2Saves = text(env, saves);
     return ok;
+}
+
+// Returns whether it's on, which it can't be on every device.
+JNI(jboolean, setRecompiler)(JNIEnv*, jobject, jboolean on) {
+    Engine& e = engine();
+    std::lock_guard<std::mutex> l(e.machine);
+    e.recompile = on;
+    e.gp->cpu().useRecompiler(on);
+    if (e.x2) e.x2->useRecompiler(on);
+    return e.gp->cpu().recompiling();
 }
 
 JNI(jboolean, gp2xRunning)(JNIEnv*, jobject) {

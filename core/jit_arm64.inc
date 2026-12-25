@@ -119,7 +119,7 @@ struct Emitter {
 
 struct Translator : Emitter {
     enum : u8 { V = 1, C = 2, Z = 4, N = 8, ALL = 15 };
-    enum Kind : u8 { DP, MUL, MULL, LOAD, STORE, LDM, STM, BRANCH, BX, BLTAIL, OTHER, END };
+    enum Kind : u8 { DP, MUL, MULL, LOAD, STORE, LDM, STM, BRANCH, BX, BLTAIL, READ_CPSR, SET_FLAGS, OTHER, END };
     struct In {
         u32 va = 0, op = 0, k = 0;       // k: a constant, an offset, or where a branch goes
         Kind kind = OTHER;
@@ -142,7 +142,7 @@ struct Translator : Emitter {
     u8 hostHas = 0;                      // guest flags that the host's own hold too
     u32 used = 0, worst = 0, most = 0;   // clocks so far, at most, and at most when the last one starts
 
-    struct Later { Label from, back; int what; u32 a; };
+    struct Later { Label from, back; int what; u32 a; Later* other = nullptr; u32 b = 0; };
     std::vector<std::unique_ptr<Later>> later;
 
     Translator(Jit& j, u32 cost) : Emitter{.p = j.at_}, j(j), c(j.c_), thumb(j.c_.thumb_), size(thumb ? 2 : 4), fetchCost(cost), page(j.c_.fetchHost_) {}
@@ -212,7 +212,9 @@ struct Translator : Emitter {
                     return;
                 }
                 if (status) {
-                    if (lo == 0) i.kind = hi & 2 ? END : OTHER;
+                    if (hi == 0x10 && lo == 0 && i.rd != 15) i.kind = READ_CPSR;
+                    else if (hi == 0x12 && lo == 0 && (op >> 16 & 15) == 8 && i.rm != 15) { i.kind = SET_FLAGS; i.writes = ALL; }
+                    else if (lo == 0) i.kind = hi & 2 ? END : OTHER;
                     else if (lo == 1 && hi == 0x12) { i.kind = BX; i.cost = i.worst = 2; }
                     else i.kind = END;
                     return;
@@ -409,7 +411,7 @@ struct Translator : Emitter {
             i.line = fetchCost == 0 && (n == 0 || !(va & 31));
             i.reads |= conditionReads(i.cc);
             // Anything that can leave the block, or be handed over, needs them all right.
-            if (i.line || (i.kind != DP && i.kind != MUL && i.kind != MULL)) i.reads = ALL;
+            if (i.line || (i.kind != DP && i.kind != MUL && i.kind != MULL && i.kind != SET_FLAGS)) i.reads = ALL;
             if (i.kind == DP && i.rd == 15 && !compares(i.dp)) i.reads = ALL;
             if (i.kind == STORE) i.worst = static_cast<u16>(i.worst + 12);
             code.push_back(i);
@@ -447,7 +449,12 @@ struct Translator : Emitter {
         j.sites_.push_back({i.va, i.op, static_cast<u16>(used), static_cast<u16>(after), static_cast<u16>(most > worst ? most - worst : 0), static_cast<u8>(size), line, end});
         return static_cast<u32>(j.sites_.size() - 1);
     }
-    enum { HAND_OVER, THROUGH, RELOOP };
+    enum { HAND_OVER, THROUGH, RELOOP, UNCACHED, COUNT, FILL, THROUGH_MANY };
+    // What must be left, beyond the cost, to do something that isn't allowed for and carry on.
+    u32 needed(const In& i, const Later& slow) const {
+        const Jit::Site& s = j.sites_[slow.a];
+        return s.after + s.rest + 1u + (i.cc == 14 ? 0u : i.cost);
+    }
 
     // To an address and state: w0 has them, as a key.
     void dispatch() { to(0x14000000, j.dispatch_); }
@@ -651,7 +658,10 @@ struct Translator : Emitter {
         u32 r = i.rd == 15 ? 7 : host(i.rd);
         const bool movedFirst = !i.pre && !i.imm && load && i.rm == i.rd;
         if (load) {
-            tbz(3, 1, slow.from);
+            Later& uncached = postpone(UNCACHED, needed(i, slow));
+            uncached.other = &slow;
+            tbz(3, 1, uncached.from);
+            bind(uncached.back);
             if (movedFirst) addOffset(i, 6, base);
             static const u32 ops[2][5] = {{0, 0x38604800, 0x78604800, 0, 0xB8604800}, {0, 0x38E04800, 0x78E04800, 0, 0}};
             w(ops[i.sign][i.bytes] | va << 16 | 4 << 5 | (i.wb && i.rd == i.rn && i.rd != 15 ? 7 : r));
@@ -682,15 +692,29 @@ struct Translator : Emitter {
         else addImm(2, 0, base, i.pre ? n * 4 : n * 4 - 4);
         if (n > 1) addImm(0, 6, 0, n * 4 - 4);
         lookUp(0, !load, 4, slow.from, n > 1 ? 6u : u32(ZR));
-        for (u32 part = 0; part < 3; part++) { // the lines it covers
-            if ((part == 1 && n == 1) || (part == 2 && n <= 8)) continue;
-            u32 at = part == 1 ? 6 : 0;
-            if (part == 2) { addImm(0, 7, 0, 32); at = 7; }
+        Later* through = nullptr;
+        if (!load) {
+            through = &postpone(THROUGH_MANY, needed(i, slow));
+            through->b = n;
+            through->other = &slow;
+        }
+        for (u32 part = 0; part < 3; part++) { // the lines it covers, in order
+            if ((part == 2 && n == 1) || (part == 1 && n <= 8)) continue;
+            u32 at = part == 2 ? 6 : 0;
+            if (part == 1) { addImm(0, 7, 0, 32); at = 7; }
+            Label again;
+            bind(again);
             ubfx(2, at, 5, 5);
             w(0x38606800 | 2 << 16 | 5 << 5 | 3);
-            tbz(3, 1, slow.from);
+            if (load) {
+                Later& miss = postpone(FILL, needed(i, slow));
+                miss.other = &slow;
+                miss.back.at = again.at;
+                tbz(3, 1, miss.from);
+            } else tbz(3, 1, part ? slow.from : through->from);
             if (!load) { logicImm(1, 3, 3, Arm9::DIRTY); w(0x38206800 | 2 << 16 | 5 << 5 | 3); }
         }
+        if (through) bind(through->back);
         w(0x8B204000 | 0 << 16 | 4 << 5 | 4); // ADD x4, x4, w0, UXTW
         u32 regs[16], count = 0;
         for (u32 r = 0; r < 16; r++) if (i.list >> r & 1) regs[count++] = r == 15 ? 7 : host(r);
@@ -709,7 +733,11 @@ struct Translator : Emitter {
             const u32 where = off(&c.loopTo_), count = off(&c.loopCount_);
             const u32* wanted = constant(u64(i.va) << 32 | i.k);
             Later& other = postpone(RELOOP, static_cast<u32>(wanted - pool));
-            Later& slow = postpone(HAND_OVER, site(i, false, true));
+            // One that does more than wait is only counted until then. (Its code can't change
+            // without this being dropped: see translate.)
+            const bool waits = c.onlyWaits(i.k, i.va);
+            Later& slow = postpone(COUNT, waits ? Arm9::SETTLE - 1 : Arm9::SETTLE);
+            slow.other = &postpone(HAND_OVER, site(i, false, true));
             addImm(0, 1, CPU, where, true);
             ldpw(1, 2, 1, 0);
             w(0xB3607C00 | 2 << 5 | 1);
@@ -719,6 +747,7 @@ struct Translator : Emitter {
             ldrw(1, CPU, count);
             tbz(1, 31, slow.from);
             bind(other.back);
+            bind(slow.back);
         }
         if (i.link) imm(host(14), thumb ? (i.va + 2) | 1 : i.va + 4);
         leave(i);
@@ -756,6 +785,13 @@ struct Translator : Emitter {
             case DP: dp(i); break;
             case MUL: mul(i); break;
             case MULL: mull(i); break;
+            case READ_CPSR:
+                ldrw(1, CPU, off(&c.ifMask_));
+                ldrw(2, CPU, off(&c.mode_));
+                logic(1, 1, 1, FLAGS);
+                logic(1, host(i.rd), 1, 2);
+                break;
+            case SET_FLAGS: logicImm(0, FLAGS, host(i.rm), 0xF0000000); hostHas = 0; break;
             case LOAD: case STORE: case LDM: case STM: {
                 Later& slow = postpone(HAND_OVER, site(i, false, ends(i)));
                 if (i.kind == LOAD || i.kind == STORE) memory(i, slow); else many(i, slow);
@@ -792,6 +828,14 @@ struct Translator : Emitter {
             used += i.cost;
         }
     }
+    void fill(Later& l) { // x1: the entry, x5 its lines, x2 the one that's needed
+        ldrb(3, 1, offsetof(Arm9::TlbEntry, plain)); // uncached memory of several words is left to the interpreter,
+        to(0x35000000 | 3, l.other->from);
+        to(0x94000000, j.miss_);
+        addImm(2, 3, LEFT, l.a, true);
+        if (l.a > 0xFFF) good = false;
+        to(0xB7000000 | 31u << 19 | 3, l.other->from); // and so is this if time's too short: it's there now, and paid for
+    }
     static bool leaves(const In& i) { In t = i; t.cc = 14; return ends(t); }
     Later* missed = nullptr;
 
@@ -820,13 +864,48 @@ struct Translator : Emitter {
         if (!ends(last)) { spend(used); go((last.va + size) | (thumb ? 1 : 0)); }
         for (size_t n = 0; n < later.size(); n++) {
             Later& l = *later[n];
-            if (l.from.from.empty()) continue;
+            if (l.from.from.empty()) continue; // those that others lead to come later in the list, or have been led to already
             bind(l.from);
             switch (l.what) {
                 case HAND_OVER: imm(0, l.a); to(0x94000000, j.slow_); break;
                 case THROUGH:
                     ldrb(3, 1, l.a == 4 ? offsetof(Arm9::TlbEntry, cost4) : offsetof(Arm9::TlbEntry, cost2));
                     addReg(2, LEFT, LEFT, 3, 0, 0, true);
+                    break;
+                case UNCACHED: { // or cached, but not there yet
+                    Label miss;
+                    ldrb(3, 1, offsetof(Arm9::TlbEntry, plain));
+                    to(0x34000000 | 3, miss);
+                    addReg(2, 7, LEFT, 3, 0, 0, true);
+                    addImm(2, 7, 7, l.a, true);
+                    if (l.a > 0xFFF) good = false;
+                    to(0xB7000000 | 31u << 19 | 7, l.other->from); // not enough time left for that
+                    addReg(2, LEFT, LEFT, 3, 0, 0, true);
+                    b(l.back);
+                    bind(miss);
+                    fill(l);
+                    break;
+                }
+                case FILL: fill(l); break;
+                case THROUGH_MANY: { // none of its lines is there: w3 has the first one's flags, w6 the last word
+                    const u32 n = l.b;
+                    if (n > 8) { addImm(0, 7, 0, 32); ubfx(2, 7, 5, 5); w(0x38606800 | 2 << 16 | 5 << 5 | 3); to(0x37000000 | 1 << 19 | 3, l.other->from); }
+                    if (n > 1) { ubfx(2, 6, 5, 5); w(0x38606800 | 2 << 16 | 5 << 5 | 3); to(0x37000000 | 1 << 19 | 3, l.other->from); }
+                    ldrb(3, 1, offsetof(Arm9::TlbEntry, cost4));
+                    imm(2, n);
+                    w(0x9BA08000 | 2 << 16 | LEFT << 10 | 3 << 5 | 7); // UMSUBL x7, w3, w2, LEFT
+                    addImm(2, 2, 7, l.a, true);
+                    if (l.a > 0xFFF) good = false;
+                    to(0xB7000000 | 31u << 19 | 2, l.other->from);
+                    logic(1, LEFT, ZR, 7, 0, 0, false, true);
+                    break;
+                }
+                case COUNT: // w1: how many times round so far
+                    addImm(0, 1, 1, 1);
+                    addImm(3, ZR, 1, l.a);
+                    bcc(8, l.other->from); // the interpreter watches from here
+                    if (l.a == Arm9::SETTLE) { imm(2, Arm9::GIVE_UP); csel(1, 1, 2, 3); }
+                    strw(1, CPU, off(&c.loopCount_));
                     break;
                 case RELOOP:
                     literal(2, pool + l.a);
@@ -919,6 +998,24 @@ bool Jit::thunks() {
     e.ldrx(30, SP, 96);
     e.w(0xD65F03C0);
 
+    // x1: a TLB entry, x5 its lines, x2 which. Keeps all but x3 and x30.
+    miss_ = e.p;
+    e.w(0xA9800000 | (128 - 20) << 15 | 1 << 10 | SP << 5 | 0); // STP x0, x1, [sp, -160]!
+    e.stpx(2, 4, SP, 16); e.stpx(5, 6, SP, 32); e.stpx(7, 8, SP, 48);
+    e.stpx(9, 10, SP, 64); e.stpx(11, 12, SP, 80); e.stpx(13, 14, SP, 96); e.stpx(15, 16, SP, 112); e.stpx(17, 30, SP, 128);
+    e.logic(1, 0, ZR, CPU, 0, 0, false, true);
+    e.ldrb(3, 1, offsetof(Arm9::TlbEntry, fill));
+    e.addReg(0, 1, 5, 2, 0, 0, true);
+    e.mov(2, 3);
+    u32* dataLiteral = e.p++;
+    e.w(0xD63F0000 | 3 << 5);
+    e.addReg(2, LEFT, LEFT, 0, 0, 0, true);
+    e.ldpx(2, 4, SP, 16); e.ldpx(5, 6, SP, 32); e.ldpx(7, 8, SP, 48);
+    e.ldpx(9, 10, SP, 64); e.ldpx(11, 12, SP, 80); e.ldpx(13, 14, SP, 96); e.ldpx(15, 16, SP, 112); e.ldpx(17, 30, SP, 128);
+    e.w(0xA8C00000 | 20 << 15 | 1 << 10 | SP << 5 | 0); // LDP x0, x1, [sp], 160
+    e.setFlags(FLAGS);
+    e.w(0xD65F03C0);
+
     // w0: a key
     dispatch_ = e.p;
     e.ubfx(1, 0, 1, 12);
@@ -935,12 +1032,14 @@ bool Jit::thunks() {
     e.w(0xD61F0000 | 3 << 5);
 
     if (reinterpret_cast<size_t>(e.p) & 4) e.w(0);
-    const u64 values[2] = {reinterpret_cast<u64>(this), reinterpret_cast<u64>(&Jit::takeOver)};
-    std::memcpy(e.p, values, 16);
+    const u64 values[3] = {reinterpret_cast<u64>(this), reinterpret_cast<u64>(&Jit::takeOver), reinterpret_cast<u64>(&Jit::fetchLine)};
+    std::memcpy(e.p, values, 24);
     Emitter f{.p = literals};
     f.literal(0, e.p);
     f.literal(2, e.p + 2);
-    e.p += 4;
+    f.p = dataLiteral;
+    f.literal(3, e.p + 4);
+    e.p += 6;
     if (!e.good) return false;
     ready(at_, e.p);
     start_ = at_ = e.p;
@@ -1044,6 +1143,15 @@ u64 Jit::takeOver(Jit* j, u32 n) {
     return 1;
 }
 
+// A line of data comes into the cache. Returns what that costs.
+u64 Jit::fetchLine(Arm9* c, u8* line, u32 fill) {
+    const u64 before = c->cycles_;
+    c->cacheMiss(line, true, fill);
+    const u64 cost = c->cycles_ - before;
+    c->cycles_ = before;
+    return cost;
+}
+
 const u32* Jit::find() {
     const u32 key = c_.next_ | (c_.thumb_ ? 1 : 0);
     Jump& jump = jumps_.jump[key >> 1 & (JUMPS - 1)];
@@ -1093,6 +1201,8 @@ const u32* Jit::translate(const Id& id) {
     at_ = t.p;
     p.blocks.push_back(b);
     for (const auto& i : t.code) { const u32 w = i.va >> 2 & 255; p.words[w / 8] |= static_cast<u8>(1 << (w & 7)); }
+    for (const auto& i : t.code) if (i.kind == Translator::BRANCH && i.loops) // and onlyWaits looked at these
+        for (u32 a = i.k; a < i.va && a >> 10 == i.va >> 10; a += 4) { const u32 w = a >> 2 & 255; p.words[w / 8] |= static_cast<u8>(1 << (w & 7)); }
     // The word after the last can matter too: whether it uses a register just loaded.
     if (const u32 after = t.code.back().va + t.size; after >> 10 == c_.next_ >> 10) { const u32 w = after >> 2 & 255; p.words[w / 8] |= static_cast<u8>(1 << (w & 7)); }
     blocks_[id] = {b.code, static_cast<size_t>(page)};
