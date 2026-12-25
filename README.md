@@ -32,8 +32,8 @@ C and V are X and Y, Space the stick's click, = and - the volume. The picture is
 mouse on a computer. (Its clock can start up to 20 minutes out, as SDL for the GP2X can't read the touchscreen at some times.)
 
 This is new. Working: programs on their own and with shared libraries (GPem has its own builds of SDL and the rest: see
-`gp2x`), threads, sound, the frame buffer, the second processor (ARM940T), video layers, basic 2D graphics hardware
-and the touchscreen. Not yet: save states.
+`gp2x`), threads, sound, the frame buffer, the second processor (ARM940T), video layers, basic 2D graphics hardware,
+the touchscreen and save states. A state holds what the program has changed, but not its own files: keep those as they are.
 
 ## Windows, macOS and Linux
 

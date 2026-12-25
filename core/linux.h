@@ -13,6 +13,8 @@
 namespace gpem {
 
 class Gp2x;
+class StateReader;
+class StateWriter;
 
 // A file, folder or device.
 struct Node {
@@ -23,11 +25,13 @@ struct Node {
     std::vector<u8> data;
     std::function<std::vector<u8>()> load; // reads data when it's first wanted
     size_t size = 0;                       // until then
-    bool changed = false;
+    bool changed = false;                  // since it was last kept
+    std::string origin;                    // where it was put on the card, while it's still what was put there
     u32 inode = 0, time = 0;
 
     std::vector<u8>& bytes() { if (load) { data = load(); load = nullptr; } return data; }
     size_t length() const { return load ? size : data.size(); }
+    std::vector<u8>& toWrite() { origin.clear(); changed = true; return bytes(); }
 };
 using NodePtr = std::shared_ptr<Node>;
 
@@ -38,13 +42,20 @@ public:
 
     // The memory card, /mnt/sd. Folders are made as needed; changed files are the ones to keep.
     NodePtr addFile(const std::string& path, std::vector<u8> data);
-    NodePtr addFile(const std::string& path, size_t size, std::function<std::vector<u8>()> load);
+    // `original`: it's part of the program, so a save state needn't hold it.
+    NodePtr addFile(const std::string& path, size_t size, std::function<std::vector<u8>()> load, bool original);
     NodePtr find(const std::string& path) { return lookup("/", path); }
     void forEachFile(const std::string& dir, const std::function<void(const std::string&, Node&)>& f);
 
     bool start(const std::string& path); // a .gpe: a program, or a shell script
     bool running() const { return !tasks_.empty(); }
     void setTime(s64 t) { epoch_ = t; }
+
+    // Save states (linux_state.cpp). Not while a program is on the CPU.
+    void save(StateWriter& s);
+    enum class Restored { YES, BAD, OTHER_FILES };
+    Restored restore(StateReader& s); // changes nothing unless all's well
+    const std::vector<u32>& freeFrames() const { return frames_; }
 
     // From the CPU
     bool call(u32 number);
@@ -159,6 +170,8 @@ private:
 
     Gp2x& m_;
     NodePtr root_;
+    struct Original { size_t size; std::function<std::vector<u8>()> load; };
+    std::map<std::string, Original> originals_; // the card's files as they came, by path
     u32 inodes_ = 0;
     std::vector<u32> frames_, tableSlots_;
     std::vector<std::unique_ptr<Task>> tasks_;

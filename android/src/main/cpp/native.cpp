@@ -329,7 +329,7 @@ JNI(jboolean, startGp2x)(JNIEnv* env, jobject, jstring folder, jstring program, 
     if (!e.recompile) g->useRecompiler(false);
     addLibraries(*g, text(env, libraries));
     addFolder(*g, text(env, folder));
-    addFolder(*g, text(env, saves));
+    addSaves(*g, text(env, saves));
     g->setTime(localTime());
     const bool ok = g->start(cardPath(text(env, program)));
     std::lock_guard<std::mutex> l(e.machine);
@@ -373,11 +373,11 @@ JNI(jstring, problem)(JNIEnv* env, jobject) {
 JNI(jboolean, saveState)(JNIEnv* env, jobject, jstring path) {
     Engine& e = engine();
     std::vector<u8> d;
-    { std::lock_guard<std::mutex> l(e.machine); d = e.gp->saveState(); }
-    return spit(text(env, path), d);
+    { std::lock_guard<std::mutex> l(e.machine); d = e.x2 ? e.x2->saveState() : e.gp->saveState(); }
+    return !d.empty() && spit(text(env, path), d);
 }
 
-// 0 or 1: loaded, on GPem's firmware or the original. -1: needs a firmware we don't have. -2: no good.
+// 0 or 1: loaded, on GPem's firmware or the original. -1: needs a firmware we don't have. -2: no good. -3: for other files.
 JNI(jint, loadState)(JNIEnv* env, jobject, jstring path) {
     Engine& e = engine();
     const std::vector<u8> d = slurp(text(env, path));
@@ -385,23 +385,30 @@ JNI(jint, loadState)(JNIEnv* env, jobject, jstring path) {
     int real = 0;
     {
         std::lock_guard<std::mutex> l(e.machine);
-        Gp32::Load r = e.gp->loadState(d);
-        real = e.real;
-        if (r == Gp32::Load::OtherFirmware) { // then it was saved on the other one
-            real = !e.real;
-            if (real && e.original.empty()) return -1;
-            if (real) e.gp->loadFirmware(e.original); else e.gp->useOwnFirmware();
-            r = e.gp->loadState(d);
-            if (r != Gp32::Load::Done) { if (e.real) e.gp->loadFirmware(e.original); else e.gp->useOwnFirmware(); }
+        if (e.x2) {
+            const Gp2x::Load r = e.x2->loadState(d);
+            if (r != Gp2x::Load::Done) return r == Gp2x::Load::OtherFiles ? -3 : -2;
+            picture = e.x2->frame();
         }
-        if (r != Gp32::Load::Done) return r == Gp32::Load::Bad ? -2 : -1;
-        e.real = real;
-        e.holdFrames = 0;
-        const std::time_t t = std::time(nullptr);
-        std::tm now{};
-        localtime_r(&t, &now);
-        e.gp->setTime(now.tm_year + 1900, now.tm_mon + 1, now.tm_mday, now.tm_hour, now.tm_min, now.tm_sec);
-        picture = e.gp->frame();
+        if (picture.empty()) {
+            Gp32::Load r = e.gp->loadState(d);
+            real = e.real;
+            if (r == Gp32::Load::OtherFirmware) { // then it was saved on the other one
+                real = !e.real;
+                if (real && e.original.empty()) return -1;
+                if (real) e.gp->loadFirmware(e.original); else e.gp->useOwnFirmware();
+                r = e.gp->loadState(d);
+                if (r != Gp32::Load::Done) { if (e.real) e.gp->loadFirmware(e.original); else e.gp->useOwnFirmware(); }
+            }
+            if (r != Gp32::Load::Done) return r == Gp32::Load::Bad ? -2 : -1;
+            e.real = real;
+            e.holdFrames = 0;
+            const std::time_t t = std::time(nullptr);
+            std::tm now{};
+            localtime_r(&t, &now);
+            e.gp->setTime(now.tm_year + 1900, now.tm_mon + 1, now.tm_mday, now.tm_hour, now.tm_min, now.tm_sec);
+            picture = e.gp->frame();
+        }
     }
     e.present(picture);
     return real;

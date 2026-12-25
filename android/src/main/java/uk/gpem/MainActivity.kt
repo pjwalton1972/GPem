@@ -268,7 +268,7 @@ class MainActivity : Activity() {
         told = true
         val why = Native.problem()
         panelBack = { openMenu() }
-        val rows = listOf(Row("Start it again") { reset() }, Row("Open something else") { browse(browsing ?: folders.root) })
+        val rows = listOf(Row("Start it again") { reset() }, Row("Load state") { openStates(false) }, Row("Open something else") { browse(browsing ?: folders.root) })
         if (why.isEmpty()) showPanel("$card has finished", "", rows)
         else showPanel("$card stopped", "GPem's GP2X side is new, and this program found something missing:\n$why", rows)
     }
@@ -407,8 +407,8 @@ class MainActivity : Activity() {
         rows += Row("Open", "GP32 cards (.smc), programs (.fxe, .gxb) and firmware (.bin), GP2X programs (.gpe), or a zip of them") { browse(browsing ?: folders.root) }
         rows += Row("GP2X programs", "Finds those on this device. GPem becomes a GP2X when you open one, and a GP32 again when you open one of its games") { findGp2x() }
         rows += Row(if (gp2x != null) "Reset the GP2X" else "Reset the GP32") { reset() }
-        if (card.isNotEmpty() && gp2x == null) { // states don't cover the GP2X yet
-            rows += Row("Save state", "Keep this exact moment, to come back to") { openStates(true) }
+        if (card.isNotEmpty()) {
+            if (gp2x == null || Native.gp2xRunning()) rows += Row("Save state", "Keep this exact moment, to come back to") { openStates(true) }
             rows += Row("Load state") { openStates(false) }
         }
         rows += Row("Fast forward: ${if (menuFast) "on" else "off"}", "Or hold R2") { menuFast = !menuFast; sendButtons(); again() }
@@ -442,7 +442,7 @@ class MainActivity : Activity() {
     }
 
     private fun openStates(saving: Boolean) {
-        val slots = (1..5).map { folders.state(card, it) }
+        val slots = (1..5).map { folders.state(if (gp2x != null) "$card.gp2x" else card, it) }
         val newest = slots.indices.filter { slots[it].exists() }.maxByOrNull { slots[it].lastModified() }
         val rows = slots.mapIndexed { i, f ->
             val used = if (f.exists()) DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(f.lastModified())) else "Empty"
@@ -452,8 +452,8 @@ class MainActivity : Activity() {
                 else stateJob {
                     val r = Native.loadState(f.path);
                     {
-                        if (r >= 0) { usingOriginal = r == 1; closePanel() }
-                        else panel.setNote(if (r == -1) "That was saved with a GamePark firmware that isn't installed now" else "That state is damaged, or from another version of GPem")
+                        if (r >= 0) { usingOriginal = r == 1; told = false; closePanel() }
+                        else panel.setNote(if (r == -1) "That was saved with a GamePark firmware that isn't installed now" else if (r == -3) "The program's own files aren't the ones it was saved with" else "That state is damaged, or from another version of GPem")
                     }
                 }
             }
@@ -461,7 +461,7 @@ class MainActivity : Activity() {
         // Start on the newest to load, or the first empty (or else oldest) to save over.
         val start = if (!saving) newest ?: 0 else slots.indexOfFirst { !it.exists() }.takeIf { it >= 0 } ?: slots.indices.minByOrNull { slots[it].lastModified() } ?: 0
         panelBack = { openMenu() }
-        showPanel(if (saving) "Save state" else "Load state", if (saving) card else "$card\nThis also puts the card, and any saves on it, back as they were", rows, start)
+        showPanel(if (saving) "Save state" else "Load state", if (saving) card else "$card\nThis also puts anything the game has saved back as it was", rows, start)
     }
 
     /** Runs the work off the main thread, then what it returns on it. */

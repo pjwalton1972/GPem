@@ -9,17 +9,18 @@
 namespace gpem {
 namespace fs = std::filesystem;
 
-static void addFolder(Gp2x& g, const fs::path& folder, const std::string& at);
+static void addFolder(Gp2x& g, const fs::path& folder, const std::string& at, bool original);
 
 std::string cardPath(const fs::path& relative) {
     const std::u8string s = relative.generic_u8string();
     return "/mnt/sd/" + std::string(s.begin(), s.end());
 }
 
-void addFolder(Gp2x& g, const fs::path& folder) { addFolder(g, folder, "/mnt/sd/"); }
-void addLibraries(Gp2x& g, const fs::path& folder) { addFolder(g, folder, "/gpem/"); }
+void addFolder(Gp2x& g, const fs::path& folder) { addFolder(g, folder, "/mnt/sd/", true); }
+void addSaves(Gp2x& g, const fs::path& saves) { addFolder(g, saves, "/mnt/sd/", false); }
+void addLibraries(Gp2x& g, const fs::path& folder) { addFolder(g, folder, "/gpem/", true); }
 
-static void addFolder(Gp2x& g, const fs::path& folder, const std::string& at) {
+static void addFolder(Gp2x& g, const fs::path& folder, const std::string& at, bool original) {
     std::error_code ec;
     int count = 0;
     for (auto it = fs::recursive_directory_iterator(folder, fs::directory_options::skip_permission_denied, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
@@ -32,7 +33,7 @@ static void addFolder(Gp2x& g, const fs::path& folder, const std::string& at) {
         g.os().addFile(at + cardPath(p.lexically_relative(folder)).substr(8), static_cast<size_t>(size), [p] {
             std::ifstream f(p, std::ios::binary);
             return std::vector<u8>{std::istreambuf_iterator<char>(f), {}};
-        });
+        }, original);
         if (++count >= 20000) break;
     }
 }

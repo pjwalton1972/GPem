@@ -146,7 +146,7 @@ struct App {
         if (const char* base = SDL_GetBasePath()) addLibraries(*x2, utf8(base) / "gp2x" / "lib");
         add(*x2);
         x2Saves = dir / "gp2x" / utf8(name.c_str());
-        addFolder(*x2, x2Saves); // what it saved goes over the originals
+        addSaves(*x2, x2Saves); // what it saved goes over the originals
         x2Program = program;
         cardName = name;
         help = false;
@@ -198,7 +198,7 @@ struct App {
         choices.clear();
         if (Zip::isGp2x(e.name)) {
             openGp2x(zipName, "/mnt/sd/" + e.path, [&](Gp2x& g) {
-                for (const Zip::Entry& f : z->entries) g.os().addFile("/mnt/sd/" + f.path, static_cast<size_t>(f.size), [z, f] { return z->read(f); });
+                for (const Zip::Entry& f : z->entries) g.os().addFile("/mnt/sd/" + f.path, static_cast<size_t>(f.size), [z, f] { return z->read(f); }, true);
             });
             return;
         }
@@ -238,8 +238,15 @@ struct App {
     }
     void state(bool saving) { // one slot for each card
         if (cardName.empty()) return;
-        if (x2) { say("Save states don't cover the GP2X yet"); return; }
-        const fs::path f = dir / "states" / utf8((cardName + ".state").c_str());
+        const fs::path f = dir / "states" / utf8((cardName + (x2 ? ".gp2x.state" : ".state")).c_str());
+        if (x2) {
+            if (saving) { const auto d = x2->saveState(); say(!d.empty() && spit(f, d) ? "State saved" : "Couldn't save the state"); return; }
+            const std::vector<u8> d = slurp(f);
+            const Gp2x::Load r = d.empty() ? Gp2x::Load::Bad : x2->loadState(d);
+            if (r == Gp2x::Load::Done) x2Over = false;
+            say(d.empty() ? "No state saved for this program" : r == Gp2x::Load::Done ? "State loaded" : r == Gp2x::Load::Bad ? "That state is no good" : "The program's files have changed");
+            return;
+        }
         if (saving) { say(spit(f, gp->saveState()) ? "State saved" : "Couldn't save the state"); return; }
         const std::vector<u8> d = slurp(f);
         if (d.empty()) { say("No state saved for this card"); return; }

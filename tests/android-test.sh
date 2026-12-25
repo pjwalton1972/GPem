@@ -126,6 +126,19 @@ adb shell input tap 312 300; sleep 1
 adb shell input tap 936 300; sleep 1
 adb shell input swipe 200 600 1000 800 800; sleep 1
 adb exec-out screencap -p > shots/h-gp2x-paint.png
+# save that, draw a second line, close GPem altogether, and load it: only the first is there
+adb shell input keyevent KEYCODE_BACK; sleep 1
+down 4; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 4
+adb shell ls -l /sdcard/GPem/states | grep "touch.gp2x.1.state"
+adb shell input tap 624 1900; sleep 1
+adb shell input swipe 200 900 1000 700 800; sleep 1
+adb exec-out screencap -p > shots/i-gp2x-more.png
+adb shell am force-stop uk.gpem
+adb shell am start -W -n uk.gpem/.MainActivity; sleep 6
+adb exec-out screencap -p > shots/j-gp2x-fresh.png
+adb shell input keyevent KEYCODE_BACK; sleep 1
+down 5; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 4
+adb exec-out screencap -p > shots/k-gp2x-loaded.png
 adb shell wm size reset; adb shell wm density reset; sleep 3
 adb shell pidof uk.gpem
 adb logcat -d | grep -E "FATAL EXCEPTION|Fatal signal" && exit 1

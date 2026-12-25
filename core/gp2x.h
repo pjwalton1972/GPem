@@ -55,6 +55,11 @@ public:
     // A loop that's only waiting may be waiting for the time, a button, or the other processor.
     u64 idleLimit() override { return 4000000 / psPerCycle_; }
 
+    // Save states. The program's own files aren't in them: it has to be on the card already.
+    enum class Load { Done, Bad, OtherFiles };
+    std::vector<u8> saveState(); // empty if nothing's running
+    Load loadState(const std::vector<u8>& d);
+
     // For Linux
     using Time = u64; // picoseconds
     static constexpr Time NEVER = ~Time(0), SECOND = 1000000000000ull;
@@ -115,6 +120,8 @@ private:
     void drawStill(int region, u32* line, u32 y);
     void blit();
     u32 fclk();
+    template <class S> void state(S& s);
+    bool sane() const; // whether a loaded state makes sense
 
     CodeWatch watch_; // before the CPUs
     std::vector<u8> ram_;

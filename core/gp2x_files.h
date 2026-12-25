@@ -9,6 +9,7 @@
 namespace gpem {
 
 void addFolder(Gp2x& g, const std::filesystem::path& folder);
+void addSaves(Gp2x& g, const std::filesystem::path& saves); // what it changed before: goes over the originals
 void addLibraries(Gp2x& g, const std::filesystem::path& folder); // GPem's own gp2x/lib
 bool saveChanges(Gp2x& g, const std::filesystem::path& saves);
 std::string cardPath(const std::filesystem::path& relative); // where a file goes on the card

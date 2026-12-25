@@ -291,6 +291,7 @@ std::shared_ptr<Linux::Memory> Linux::copyMemory(Memory& from) {
     for (const auto& [s, a] : from.areas) if (!a.physical) for (u32 p = s; p < a.end; p += PAGE) {
         const u32* e = entry(from, p, false);
         if (!e || !*e) continue;
+        if ((*e & ~(PAGE - 1)) >= Gp2x::RAM_SIZE) continue; // the program has been at its page tables
         const u32 f = newFrame();
         if (!f) { releaseMemory(m); return nullptr; }
         std::memcpy(m_.ram() + f, m_.ram() + (*e & ~(PAGE - 1)), PAGE);
@@ -414,9 +415,10 @@ NodePtr Linux::addFile(const std::string& path, std::vector<u8> data) {
     makeDir(path.substr(0, s))->children[n->name] = n;
     return n;
 }
-NodePtr Linux::addFile(const std::string& path, size_t size, std::function<std::vector<u8>()> load) {
+NodePtr Linux::addFile(const std::string& path, size_t size, std::function<std::vector<u8>()> load, bool original) {
     NodePtr n = addFile(path, std::vector<u8>{});
     n->size = size;
+    if (original) { originals_[path] = {size, load}; n->origin = path; }
     n->load = std::move(load);
     return n;
 }
@@ -467,7 +469,7 @@ s32 Linux::openFile(const std::string& path, u32 flags) {
     if (n->kind == Node::DIR && (flags & 3)) return E_ISDIR;
     if (n->kind == Node::MMUHACK) cacheUpperMemory();
     if (n->kind == Node::TOUCH) m_.touchWanted();
-    if ((flags & 0x200) && n->kind == Node::FILE) { n->load = nullptr; n->data.clear(); n->changed = true; }
+    if ((flags & 0x200) && n->kind == Node::FILE) { n->load = nullptr; n->toWrite().clear(); }
     auto f = std::make_shared<Open>();
     f->node = n;
     f->flags = flags;
@@ -525,13 +527,12 @@ s32 Linux::writeFile(Open& f, u32 va, u32 n) {
     }
     switch (f.node->kind) {
         case Node::FILE: {
-            std::vector<u8>& d = f.node->bytes();
+            std::vector<u8>& d = f.node->toWrite();
             if (f.flags & 0x400) f.at = d.size();
             if (f.at + n > 256u << 20) return E_INVAL;
             if (f.at + n > d.size()) d.resize(f.at + n);
             if (!get(va, d.data() + f.at, n)) return E_FAULT;
             f.at += n;
-            f.node->changed = true;
             f.node->time = static_cast<u32>(epoch_ + static_cast<s64>(m_.now() / Gp2x::SECOND));
             return static_cast<s32>(n);
         }
@@ -1341,8 +1342,7 @@ s32 Linux::system(u32 n, u32* a) {
             if (!f) return E_NOENT;
             const u32 size = n >= 193 && eabi_ ? a[2] : a[1];
             if (f->kind != Node::FILE || size > 256u << 20) return E_INVAL;
-            f->bytes().resize(size);
-            f->changed = true;
+            f->toWrite().resize(size);
             return 0;
         }
         case 99: case 100: case 266: { u32 b[16] = {0x4D44, 4096, 65536, 32768, 32768, 0, 0, 0, 0, 255}; return put(a[n == 266 ? 2 : 1], b, 64) ? 0 : E_FAULT; }
