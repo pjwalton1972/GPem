@@ -51,6 +51,7 @@ class SidePanel(context: Context, private val does: Does, controls: View) : Line
         setOnClickListener { act() }
     }
     private fun row(vararg views: View) = LinearLayout(context).apply {
+        isBaselineAligned = false
         for (v in views) addView(v, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(px(4), px(4), px(4), px(4)) })
     }
 
@@ -97,7 +98,7 @@ class SidePanel(context: Context, private val does: Does, controls: View) : Line
         put(speed, 8, 2)
         put(row(*cells.toTypedArray()), 0, 8)
         put(row(save, load, rewind, fast), 0)
-        put(row(button("Menu") { does.menu() }, button("Open game") { does.open() }, button("Console") { does.console() }, button("Swap screens") { does.swap() }), 0)
+        put(row(button("Menu") { does.menu() }, button("Open game") { does.open() }, button("Console") { does.console() }, button("Swap") { does.swap() }), 0)
         put(label(13f, SOFT).apply { text = "Hold Select and press:  R1 save   L1 load   \u25C0 \u25B6 slot   R2 fast   L2 rewind   Start menu" }, 8, 10)
         game.addView(all)
         game.isFocusable = false
