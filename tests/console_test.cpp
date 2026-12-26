@@ -50,14 +50,14 @@ int main(int argc, char** argv) {
     check(consoleFor("x.bin", d) == t, "known by what's in it");
     c->setButtons(0);
     for (int i = 0; i < frames; i++) { c->audio().clear(); c->runFrame(); }
-    const bool gamate = std::strcmp(t->name, "Watara Supervision") != 0, duck = !std::strcmp(t->name, "Mega Duck"); // the Duck's is set out as the Gamate's is
+    const bool gamate = std::strcmp(t->name, "Watara Supervision") != 0, duck = !std::strcmp(t->name, "Mega Duck"), lynx = !std::strcmp(t->name, "Atari Lynx"); // the Duck's is set out as the Gamate's is
     const auto box = [&](int i) { return c->frame()[static_cast<size_t>(16 * c->width() + i * (gamate ? 16 : 20) + 4)]; };
-    const u32 black = gamate ? 0x12424C : 0x121212;
+    const u32 black = lynx ? 0xFFFFFF : gamate ? 0x12424C : 0x121212;
     for (int i = 0; i < 7; i++) check(box(i) == black, ("check " + std::to_string(i)).c_str());
     check(box(7) != black, "no button");
     // Four shades along the bottom
     std::map<u32, int> shades;
-    for (int x = 0; x < 160; x++) shades[c->frame()[static_cast<size_t>(142 * c->width() + x)]]++;
+    for (int x = 0; x < 160; x++) shades[c->frame()[static_cast<size_t>((lynx ? 97 : 142) * c->width() + x)]]++;
     check(shades.size() == 4, "four shades");
     // The note, on the left louder or alone
     c->audio().clear();
@@ -70,7 +70,7 @@ int main(int argc, char** argv) {
         for (size_t s = 0; s < 2; s++) peak[s] = std::max(peak[s], std::abs(a[i + s]));
     }
     std::printf("%s: %d Hz, peaks %d %d\n", t->name, rises, peak[0], peak[1]);
-    check(std::abs(rises - (gamate && !duck ? 877 : 880)) <= 3, "the note");
+    check(std::abs(rises - (gamate && !duck && !lynx ? 877 : 880)) <= 3, "the note");
     check(gamate ? peak[0] > 3000 && peak[1] == 0 : std::abs(peak[1] - peak[0] * 2) < 60 && peak[1] > 1000, "how loud, and on which side");
     // States
     const std::vector<u8> s = c->saveState();
@@ -97,12 +97,13 @@ int main(int argc, char** argv) {
     }
     check(all.size() == 100 && w.length() == 99, "one state in three frames");
     std::printf("rewind: %zu bytes a second\n", w.size() / 5);
-    check(w.size() < all[0].size() * 10, "and they're small");
+    check(w.size() < all[0].size() * (lynx ? 20 : 10), "and they're small");
     for (size_t i = all.size(); i-- > 0;) if (const std::vector<u8> x = w.back(); x != all[i] || again->loadState(x) != Console::Load::Done) { check(false, "back"); break; }
     check(w.back() == all[0], "and stops at the first");
-    Rewind little(20000);
+    const size_t most = lynx ? 300000 : 20000;
+    Rewind little(most);
     for (const auto& x : all) little.add(x);
-    check(little.size() <= 20000 && little.length() > 0 && little.back() == all.back(), "no more than it may keep");
+    check(little.size() <= most && little.length() > 0 && little.back() == all.back(), "no more than it may keep");
     std::vector<u8> shorter(all[0].begin(), all[0].begin() + 1000); // states can change size
     Rewind odd;
     odd.add(shorter); odd.add(all[0]); odd.add(shorter);

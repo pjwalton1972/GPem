@@ -368,6 +368,7 @@ class MainActivity : Activity() {
         screen.dots(w, h)
         screen.fit = runCatching { Fit.valueOf(prefs.getString(own("fit"), prefs.getString("fit", ""))!!) }.getOrDefault(Fit.SHARP)
         controls.has = buttons
+        controls.names = system?.names ?: emptyMap()
     }
 
     private fun machine() = system?.name ?: ""
@@ -1034,7 +1035,7 @@ class MainActivity : Activity() {
     }
     private fun keepLayout() = prefs.edit().putString(if (justThisGame()) forGame() else own("buttons"), layout.entries.joinToString(" ") { "${it.key.name}:${it.value}" } + " ").apply()
 
-    private fun nameOf(bit: Int) = BUTTONS.firstOrNull { it.second == bit }?.first ?: "Nothing"
+    private fun nameOf(bit: Int) = system?.names?.get(bit) ?: BUTTONS.firstOrNull { it.second == bit }?.first ?: "Nothing"
     private fun chooseButtons(select: Int = 0) {
         readLayout()
         val rows = Pad.entries.map { p -> Row("${p.label}:  ${nameOf(layout[p] ?: 0)}") { chooseFor(p) } }.toMutableList()
@@ -1055,7 +1056,7 @@ class MainActivity : Activity() {
         val now = layout[p] ?: 0
         val all = listOf("Nothing" to 0) + BUTTONS.filter { it.second and has() != 0 }
         panelBack = { chooseButtons(p.ordinal) }
-        showPanel("${p.label} is", "", all.map { (name, bit) -> Row((if (bit == now) "\u2713 " else "") + name) { layout = layout + (p to bit); keepLayout(); chooseButtons(p.ordinal) } }, all.indexOfFirst { it.second == now })
+        showPanel("${p.label} is", "", all.map { (name, bit) -> Row((if (bit == now) "\u2713 " else "") + if (bit == 0) name else nameOf(bit)) { layout = layout + (p to bit); keepLayout(); chooseButtons(p.ordinal) } }, all.indexOfFirst { it.second == now })
     }
 
     private fun keyFor(code: Int): Int = when (code) {

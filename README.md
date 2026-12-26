@@ -4,6 +4,7 @@ An emulator for lots of consoles, for Android, Windows, macOS and Linux, startin
 
 | Console | | Files |
 |---|---|---|
+| Atari Lynx | 1989 | `.lnx`, `.lyx`, `.o` |
 | Bit Corporation Gamate | 1990 | `.gam`, `.bin` |
 | Watara Supervision | 1992 | `.sv`, `.bin` |
 | Mega Duck, or Cougar Boy | 1993 | `.duck`, `.md1`, `.md2`, `.bin` |
@@ -128,10 +129,13 @@ Exact memory timing (instructions and caches are timed, memory speeds are estima
 through the SDK's own library; USB calls answer "not connected".
 
 The Supervision, Gamate and Mega Duck have been tried with our own test cartridges, and programs made with cc65 and GBDK, and not much else yet.
+The Lynx's sprites are the same, dot for dot, as Handy's on tens of thousands of made-up ones. Games that are played with it on its side are turned upright.
+Its link cable isn't there, nor saving to a cartridge's memory (which only homebrew has). Its option buttons are L and R, and Pause is Start.
 The Mega Duck's processor, timing and sound pass all of Blargg's tests for the Game Boy, which it nearly is. The Supervision's link cable isn't there.
 
 ## Credits
 
+The Lynx follows Epyx and Atari's own documents, as Keith Wilkins' Handy (zlib licence) and MAME worked them out in practice.
 What's known of the Supervision and Gamate comes from Kevin Horton, Peter Trauner, Groepaz and MAME's drivers for them;
 and of the Mega Duck, from GBDK-2020's authors and MAME.
 Register layout and pin wiring were checked against MAME's GP32 driver and SmartMedia device

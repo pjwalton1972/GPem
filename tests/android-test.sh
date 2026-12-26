@@ -20,8 +20,8 @@ sleep 4
 adb exec-out screencap -p > shots/2-consoles.png
 down() { for i in $(seq $1); do adb shell input keyevent KEYCODE_DPAD_DOWN; done; }
 up() { for i in $(seq $1); do adb shell input keyevent KEYCODE_DPAD_UP; done; }
-# the consoles, oldest first: Gamate, Supervision, Mega Duck, GP32, GP2X
-down 3; adb shell input keyevent KEYCODE_BUTTON_A; sleep 2
+# the consoles, oldest first: Lynx, Gamate, Supervision, Mega Duck, GP32, GP2X
+down 4; adb shell input keyevent KEYCODE_BUTTON_A; sleep 2
 adb exec-out screencap -p > shots/2-no-firmware.png
 # its menu came up, at Console. Find its games folder, from the list of storage, and use it
 down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1
@@ -181,7 +181,7 @@ adb exec-out screencap -p > shots/m1-gamate-nothing.png
 adb shell input keyevent KEYCODE_BACK; sleep 1
 adb exec-out screencap -p > shots/m2-gamate-dark.png
 adb shell input keyevent KEYCODE_BACK; sleep 1
-down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; up 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 14 # the GP2X
+down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; up 2; adb shell input keyevent KEYCODE_BUTTON_A; sleep 14 # the GP2X
 adb exec-out screencap -p > shots/m3-gp2x-chosen.png
 adb shell input keyevent KEYCODE_BACK; sleep 3
 adb exec-out screencap -p > shots/n-menu.png
@@ -230,6 +230,11 @@ adb exec-out screencap -p > shots/r-gamate.png
 adb push tests/consoles/megaduck.duck /sdcard/KilobyteConsole/megaduck.duck
 adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/KilobyteConsole/megaduck.duck -t application/octet-stream -n uk.kilobyte.console/.MainActivity; sleep 5
 adb exec-out screencap -p > shots/r2-megaduck.png
+adb push tests/consoles/lynx.lnx /sdcard/KilobyteConsole/lynx.lnx
+adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/KilobyteConsole/lynx.lnx -t application/octet-stream -n uk.kilobyte.console/.MainActivity; sleep 5
+adb exec-out screencap -p > shots/r3-lynx.png
+adb shell input tap 624 1900; sleep 2
+adb exec-out screencap -p > shots/r4-lynx-touch.png
 adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/KilobyteConsole/cart.zip -t application/zip -n uk.kilobyte.console/.MainActivity; sleep 5
 adb shell ls $S | grep "supervision.Watara Supervision.left.state" # where it was left, for next time
 adb shell input keyevent KEYCODE_BACK; sleep 1

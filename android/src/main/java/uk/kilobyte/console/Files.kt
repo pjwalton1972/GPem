@@ -233,6 +233,9 @@ class Machine(val name: String, val extensions: List<String>, val about: String,
         else -> false
     }
 
+    /** What it calls its buttons, where that isn't what we do. */
+    val names = if (name == "Atari Lynx") mapOf(Gp.L to "Option 1", Gp.R to "Option 2", Gp.START to "Pause") else emptyMap()
+
     companion object {
         val GP32 = Machine("GP32", listOf(".smc", ".fxe", ".gxb"), "GamePark, 2001", "", false)
         val GP2X = Machine("GP2X", listOf(".gpe"), "GamePark Holdings, 2005", "None needed: Kilobyte Console stands in for its Linux", false)

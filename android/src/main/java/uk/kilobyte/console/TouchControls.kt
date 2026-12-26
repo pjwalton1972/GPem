@@ -45,6 +45,9 @@ class TouchControls(
     var shown = true
         set(v) { if (field != v) { field = v; press(0); invalidate() } }
 
+    /** What the console calls its buttons, where it isn't what's here. */
+    var names = mapOf<Int, String>()
+        set(v) { if (field != v) { field = v; arrange(lastArea, lastPicture) } }
     /** Which buttons the console has. */
     var has = 0x3FF
         set(v) { if (field != v) { field = v; press(0); arrange(lastArea, lastPicture) } }
@@ -100,10 +103,10 @@ class TouchControls(
         val selectX = if (portrait) mid - pillW - m / 2 else l + padR - pillW / 2
         val startX = if (portrait) mid + m / 2 else bx - pillW / 2
         keys = listOf(
-            Key("L", Gp.L, RectF(l, top, l + u * 1.7f, top + shoulderH), false),
-            Key("R", Gp.R, RectF(r - u * 1.7f, top, r, top + shoulderH), false),
+            Key(names[Gp.L]?.uppercase() ?: "L", Gp.L, RectF(l, top, l + u * 1.7f, top + shoulderH), false),
+            Key(names[Gp.R]?.uppercase() ?: "R", Gp.R, RectF(r - u * 1.7f, top, r, top + shoulderH), false),
             Key("SELECT", Gp.SELECT, RectF(selectX, py, selectX + pillW, py + pillH), false),
-            Key("START", Gp.START, RectF(startX, py, startX + pillW, py + pillH), false),
+            Key(names[Gp.START]?.uppercase() ?: "START", Gp.START, RectF(startX, py, startX + pillW, py + pillH), false),
         ).filter { has and it.bit != 0 } + face
         val s = 40 * dp
         if (portrait) menuBox.set(mid - s / 2, top, mid + s / 2, top + s)

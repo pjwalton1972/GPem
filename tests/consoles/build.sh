@@ -17,3 +17,5 @@ for l in open("/tmp/megaduck.ihx"):
 for i in range(1, 4): d[i * 0x4000] = 0xA0 + i
 open("megaduck.duck", "wb").write(d)
 PY
+# and cc65's C, for the Lynx
+cl65 -t lynx -O -o lynx.lnx lynx.c && rm -f lynx.o
