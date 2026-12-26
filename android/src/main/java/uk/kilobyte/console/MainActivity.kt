@@ -426,7 +426,8 @@ class MainActivity : Activity() {
 
     private fun insertGp2x(item: Item, again: Boolean = false, resume: Boolean = false, then: () -> Unit = { closePanel() }) {
         val before = if (again) "" else leaving()
-        if (item.kind == Kind.MENU && folders.knownGp2x() == null) { panelBack = {}; showPanel("GP2X", "Looking for GP2X programs on this device...", emptyList()) }
+        val looking = item.kind == Kind.MENU && folders.knownGp2x() == null
+        if (looking) { panelBack = {}; showPanel("GP2X", "Looking for GP2X programs on this device...", emptyList()) }
         busy = true
         updateRunning()
         thread {
@@ -453,6 +454,7 @@ class MainActivity : Activity() {
                 reshape()
                 remember(item)
                 left(before)
+                if (looking) closePanel()
                 if (ok) { then(); if (resume) carryOn() else forgetPlace() } else finished()
                 updateRunning()
             }
@@ -581,7 +583,7 @@ class MainActivity : Activity() {
             val on = prefs.getBoolean(key, default)
             rows += Row("$title: ${if (on) "on" else "off"}", detail) { prefs.edit().putBoolean(key, !on).apply(); changed(); again() }
         }
-        rows += Row(if (card.isEmpty()) "Close menu" else "Back to $card") { closePanel() }
+        rows += Row(if (card.isEmpty() || gp2x?.kind == Kind.MENU) "Close menu" else "Back to $card") { closePanel() }
         rows += Row("Console: ${machine()}", "Change to another") { chooseConsole() }
         rows += Row("Open game", "${machine()} games, and where to find them") { browse(gamesFolder()) }
         toResume()?.let { i -> rows += Row("Resume ${i.name.substringBeforeLast('.')}", "From where you left it") { insert(i, true) } }
