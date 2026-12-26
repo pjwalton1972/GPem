@@ -247,6 +247,21 @@ adb exec-out screencap -p > shots/t1-gamate-started.png
 adb shell input keyevent KEYCODE_BACK; sleep 1
 down 3; adb shell input keyevent KEYCODE_BUTTON_A; sleep 5
 adb exec-out screencap -p > shots/t2-gamate-resumed.png
+# a second screen comes: the game stays on the bigger, and the other has its slots, with a picture of one saved; its menu; swapped; and gone again
+adb shell settings put global overlay_display_devices 1240x1080/360; sleep 5
+other=$(adb shell dumpsys SurfaceFlinger --display-id | grep -i overlay | grep -o "[0-9]\{6,\}" | head -1)
+adb shell dumpsys SurfaceFlinger --display-id
+both() { adb exec-out screencap -p > shots/$1.png; [ -z "$other" ] || adb exec-out screencap -p -d $other > shots/$1-other.png; }
+both u1-two-screens
+with KEYCODE_BUTTON_R1 150
+adb shell ls /sdcard/KilobyteConsole/states | grep "tester.Gamate.*png"
+both u2-slot
+adb shell input keyevent KEYCODE_BACK; sleep 1
+both u3-menu
+down 8; adb shell input keyevent KEYCODE_BUTTON_A; sleep 3; adb shell input keyevent KEYCODE_BACK; sleep 2
+both u4-swapped
+adb shell settings delete global overlay_display_devices; sleep 4
+adb exec-out screencap -p > shots/u5-one-again.png
 [ -z "$(adb shell ls $S | grep 'tester.Gamate.left')" ]
 adb shell pidof uk.kilobyte.console
 adb logcat -d | grep -E "FATAL EXCEPTION|Fatal signal" && exit 1

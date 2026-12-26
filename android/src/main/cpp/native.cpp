@@ -537,6 +537,18 @@ JNI(jstring, missingFiles)(JNIEnv* env, jobject) {
     return env->NewStringUTF(s.c_str());
 }
 
+// What's on its screen: the width, the height, and then the dots
+JNI(jintArray, picture)(JNIEnv* env, jobject) {
+    Engine& e = engine();
+    Engine::Picture p;
+    { std::lock_guard<std::mutex> l(e.machine); p = e.picture(); }
+    std::vector<jint> v = {p.w, p.h};
+    for (u32 c : p.dots) v.push_back(static_cast<jint>(c | 0xFF000000u));
+    jintArray a = env->NewIntArray(static_cast<jsize>(v.size()));
+    env->SetIntArrayRegion(a, 0, static_cast<jsize>(v.size()), v.data());
+    return a;
+}
+
 JNI(jboolean, saveState)(JNIEnv* env, jobject, jstring path) {
     Engine& e = engine();
     std::vector<u8> d;

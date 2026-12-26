@@ -92,7 +92,8 @@ On a Mac, if it won't open: System Settings, Privacy & Security, Open Anyway. On
 Every push to `main` builds `KilobyteConsole.apk` and puts it on the repo's `latest` release.
 It works as Kilobyte does. Console, in the menu, changes to another one and shows its settings, including any BIOS it needs. Open game lists that
 console's games and no others: find the folder they're in, and press X (or the button) to make it that console's games folder. Resume goes back to its
-last game, where you left it. A game opened from another app, or a file manager, goes to its console by itself. Everything is kept in a `KilobyteConsole` folder. Saves are kept in its `saves`, and save states (five for each game) in `states`. A `GPem` folder from before the change of name is renamed, with everything in it. Back opens the menu.
+last game, where you left it. With two screens, the game is on
+the bigger one, and the other has its save slots with pictures, the menu and the touch controls. A game opened from another app, or a file manager, goes to its console by itself. Everything is kept in a `KilobyteConsole` folder. Saves are kept in its `saves`, and save states (five for each game) in `states`. A `GPem` folder from before the change of name is renamed, with everything in it. Back opens the menu.
 
 ## Building
 

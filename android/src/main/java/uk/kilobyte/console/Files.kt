@@ -3,6 +3,8 @@
 package uk.kilobyte.console
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Environment
 import java.io.File
 import java.io.IOException
@@ -23,6 +25,27 @@ class Folders(private val context: Context) {
     fun state(card: String, slot: Int) = File(states, "$card.$slot.state")
     /** Where a game was left, to carry on from. */
     fun left(card: String) = File(states, "$card.left.state")
+
+    /** The picture that goes with a state. */
+    fun pictureOf(state: File) = File(state.path.removeSuffix(".state") + ".png")
+    private val pictures = HashMap<String, Picture>()
+    fun picture(state: File): Picture? {
+        val f = pictureOf(state)
+        val at = f.lastModified()
+        if (at == 0L || !state.exists()) return null
+        pictures[f.path]?.let { if (it.at == at) return it }
+        val b = BitmapFactory.decodeFile(f.path) ?: return null
+        if (pictures.size > 30) pictures.clear()
+        return Picture(b, at).also { pictures[f.path] = it }
+    }
+    /** Saves what's on the screen with a state. It isn't a failure if it can't. */
+    fun savePicture(state: File) {
+        runCatching {
+            val p = Native.picture()
+            val b = Bitmap.createBitmap(p, 2, p[0], p[0], p[1], Bitmap.Config.ARGB_8888)
+            pictureOf(state).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
 
     fun make() {
         // This was GPem at first, with a folder of that name: carry on with it.
@@ -195,6 +218,8 @@ class Folders(private val context: Context) {
 }
 
 private val CARD_FOLDERS = setOf("GAME", "GPMM", "GPETC", "GPSYS", "MP3")
+
+class Picture(val bitmap: Bitmap, val at: Long)
 
 /** A console. */
 class Machine(val name: String, val extensions: List<String>, val about: String, val bios: String, val cartridges: Boolean) {

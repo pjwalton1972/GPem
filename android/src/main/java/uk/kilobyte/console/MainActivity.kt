@@ -20,6 +20,9 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.util.DisplayMetrics
+import android.view.Display
+import android.view.ViewGroup
 import android.view.Gravity
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -38,6 +41,7 @@ import java.util.Locale
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
+import kotlin.math.hypot
 
 @Suppress("DEPRECATION") // the flags work on every version we support
 fun hideSystemUi(w: Window) {
@@ -46,7 +50,7 @@ fun hideSystemUi(w: Window) {
         View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
 }
 
-private const val SLOTS = 5
+const val SLOTS = 5
 
 class MainActivity : Activity() {
     private lateinit var prefs: SharedPreferences
@@ -58,6 +62,9 @@ class MainActivity : Activity() {
     private var canRecompile = false
     private lateinit var speed: TextView
     private lateinit var empty: TextView
+    private lateinit var side: SidePanel      // for the other screen, when there are two
+    private lateinit var gameBox: FrameLayout // the game's screen then
+    private lateinit var sideBox: FrameLayout // and the other
     private val handler = Handler(Looper.getMainLooper())
 
     private var second: SecondScreen? = null
@@ -109,17 +116,15 @@ class MainActivity : Activity() {
         empty = TextView(this).apply { setTextColor(0xFFAEB9D0.toInt()); textSize = 18f; gravity = Gravity.CENTER; visibility = View.GONE }
         panel = ListPanel(this) { panelBack() }
         panel.visibility = View.GONE
-        val all = FrameLayout.LayoutParams.MATCH_PARENT
-        root.addView(screen, FrameLayout.LayoutParams(all, all))
-        root.addView(empty, FrameLayout.LayoutParams(all, all))
-        root.addView(controls, FrameLayout.LayoutParams(all, all))
-        root.addView(speed, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
-        root.addView(panel, FrameLayout.LayoutParams(all, all))
+        side = SidePanel(this, does, controls)
+        gameBox = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        sideBox = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        oneScreen()
+        controls.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> arrange() }
         root.setOnApplyWindowInsetsListener { _, insets ->
             val c = insets.displayCutout
-            screen.safe = if (c == null) Rect() else Rect(c.safeInsetLeft, c.safeInsetTop, c.safeInsetRight, c.safeInsetBottom)
-            panel.setPadding(screen.safe.left, screen.safe.top, screen.safe.right, screen.safe.bottom)
-            arrange()
+            cutout = if (c == null) Rect() else Rect(c.safeInsetLeft, c.safeInsetTop, c.safeInsetRight, c.safeInsetBottom)
+            keepClear()
             insets
         }
         // Something must hold the focus even in touch mode, or Android swallows the first
@@ -137,6 +142,18 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == Intent.ACTION_VIEW) { pendingOpen = intent; if (started && resumed) openPending() }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        displays().registerDisplayListener(displayListener, handler)
+    }
+
+    override fun onStop() {
+        displays().unregisterDisplayListener(displayListener)
+        handler.removeCallbacks(screenCheck)
+        if (second != null) oneScreen() // the other screen is someone else's now
+        super.onStop()
     }
 
     override fun onResume() {
@@ -176,6 +193,7 @@ class MainActivity : Activity() {
             handler.postDelayed(this, 1000)
             speed.visibility = if (prefs.getBoolean("speed", false) && panel.visibility != View.VISIBLE) View.VISIBLE else View.GONE
             speed.text = speedText()
+            tellSide()
             // Games write to the card as you play: keep up with them, off the main thread.
             if (started && ++n % 10 == 0) thread { Native.save() }
             Native.takeNews().let { if (it.isNotEmpty()) { toast(it); listen(true) } }
@@ -570,6 +588,7 @@ class MainActivity : Activity() {
         shows++
         panel.visibility = View.GONE
         updateRunning()
+        tellSide()
     }
 
     private fun openMenu(select: Int = 0) {
@@ -598,7 +617,7 @@ class MainActivity : Activity() {
             prefs.edit().putString(own("fit"), screen.fit.name).apply()
             again()
         }
-        if (otherDisplay() != null) toggle("Game on the second screen", "second", false) { placeScreen() }
+        if (second != null) rows += Row("Swap screens", "The game on the other one, and this on the game's") { swapScreens(); again() }
         rows += Row("Touch controls: " + mapOf("auto" to "automatic", "on" to "always", "off" to "never")[touch], "Automatic hides them while you use real buttons") {
             prefs.edit().putString("touch", mapOf("auto" to "on", "on" to "off", "off" to "auto")[touch]).apply()
             updateControls()
@@ -637,6 +656,8 @@ class MainActivity : Activity() {
     private fun canSave() = switchedOn && card.isNotEmpty() && (gp2x == null || Native.gp2xRunning())
     private fun whyNot(r: Int) = if (r == -1) "That was saved with a GamePark firmware that isn't installed now" else if (r == -3) (if (cart != null) "That's from another version of this game" else "The program's own files aren't the ones it was saved with") else "That state is damaged, or from another version of Kilobyte Console"
 
+    private fun saveTo(f: File) = Native.saveState(f.path).also { if (it) folders.savePicture(f) }
+
     /** Saves or loads the chosen slot, without the menu. */
     private fun quickState(saving: Boolean) {
         if (card.isEmpty() || (saving && !canSave())) { quickToast("There's nothing to save"); return }
@@ -644,7 +665,7 @@ class MainActivity : Activity() {
         val f = folders.state(stateName(), slot)
         if (!saving && !f.exists()) { quickToast("Slot $slot is empty"); return }
         stateJob {
-            val r = if (saving) (if (Native.saveState(f.path)) 0 else -9) else Native.loadState(f.path);
+            val r = if (saving) (if (saveTo(f)) 0 else -9) else Native.loadState(f.path);
             {
                 if (r >= 0 && !saving) { usingOriginal = r == 1; told = false }
                 quickToast(if (r == -9) "Couldn't save: is the storage full?" else if (r < 0) whyNot(r) else if (saving) "Saved in slot $slot" else "Loaded slot $slot")
@@ -694,8 +715,9 @@ class MainActivity : Activity() {
         val newest = slots.indices.filter { slots[it].exists() }.maxByOrNull { slots[it].lastModified() }
         val rows = slots.mapIndexed { i, f ->
             val used = if (f.exists()) DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(f.lastModified())) else "Empty"
-            Row("Slot ${i + 1}", used) {
-                if (saving) stateJob { val ok = Native.saveState(f.path); { if (ok) closePanel(); toast(if (ok) "Saved in slot ${i + 1}" else "Couldn't save: is the storage full?") } }
+            Row("Slot ${i + 1}", used, folders.picture(f)) {
+                prefs.edit().putInt("slot", i + 1).apply()
+                if (saving) stateJob { val ok = saveTo(f); { if (ok) closePanel(); toast(if (ok) "Saved in slot ${i + 1}" else "Couldn't save: is the storage full?") } }
                 else if (!f.exists()) panel.setNote("Slot ${i + 1} is empty")
                 else stateJob {
                     val r = Native.loadState(f.path);
@@ -718,7 +740,7 @@ class MainActivity : Activity() {
         updateRunning()
         thread {
             val then = work()
-            runOnUiThread { busy = false; then(); updateRunning() }
+            runOnUiThread { busy = false; then(); updateRunning(); tellSide() }
         }
     }
 
@@ -785,36 +807,118 @@ class MainActivity : Activity() {
 
     // ------------------------------------------------------------ screens and controls
 
-    private fun otherDisplay() = (getSystemService(Context.DISPLAY_SERVICE) as DisplayManager)
-        .getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).firstOrNull()
+    // Two screens work as in Kilobyte: the game on the bigger one, and everything else on the other, unless they're swapped.
 
-    /** Puts the picture on whichever screen is chosen. */
-    private fun placeScreen() {
-        val display = if (prefs.getBoolean("second", false)) otherDisplay() else null
-        if (display == null) {
-            if (second != null) {
-                (screen.parent as? FrameLayout)?.removeView(screen)
-                second?.dismiss()
-                second = null
-                root.addView(screen, 0, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-                screen.onTouch = null
-            }
-            return
-        }
-        if (second?.isShowing == true && second?.display?.displayId == display.displayId) return
-        (screen.parent as? FrameLayout)?.removeView(screen)
+    private fun displays() = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+    @Suppress("DEPRECATION") private fun ourDisplay() = windowManager.defaultDisplay
+    private fun otherDisplay(): Display? {
+        val mine = ourDisplay().displayId
+        fun usable(d: Display) = d.displayId != mine && d.state != Display.STATE_OFF
+        return displays().getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION).firstOrNull(::usable)
+            ?: displays().displays.firstOrNull { usable(it) && it.flags and Display.FLAG_PRIVATE == 0 }
+    }
+    /** From corner to corner. */
+    private fun inches(d: Display): Float {
+        val m = DisplayMetrics()
+        @Suppress("DEPRECATION") d.getRealMetrics(m)
+        return hypot(m.widthPixels / m.xdpi, m.heightPixels / m.ydpi)
+    }
+
+    // After sleep, the second screen comes on a little after the first.
+    private val screenCheck = Runnable { if (!isFinishing) placeScreen() }
+    private val displayListener = object : DisplayManager.DisplayListener {
+        private fun look() { handler.removeCallbacks(screenCheck); handler.postDelayed(screenCheck, 300) }
+        override fun onDisplayAdded(displayId: Int) = look()
+        override fun onDisplayRemoved(displayId: Int) = look()
+        override fun onDisplayChanged(displayId: Int) = look()
+    }
+
+    private fun apart() {
         second?.dismiss()
-        val holder = FrameLayout(this).apply { setBackgroundColor(Color.BLACK); addView(screen) }
-        val s = SecondScreen(this, display, holder, ::dispatchKeyEvent, ::dispatchGenericMotionEvent)
-        try {
-            s.show()
-            second = s
-            screen.onTouch = { x, y, down -> touchGame(x, y, down) }
-        } catch (e: WindowManager.InvalidDisplayException) {
-            holder.removeView(screen)
-            second = null
-            root.addView(screen, 0)
+        second = null
+        for (v in listOf(screen, empty, controls, speed, panel, side, gameBox, sideBox)) (v.parent as? ViewGroup)?.removeView(v)
+    }
+    private val whole get() = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+    private val atTop get() = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+
+    private fun oneScreen() {
+        apart()
+        root.addView(screen, whole)
+        root.addView(empty, whole)
+        root.addView(controls, whole)
+        root.addView(speed, atTop)
+        root.addView(panel, whole)
+        screen.onTouch = null
+        keepClear()
+        updateControls()
+    }
+
+    /** Puts everything where it goes for the screens there are now. */
+    private fun placeScreen() {
+        val display = otherDisplay()
+        if (display == null) { if (second != null) oneScreen(); return }
+        if (second?.isShowing == true && second?.display?.displayId == display.displayId) return
+        val gameThere = prefs.getBoolean("swapScreens", false) != (inches(display) > inches(ourDisplay()) * 1.2f)
+        apart()
+        gameBox.addView(screen, whole)
+        gameBox.addView(empty, whole)
+        gameBox.addView(speed, atTop)
+        side.hold(controls)
+        sideBox.addView(side, whole)
+        sideBox.addView(panel, whole)
+        root.addView(if (gameThere) sideBox else gameBox, whole)
+        val s = SecondScreen(this, display, if (gameThere) gameBox else sideBox, ::dispatchKeyEvent, ::dispatchGenericMotionEvent)
+        try { s.show() } catch (e: WindowManager.InvalidDisplayException) { oneScreen(); return }
+        second = s
+        screen.onTouch = { x, y, down -> touchGame(x, y, down) }
+        // With no buttons of its own (a phone on a television, say), it needs the touch ones
+        sideControls = prefs.getString("touch", "auto").let { it == "on" || it != "off" && !hasButtons() }
+        keepClear()
+        updateControls()
+        tellSide()
+    }
+    private fun hasButtons() = InputDevice.getDeviceIds().any { id -> InputDevice.getDevice(id)?.supportsSource(InputDevice.SOURCE_GAMEPAD) == true }
+
+    private fun swapScreens() {
+        prefs.edit().putBoolean("swapScreens", !prefs.getBoolean("swapScreens", false)).apply()
+        releaseAll()
+        apart()
+        placeScreen()
+    }
+
+    /** Keeps things clear of a camera hole, on the screen that has one. */
+    private var cutout = Rect()
+    private fun keepClear() {
+        fun on(v: View) = if (v.parent === root || v.parent?.parent === root) cutout else Rect()
+        screen.safe = on(screen)
+        for (v in listOf<View>(panel, side)) on(v).let { v.setPadding(it.left, it.top, it.right, it.bottom) }
+        arrange()
+    }
+
+    private var sideControls = false // the touch controls are showing there
+    private val does = object : SidePanel.Does {
+        // While the menu is over it, none of this can be reached
+        override fun slot(n: Int) { prefs.edit().putInt("slot", n).apply(); tellSide() }
+        override fun save() = shortcut(Shortcuts.Act.SAVE, true)
+        override fun load() = shortcut(Shortcuts.Act.LOAD, true)
+        override fun rewind(on: Boolean) = shortcut(Shortcuts.Act.REWIND, on)
+        override fun fast() { menuFast = !menuFast; sendButtons(); tellSide() }
+        override fun menu() = openMenu()
+        override fun open() { if (system != null) { openMenu(2); browse(gamesFolder()) } }
+        override fun console() { openMenu(1); chooseConsole() }
+        override fun swap() = swapScreens()
+        override fun tab(controls: Boolean) { sideControls = controls; updateControls() }
+    }
+
+    private fun tellSide() {
+        val s = system
+        if (second == null || s == null) return
+        val name = if (card.isEmpty()) s.name else card
+        val slots = if (card.isEmpty()) emptyList() else (1..SLOTS).map { n ->
+            val f = folders.state(stateName(), n)
+            Slot(folders.picture(f), if (f.exists()) DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(f.lastModified())) else "Empty")
         }
+        side.tell(name, (if (card.isEmpty()) "" else s.name + ", ") + s.about, if (switchedOn) speedText() else "Nothing in it. Open game has your games", slots, prefs.getInt("slot", 1), cart != null, menuFast)
     }
 
     /** Touches on the picture go to the GP2X's touchscreen. Returns whether the program uses it. */
@@ -827,13 +931,16 @@ class MainActivity : Activity() {
     }
 
     private fun arrange() {
-        if (!::controls.isInitialized || !::screen.isInitialized || root.width == 0) return
-        val s = screen.safe
-        controls.arrange(Rect(s.left, s.top, root.width - s.right, root.height - s.bottom), if (second == null) screen.picture else Rect())
+        if (!::controls.isInitialized || !::screen.isInitialized) return
+        if (second != null) controls.arrange(Rect(0, 0, controls.width, controls.height), Rect())
+        else if (root.width > 0) { val s = cutout; controls.arrange(Rect(s.left, s.top, root.width - s.right, root.height - s.bottom), screen.picture) }
+        val p = screen.picture // the words go where the picture would
+        if (!p.isEmpty) empty.setPadding(p.left, p.top, maxOf(0, screen.width - p.right), maxOf(0, screen.height - p.bottom))
     }
 
     private fun updateControls() {
-        controls.shown = when (prefs.getString("touch", "auto")) { "on" -> true; "off" -> false; else -> !padSeen }
+        side.show(sideControls)
+        controls.shown = second != null || when (prefs.getString("touch", "auto")) { "on" -> true; "off" -> false; else -> !padSeen }
     }
 
     private fun usedPad() {
@@ -879,6 +986,7 @@ class MainActivity : Activity() {
             Shortcuts.Act.SLOT_DOWN, Shortcuts.Act.SLOT_UP -> {
                 val slot = (prefs.getInt("slot", 1) + (if (a == Shortcuts.Act.SLOT_UP) 0 else SLOTS - 2)) % SLOTS + 1
                 prefs.edit().putInt("slot", slot).apply()
+                tellSide()
                 quickToast("Slot $slot" + if (card.isNotEmpty() && !folders.state(stateName(), slot).exists()) ", empty" else "")
             }
             Shortcuts.Act.FAST -> { heldFast = down; sendButtons() }

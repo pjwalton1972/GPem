@@ -26,7 +26,7 @@ What every console here does the same way. New ones follow these from the start.
 ## Screens
 
 5. **A second screen is for what helps**: settings, save slots with pictures, about the game, what the buttons do, touch controls.
-   With one screen it's all in the menu; nothing needs two.
+   With one screen it's all in the menu; nothing needs two. As in Kilobyte, the game goes on the bigger screen, and they can be swapped.
 6. **A true picture first**: the right shape, and the console's own colours. LCD effects and other palettes are options.
    Where a console is turned on its side, the picture and the controls turn.
 
@@ -44,5 +44,5 @@ What every console here does the same way. New ones follow these from the start.
 11. **Full speed on modest devices.** The Retroid Pocket Duo is the one to measure by.
 12. **No commercial games, firmware or ROMs here**, nor ways around their protection.
 
-Not there yet: changing the buttons (2), most of the second screen (5), LCD effects and palettes (6), rewind on the GP32 and GP2X,
+Not there yet: changing the buttons (2), LCD effects and palettes (6), rewind on the GP32 and GP2X,
 whose memory is too large to keep that often.

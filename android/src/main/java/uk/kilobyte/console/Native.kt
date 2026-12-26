@@ -41,6 +41,8 @@ object Native {
     /** The last few lines a GP2X program printed. */
     external fun lastWords(): String
     external fun missingFiles(): String
+    /** What's on its screen: the width, the height, and then the dots. */
+    external fun picture(): IntArray
     external fun saveState(path: String): Boolean
     /** 0 or 1: loaded, on GPem's firmware or the original; -1 needs another firmware; -2 no good; -3 for another game. */
     external fun loadState(path: String): Int

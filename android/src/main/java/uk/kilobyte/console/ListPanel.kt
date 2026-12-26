@@ -10,11 +10,12 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 
-class Row(val title: String, val detail: String = "", val action: () -> Unit)
+class Row(val title: String, val detail: String = "", val picture: Picture? = null, val action: () -> Unit)
 
 /** The menu and the file browser: one list, worked by touch or by the handheld's buttons. */
 @SuppressLint("ViewConstructor")
@@ -35,16 +36,20 @@ class ListPanel(context: Context, private val onBack: () -> Unit) : LinearLayout
         override fun getItemId(position: Int) = position.toLong()
         override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
             val v = convertView as? LinearLayout ?: LinearLayout(context).apply {
-                orientation = VERTICAL
                 gravity = Gravity.CENTER_VERTICAL
                 minimumHeight = px(52)
                 setPadding(px(16), px(8), px(16), px(8))
-                addView(TextView(context).apply { textSize = 17f; setTextColor(Color.WHITE) })
-                addView(TextView(context).apply { textSize = 13f; setTextColor(0xFFAEB9D0.toInt()) })
+                addView(ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }, LayoutParams(px(96), px(72)).apply { rightMargin = px(14) })
+                val words = LinearLayout(context).apply { orientation = VERTICAL }
+                addView(words, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+                words.addView(TextView(context).apply { textSize = 17f; setTextColor(Color.WHITE) })
+                words.addView(TextView(context).apply { textSize = 13f; setTextColor(0xFFAEB9D0.toInt()) })
             }
             val r = rows[position]
-            (v.getChildAt(0) as TextView).text = r.title
-            (v.getChildAt(1) as TextView).apply { text = r.detail; visibility = if (r.detail.isEmpty()) GONE else VISIBLE }
+            (v.getChildAt(0) as ImageView).apply { setImageBitmap(r.picture?.bitmap); visibility = if (r.picture == null) GONE else VISIBLE }
+            val words = v.getChildAt(1) as LinearLayout
+            (words.getChildAt(0) as TextView).text = r.title
+            (words.getChildAt(1) as TextView).apply { text = r.detail; visibility = if (r.detail.isEmpty()) GONE else VISIBLE }
             v.background = GradientDrawable().apply {
                 cornerRadius = 10 * dp
                 setColor(if (position == selected) 0xFF2F4A86.toInt() else Color.TRANSPARENT)
