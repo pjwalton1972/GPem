@@ -84,7 +84,7 @@ Commercial games need GamePark's own firmware.
 
 ## Windows, macOS and Linux
 
-Each change to the core or desktop app puts new builds on the repo's `desktop` release. They aren't signed.
+Android comes first for now, so these builds, on the repo's `desktop` release, may be behind it. They aren't signed.
 On a Mac, if it won't open: System Settings, Privacy & Security, Open Anyway. On Windows: More info, Run anyway.
 
 ## Android

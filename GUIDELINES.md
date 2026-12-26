@@ -36,7 +36,8 @@ What every console here does the same way. New ones follow these from the start.
 
 ## Making them
 
-9. **Each console arrives complete**: sound, saves, states, touch controls, and test cartridges of our own, on Android and computers together.
+9. **Each console arrives complete**: sound, saves, states, touch controls, and test cartridges of our own.
+   Android comes first; the computer versions catch up later.
 10. **Full speed on modest devices.** The Retroid Pocket Duo is the one to measure by.
 11. **No commercial games, firmware or ROMs here**, nor ways around their protection.
 

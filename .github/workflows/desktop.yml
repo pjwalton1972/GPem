@@ -1,13 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pete Walton
-# Desktop apps on GitHub's own machines, put on the "desktop" release. Each one is started
+# Desktop apps on GitHub's own machines, when asked for, put on the "desktop" release. Each one is started
 # there too, and leaves a picture of itself on the desktop-shots branch.
 name: Desktop
 on:
-  push:
-    branches: [main]
-    paths: ['core/**', 'desktop/**', 'gp2x/**', 'CMakeLists.txt', '.github/workflows/desktop.yml']
-  workflow_dispatch:
+  workflow_dispatch: # by hand, while the work is on Android
 permissions:
   contents: read
 concurrency:
