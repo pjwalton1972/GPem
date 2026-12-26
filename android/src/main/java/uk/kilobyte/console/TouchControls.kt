@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
-package uk.gpem
+package uk.kilobyte.console
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -45,9 +45,11 @@ class TouchControls(
     var shown = true
         set(v) { if (field != v) { field = v; press(0); invalidate() } }
 
-    /** The GP2X has X and Y buttons too. */
-    var four = false
+    /** Which buttons the console has. */
+    var has = 0x3FF
         set(v) { if (field != v) { field = v; press(0); arrange(lastArea, lastPicture) } }
+    /** The GP2X has X and Y buttons too. */
+    private val four get() = has and Gp.X != 0
     private var lastArea = Rect()
     private var lastPicture = Rect()
 
@@ -102,7 +104,7 @@ class TouchControls(
             Key("R", Gp.R, RectF(r - u * 1.7f, top, r, top + shoulderH), false),
             Key("SELECT", Gp.SELECT, RectF(selectX, py, selectX + pillW, py + pillH), false),
             Key("START", Gp.START, RectF(startX, py, startX + pillW, py + pillH), false),
-        ) + face
+        ).filter { has and it.bit != 0 } + face
         val s = 40 * dp
         if (portrait) menuBox.set(mid - s / 2, top, mid + s / 2, top + s)
         else menuBox.set(l + u * 1.7f + m, top, l + u * 1.7f + m + s, top + s)

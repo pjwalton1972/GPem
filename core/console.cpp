@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Pete Walton
+#include "console.h"
+#include "consoles/gamate.h"
+#include "consoles/supervision.h"
+#include "state.h"
+#include <cctype>
+
+namespace gpem {
+
+const std::vector<ConsoleType>& consoleTypes() {
+    static const std::vector<ConsoleType> all = {
+        {"Gamate", ".gam ", Gamate::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Gamate>(std::move(d)); }},
+        {"Watara Supervision", ".sv ", Supervision::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Supervision>(std::move(d)); }},
+    };
+    return all;
+}
+
+static std::string extension(const std::string& name) {
+    const size_t dot = name.rfind('.');
+    std::string e = dot == std::string::npos ? "" : name.substr(dot);
+    for (char& c : e) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return e;
+}
+const ConsoleType* consoleFor(const std::string& name) {
+    const std::string e = extension(name);
+    if (e.size() > 1) for (const ConsoleType& t : consoleTypes()) if (std::string(t.extensions).find(e + " ") != std::string::npos) return &t;
+    return nullptr;
+}
+const ConsoleType* consoleFor(const std::string& name, const std::vector<u8>& d) {
+    if (d.empty()) return nullptr;
+    if (const ConsoleType* t = consoleFor(name)) return t;
+    if (extension(name) == ".bin") for (const ConsoleType& t : consoleTypes()) if (t.mine(d)) return &t;
+    return nullptr;
+}
+
+static u64 hash(const u8* p, size_t n) {
+    u64 h = 0xCBF29CE484222325u;
+    for (; n >= 8; p += 8, n -= 8) { u64 w; std::memcpy(&w, p, 8); h = (h ^ w) * 0x100000001B3u; h ^= h >> 29; }
+    while (n--) h = (h ^ *p++) * 0x100000001B3u;
+    return h;
+}
+
+Console::Console(int w, int h, const std::vector<u8>& cartridge) : width_(w), height_(h), frame_(static_cast<size_t>(w) * static_cast<size_t>(h)), rom_(cartridge), id_(hash(cartridge.data(), cartridge.size())) {}
+
+// Header: name and version, the cartridge, and a check on what follows.
+static const char NAME[8] = {'K', 'C', 'o', 'n', 'S', 't', 'a', '1'};
+static constexpr size_t HEADER = 24;
+
+std::vector<u8> Console::saveState() {
+    StateWriter w;
+    w(NAME);
+    w(id_);
+    w(u64(0));
+    save(w);
+    w.block(reinterpret_cast<const u8*>(frame_.data()), frame_.size() * sizeof(u32));
+    const u64 check = hash(w.out.data() + HEADER, w.out.size() - HEADER);
+    std::memcpy(&w.out[16], &check, 8);
+    return std::move(w.out);
+}
+
+Console::Load Console::loadState(const std::vector<u8>& d) {
+    if (d.size() < HEADER || std::memcmp(d.data(), NAME, 8)) return Load::Bad;
+    u64 id, check;
+    std::memcpy(&id, &d[8], 8);
+    std::memcpy(&check, &d[16], 8);
+    if (check != hash(d.data() + HEADER, d.size() - HEADER)) return Load::Bad;
+    if (id != id_) return Load::OtherGame;
+    const std::vector<u8> before = saveState();
+    const auto read = [&](const std::vector<u8>& from) {
+        StateReader r(from.data() + HEADER, from.size() - HEADER);
+        load(r);
+        r.block(reinterpret_cast<u8*>(frame_.data()), frame_.size() * sizeof(u32));
+        return r.finished();
+    };
+    const bool good = read(d);
+    if (!good) read(before);
+    audio_.clear();
+    return good ? Load::Done : Load::Bad;
+}
+
+} // namespace gpem

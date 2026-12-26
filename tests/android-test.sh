@@ -8,15 +8,18 @@ trap 'adb logcat -d > shots/logcat.txt || true' EXIT
 # no "Viewing full screen" tip over the pictures
 adb shell settings put secure immersive_mode_confirmations confirmed
 adb install -r "$1"
-adb shell am start -W -n uk.gpem/.MainActivity
+adb shell am start -W -n uk.kilobyte.console/.MainActivity
 sleep 4
 adb exec-out screencap -p > shots/1-welcome.png
-adb shell appops set uk.gpem MANAGE_EXTERNAL_STORAGE allow
-adb shell am force-stop uk.gpem
-adb shell am start -W -n uk.gpem/.MainActivity
+# from when it was called GPem
+adb shell "mkdir -p /sdcard/GPem/states; echo kept > /sdcard/GPem/states/old.1.state"
+adb shell appops set uk.kilobyte.console MANAGE_EXTERNAL_STORAGE allow
+adb shell am force-stop uk.kilobyte.console
+adb shell am start -W -n uk.kilobyte.console/.MainActivity
 sleep 4
 adb exec-out screencap -p > shots/2-no-firmware.png
-adb shell am force-stop uk.gpem
+adb shell cat /sdcard/KilobyteConsole/states/old.1.state | grep kept
+adb shell am force-stop uk.kilobyte.console
 # firmware from inside zips, chosen with the buttons: first one with nothing in it
 python3 - <<'PY'
 import zipfile
@@ -29,9 +32,9 @@ with zipfile.ZipFile("a.zip", "w", zipfile.ZIP_DEFLATED) as z: z.writestr("notes
 with zipfile.ZipFile("b.zip", "w", zipfile.ZIP_DEFLATED) as z:
     z.writestr("read me.txt", "x"); z.writestr("one.bin", rom); z.writestr("two.bin", rom)
 PY
-adb push a.zip /sdcard/GPem/a.zip
-adb push b.zip /sdcard/GPem/b.zip
-adb shell am start -W -n uk.gpem/.MainActivity
+adb push a.zip /sdcard/KilobyteConsole/a.zip
+adb push b.zip /sdcard/KilobyteConsole/b.zip
+adb shell am start -W -n uk.kilobyte.console/.MainActivity
 sleep 4
 adb shell input keyevent KEYCODE_BUTTON_A
 sleep 1
@@ -43,19 +46,19 @@ adb exec-out screencap -p > shots/2b-zip-list.png
 adb shell input keyevent KEYCODE_BUTTON_A
 sleep 2
 adb exec-out screencap -p > shots/2c-installed.png
-adb shell ls -l /sdcard/GPem
-adb pull /sdcard/GPem/firmware.bin got.bin
+adb shell ls -l /sdcard/KilobyteConsole
+adb pull /sdcard/KilobyteConsole/firmware.bin got.bin
 cmp got.bin original.rom
-adb shell am force-stop uk.gpem
+adb shell am force-stop uk.kilobyte.console
 # a homebrew zip: a program with its data in a folder around both
 python3 - <<'PY'
 import zipfile
 with zipfile.ZipFile("0game.zip", "w") as z:
     z.write("tests/testrom/gpem-test.gxb", "Test Game v1/test game.gxb"); z.writestr("Test Game v1/data/level one.dat", b"x" * 70000)
 PY
-adb push 0game.zip /sdcard/GPem/0game.zip
+adb push 0game.zip /sdcard/KilobyteConsole/0game.zip
 adb logcat -c
-adb shell am start -W -n uk.gpem/.MainActivity
+adb shell am start -W -n uk.kilobyte.console/.MainActivity
 sleep 4
 adb shell input keyevent KEYCODE_BUTTON_A
 sleep 6
@@ -75,7 +78,7 @@ down 5; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1
 adb exec-out screencap -p > shots/7-states.png
 adb shell input keyevent KEYCODE_BUTTON_A; sleep 4
 adb exec-out screencap -p > shots/8-saved.png
-adb shell ls -l /sdcard/GPem/states | grep "0game.1.state"
+adb shell ls -l /sdcard/KilobyteConsole/states | grep "0game.1.state"
 for i in $(seq 8); do adb shell input keyevent --longpress KEYCODE_DPAD_LEFT; done
 adb exec-out screencap -p > shots/9-moved.png
 adb shell input keyevent KEYCODE_BACK; sleep 1
@@ -88,8 +91,8 @@ import zipfile
 with zipfile.ZipFile("gp2x test.zip", "w", zipfile.ZIP_DEFLATED) as z:
     z.write("tests/testrom2x/gpem-test.gpe", "Test 2X/gpem-test.gpe"); z.writestr("Test 2X/readme.txt", "x")
 PY
-adb push "gp2x test.zip" /sdcard/GPem/gp2xtest.zip
-adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/GPem/gp2xtest.zip -t application/zip -n uk.gpem/.MainActivity
+adb push "gp2x test.zip" /sdcard/KilobyteConsole/gp2xtest.zip
+adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/KilobyteConsole/gp2xtest.zip -t application/zip -n uk.kilobyte.console/.MainActivity
 sleep 6
 adb exec-out screencap -p > shots/b-gp2x.png
 for i in $(seq 8); do adb shell input keyevent --longpress KEYCODE_DPAD_RIGHT; done
@@ -100,21 +103,21 @@ adb shell input keyevent KEYCODE_BACK; sleep 1
 adb shell input tap 1200 200; sleep 1
 adb exec-out screencap -p > shots/e-gp2x-touch.png
 adb shell input keyevent KEYCODE_HOME; sleep 3
-adb shell "ls -lR /sdcard/GPem/gp2x"
-adb shell "cat '/sdcard/GPem/gp2x/gp2xtest/Test 2X/test dir/Save.DAT'" | grep "hello card"
+adb shell "ls -lR /sdcard/KilobyteConsole/gp2x"
+adb shell "cat '/sdcard/KilobyteConsole/gp2x/gp2xtest/Test 2X/test dir/Save.DAT'" | grep "hello card"
 # one that shares libraries: the screen is green if every check in it passed
 python3 - <<'PY'
 import zipfile
 with zipfile.ZipFile("libs.zip", "w", zipfile.ZIP_DEFLATED) as z: z.write("tests/testrom2x/libs-hard.gpe", "libs-hard.gpe")
 PY
-adb push libs.zip /sdcard/GPem/libs.zip
-adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/GPem/libs.zip -t application/zip -n uk.gpem/.MainActivity
+adb push libs.zip /sdcard/KilobyteConsole/libs.zip
+adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/KilobyteConsole/libs.zip -t application/zip -n uk.kilobyte.console/.MainActivity
 sleep 8
 adb exec-out screencap -p > shots/f-gp2x-libs.png
 # the touchscreen, on a screen shaped like an unfolded phone's: the controls clear of the picture,
 # taps and a line on it; then the list of GP2X programs, and one opened from there
-adb shell mkdir -p /sdcard/GPem/Paint
-adb push tests/testrom2x/touch.gpe /sdcard/GPem/Paint/touch.gpe
+adb shell mkdir -p /sdcard/KilobyteConsole/Paint
+adb push tests/testrom2x/touch.gpe /sdcard/KilobyteConsole/Paint/touch.gpe
 adb shell settings put system user_rotation 0
 adb shell wm size 1248x1972; adb shell wm density 411; sleep 4
 adb shell input keyevent KEYCODE_BACK; sleep 1
@@ -126,15 +129,15 @@ adb shell input tap 312 300; sleep 1
 adb shell input tap 936 300; sleep 1
 adb shell input swipe 200 600 1000 800 800; sleep 1
 adb exec-out screencap -p > shots/h-gp2x-paint.png
-# save that, draw a second line, close GPem altogether, and load it: only the first is there
+# save that, draw a second line, close it altogether, and load it: only the first is there
 adb shell input keyevent KEYCODE_BACK; sleep 1
 down 6; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 4
-adb shell ls -l /sdcard/GPem/states | grep "touch.gp2x.1.state"
+adb shell ls -l /sdcard/KilobyteConsole/states | grep "touch.gp2x.1.state"
 adb shell input tap 624 1900; sleep 1
 adb shell input swipe 200 900 1000 700 800; sleep 1
 adb exec-out screencap -p > shots/i-gp2x-more.png
-adb shell am force-stop uk.gpem
-adb shell am start -W -n uk.gpem/.MainActivity; sleep 6
+adb shell am force-stop uk.kilobyte.console
+adb shell am start -W -n uk.kilobyte.console/.MainActivity; sleep 6
 adb exec-out screencap -p > shots/j-gp2x-fresh.png
 adb shell input keyevent KEYCODE_BACK; sleep 1
 down 7; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 4
@@ -145,30 +148,48 @@ import zipfile
 with zipfile.ZipFile("duke.zip", "w", zipfile.ZIP_DEFLATED) as z:
     z.write("tests/testrom2x/touch.gpe", "duke/duke"); z.writestr("duke/duke.gpe", "#!/bin/sh\n./duke go\n")
 PY
-adb push duke.zip /sdcard/GPem/duke.zip
-adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/GPem/duke.zip -t application/zip -n uk.gpem/.MainActivity; sleep 7
+adb push duke.zip /sdcard/KilobyteConsole/duke.zip
+adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/KilobyteConsole/duke.zip -t application/zip -n uk.kilobyte.console/.MainActivity; sleep 7
 adb exec-out screencap -p > shots/l-gp2x-ended.png
 down 3; adb shell input keyevent KEYCODE_BUTTON_A; sleep 7
 adb exec-out screencap -p > shots/m-back-to-gp32.png
-# the GP2X's menu, with all of those in it; it's what comes up again after closing GPem; one that lacks a file says where to put it
+# the GP2X's menu, with all of those in it; it's what comes up again after closing it; one that lacks a file says where to put it
 adb shell input keyevent KEYCODE_BACK; sleep 1
 down 2; adb shell input keyevent KEYCODE_BUTTON_A; sleep 12
 adb exec-out screencap -p > shots/n-menu.png
-adb shell am force-stop uk.gpem
+adb shell am force-stop uk.kilobyte.console
 python3 - <<'PY'
 import zipfile
 with zipfile.ZipFile("lacking.zip", "w", zipfile.ZIP_DEFLATED) as z: z.writestr("games/aaa/aaa.gpe", "#!/bin/sh\n./nothing < data.grp\n")
 PY
-adb push lacking.zip /sdcard/GPem/lacking.zip
-adb shell rm /sdcard/GPem/gp2x/.programs
-adb shell am start -W -n uk.gpem/.MainActivity; sleep 12
+adb push lacking.zip /sdcard/KilobyteConsole/lacking.zip
+adb shell rm /sdcard/KilobyteConsole/gp2x/.programs
+adb shell am start -W -n uk.kilobyte.console/.MainActivity; sleep 12
 adb exec-out screencap -p > shots/o-menu-again.png
 adb shell input keyevent --longpress KEYCODE_BUTTON_B # what the GP2X uses to choose
 sleep 4
 adb exec-out screencap -p > shots/p-lacking.png
-adb shell "find /sdcard/GPem/gp2x/GMenu2X/sections -type f; ls -d /sdcard/GPem/gp2x/lacking/games/aaa"
+adb shell "find /sdcard/KilobyteConsole/gp2x/GMenu2X/sections -type f; ls -d /sdcard/KilobyteConsole/gp2x/lacking/games/aaa"
+# cartridges: one by its name; one in a zip, by what's in it, with a state saved; and back to the first from the list of files
+adb push tests/consoles/supervision.sv /sdcard/KilobyteConsole/supervision.sv
+python3 - <<'PY'
+import zipfile
+with zipfile.ZipFile("cart.zip", "w", zipfile.ZIP_DEFLATED) as z: z.write("tests/consoles/gamate.gam", "tester.bin"); z.writestr("read me.txt", "x")
+PY
+adb push cart.zip /sdcard/KilobyteConsole/cart.zip
+adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/KilobyteConsole/supervision.sv -t application/octet-stream -n uk.kilobyte.console/.MainActivity; sleep 5
+adb exec-out screencap -p > shots/q-supervision.png
+adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/KilobyteConsole/cart.zip -t application/zip -n uk.kilobyte.console/.MainActivity; sleep 5
+adb exec-out screencap -p > shots/r-gamate.png
+adb shell input keyevent KEYCODE_BACK; sleep 1
+adb exec-out screencap -p > shots/s-cart-menu.png
+down 6; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 3
+adb shell ls -l /sdcard/KilobyteConsole/states | grep "tester.Gamate.1.state"
 adb shell wm size reset; adb shell wm density reset; sleep 3
-adb shell pidof uk.gpem
+adb shell am force-stop uk.kilobyte.console
+adb shell am start -W -n uk.kilobyte.console/.MainActivity; sleep 5
+adb exec-out screencap -p > shots/t-gamate-landscape.png
+adb shell pidof uk.kilobyte.console
 adb logcat -d | grep -E "FATAL EXCEPTION|Fatal signal" && exit 1
 # the picture: blue at the top left corner of the gradient, and not a black screen
 python3 - <<'PY'

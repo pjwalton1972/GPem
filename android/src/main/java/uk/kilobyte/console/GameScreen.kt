@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
-package uk.gpem
+package uk.kilobyte.console
 
 import android.annotation.SuppressLint
 import android.content.Context
@@ -17,11 +17,15 @@ enum class Fit(val label: String) {
     WHOLE("Exact multiple (2x, 3x...)"),
 }
 
-/** Holds the picture at 4:3 within whatever space it is given. */
+/** Holds the picture in its own shape within whatever space it is given. */
 @SuppressLint("ViewConstructor")
 class GameScreen(context: Context, private val placed: (Rect) -> Unit) : ViewGroup(context), SurfaceHolder.Callback {
     private val surface = SurfaceView(context)
     val picture = Rect()
+    private var dotsW = 320
+    private var dotsH = 240
+    /** How many dots the console's screen has. */
+    fun dots(w: Int, h: Int) { if (w != dotsW || h != dotsH) { dotsW = w; dotsH = h; requestLayout() } }
     var safe = Rect() // insets to keep clear of
         set(v) { if (field != v) { field = Rect(v); requestLayout() } }
     var fit = Fit.SHARP
@@ -57,17 +61,17 @@ class GameScreen(context: Context, private val placed: (Rect) -> Unit) : ViewGro
         val portrait = h > w
         // Portrait: at the top, below any camera hole. Landscape: the middle, at full height.
         val availableH = if (portrait) h - safe.top else h
-        var scale = min(w / 320f, availableH / 240f)
+        var scale = min(w / dotsW.toFloat(), availableH / dotsH.toFloat())
         if (fit == Fit.WHOLE && scale >= 1) scale = scale.toInt().toFloat()
-        val pw = (320 * scale).toInt()
-        val ph = (240 * scale).toInt()
+        val pw = (dotsW * scale).toInt()
+        val ph = (dotsH * scale).toInt()
         val x = (w - pw) / 2
         val y = if (portrait) safe.top else (h - ph) / 2
         picture.set(x, y, x + pw, y + ph)
         surface.measure(MeasureSpec.makeMeasureSpec(pw, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(ph, MeasureSpec.EXACTLY))
         surface.layout(x, y, x + pw, y + ph)
         // Sharp: draw at a whole multiple first, so that the final stretch barely softens the edges.
-        Native.setScale(if (fit == Fit.SMOOTH) 1 else min(5, kotlin.math.ceil(scale).toInt()))
+        Native.setScale(if (fit == Fit.SMOOTH) 1 else min(1600 / dotsW, kotlin.math.ceil(scale).toInt()).coerceIn(1, 10))
         placed(picture)
     }
 

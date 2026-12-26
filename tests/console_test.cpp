@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Pete Walton
+// Runs a cartridge.  console_test game [frames] [picture.ppm] [frame:BUTTON...]
+//   Without a picture, it's one of ours in tests/consoles: checks the boxes that it draws, the
+//   sound, and that a saved state carries on exactly as the first did.
+#include "../core/console.h"
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <cmath>
+#include <fstream>
+#include <iterator>
+#include <map>
+using namespace gpem;
+
+static int bad = 0;
+static void check(bool ok, const char* what) { if (!ok) { bad++; std::printf("WRONG: %s\n", what); } }
+
+int main(int argc, char** argv) {
+    if (argc < 2) return 2;
+    std::ifstream f(argv[1], std::ios::binary);
+    const std::vector<u8> d((std::istreambuf_iterator<char>(f)), {});
+    const ConsoleType* const t = consoleFor(argv[1], d);
+    if (!t) { std::printf("not a cartridge\n"); return 1; }
+    std::unique_ptr<Console> c = t->make(d);
+    const int frames = argc > 2 ? std::atoi(argv[2]) : 120;
+    std::map<int, u32> press;
+    static const std::map<std::string, u32> names = {{"LEFT", Console::LEFT}, {"RIGHT", Console::RIGHT}, {"UP", Console::UP}, {"DOWN", Console::DOWN}, {"A", Console::A}, {"B", Console::B}, {"START", Console::START}, {"SELECT", Console::SELECT}};
+    for (int i = 4; i < argc; i++) if (const char* colon = std::strchr(argv[i], ':')) if (auto n = names.find(colon + 1); n != names.end()) press[std::atoi(argv[i])] = n->second;
+    if (argc > 3) {
+        int peak = 0;
+        for (int i = 0; i < frames; i++) {
+            u32 b = 0;
+            for (const auto& [at, what] : press) if (i >= at && i < at + 8) b |= what;
+            c->setButtons(b);
+            c->runFrame();
+            for (int16_t s : c->audio()) peak = std::max(peak, std::abs(s));
+            c->audio().clear();
+        }
+        if (FILE* o = std::fopen(argv[3], "wb")) {
+            std::fprintf(o, "P6 %d %d 255\n", c->width(), c->height());
+            for (u32 p : c->frame()) { const u8 rgb[3] = {u8(p >> 16), u8(p >> 8), u8(p)}; std::fwrite(rgb, 1, 3, o); }
+            std::fclose(o);
+        }
+        std::printf("%s, peak %d\n", t->name, peak);
+        return 0;
+    }
+
+    check(consoleFor("x.bin", d) == t, "known by what's in it");
+    c->setButtons(0);
+    for (int i = 0; i < frames; i++) { c->audio().clear(); c->runFrame(); }
+    const bool gamate = !std::strcmp(t->name, "Gamate");
+    const auto box = [&](int i) { return c->frame()[static_cast<size_t>(16 * c->width() + i * (gamate ? 16 : 20) + 4)]; };
+    const u32 black = gamate ? 0x12424C : 0x121212;
+    for (int i = 0; i < 7; i++) check(box(i) == black, ("check " + std::to_string(i)).c_str());
+    check(box(7) != black, "no button");
+    // Four shades along the bottom
+    std::map<u32, int> shades;
+    for (int x = 0; x < 160; x++) shades[c->frame()[static_cast<size_t>(142 * c->width() + x)]]++;
+    check(shades.size() == 4, "four shades");
+    // The note, on the left louder or alone
+    c->audio().clear();
+    for (int i = 0; i < 60; i++) c->runFrame();
+    const std::vector<int16_t> a = c->audio();
+    check(std::abs(static_cast<int>(a.size()) - 88200) < 20, "a second of sound");
+    int rises = 0, peak[2] = {};
+    for (size_t i = 2; i + 1 < a.size(); i += 2) {
+        rises += a[i - (gamate ? 2 : 1)] <= 0 && a[i + (gamate ? 0 : 1)] > 0;
+        for (size_t s = 0; s < 2; s++) peak[s] = std::max(peak[s], std::abs(a[i + s]));
+    }
+    std::printf("%s: %d Hz, peaks %d %d\n", t->name, rises, peak[0], peak[1]);
+    check(std::abs(rises - (gamate ? 877 : 880)) <= 3, "the note");
+    check(gamate ? peak[0] > 3000 && peak[1] == 0 : std::abs(peak[1] - peak[0] * 2) < 60 && peak[1] > 1000, "how loud, and on which side");
+    // States
+    const std::vector<u8> s = c->saveState();
+    std::unique_ptr<Console> again = t->make(d);
+    check(again->loadState(s) == Console::Load::Done, "loads");
+    check(again->saveState() == s, "and is the same");
+    c->audio().clear();
+    for (Console* x : {c.get(), again.get()}) { x->setButtons(Console::A); for (int i = 0; i < 30; i++) x->runFrame(); }
+    check(box(7) == black, "the A button");
+    check(again->saveState() == c->saveState() && again->audio() == c->audio() && again->frame() == c->frame(), "carries on the same");
+    std::vector<u8> other = d;
+    other[other.size() / 2] ^= 1;
+    check(t->make(other)->loadState(s) == Console::Load::OtherGame, "not another game's");
+    for (size_t i = 0; i < s.size(); i += 1 + s.size() / 200) { std::vector<u8> x = s; x[i] ^= 0x55; check(again->loadState(x) != Console::Load::Done, "damaged"); x.resize(i); check(again->loadState(x) != Console::Load::Done, "cut short"); }
+    check(again->saveState() == c->saveState(), "and changes nothing then");
+    std::printf(bad ? "%d wrong\n" : "all checks passed\n", bad);
+    return bad != 0;
+}

@@ -3,6 +3,7 @@
 // JNI bridge: runs the console on its own thread, paced by the sound card, and
 // draws straight into the app's Surface.
 #include "../../../../core/cardimage.h"
+#include "../../../../core/console.h"
 #include "../../../../core/radio.h"
 #include "../../../../core/gp2x_files.h"
 #include "../../../../core/gp32.h"
@@ -73,9 +74,10 @@ struct Engine {
     Radio radio;                              // the GP32's wireless link
     std::unique_ptr<Gp2x> x2;                 // the GP2X, while one of its programs is in
     Places x2Places;
+    std::unique_ptr<Console> cart;            // any of the consoles that take cartridges, while one's in
     std::string instruments;                  // for the GP2X's music
     bool recompile = true;                    // where it can
-    std::mutex machine;                       // guards gp, x2, original and the paths
+    std::mutex machine;                       // guards gp, x2, cart, original and the paths
     std::string cardPath, eepromPath;
     std::vector<u8> original;                 // a GamePark firmware dump, if there is one
     bool real = false;                        // the original is in use
@@ -90,7 +92,7 @@ struct Engine {
 
     std::mutex windowLock;
     ANativeWindow* window = nullptr;
-    int windowScale = 0;
+    int windowScale = 0, windowW = 0, windowH = 0;
     std::atomic<int> scale{1};
 
     std::atomic<u32> buttons{0};
@@ -133,26 +135,33 @@ struct Engine {
         stream = nullptr;
     }
 
-    void present(const std::vector<u32>& frame) {
+    struct Picture { int w = 0, h = 0; std::vector<u32> dots; };
+    Picture picture() const { // of whichever machine is on; with the machine held
+        if (cart) return {cart->width(), cart->height(), cart->frame()};
+        return {Gp32::WIDTH, Gp32::HEIGHT, x2 ? x2->frame() : gp->frame()};
+    }
+    void present(const Picture& p) {
         std::lock_guard<std::mutex> l(windowLock);
         if (!window) return;
-        const int k = scale;
-        if (k != windowScale) {
-            ANativeWindow_setBuffersGeometry(window, Gp32::WIDTH * k, Gp32::HEIGHT * k, WINDOW_FORMAT_RGBX_8888);
+        const int k = scale, w = p.w, h = p.h;
+        if (k != windowScale || w != windowW || h != windowH) {
+            ANativeWindow_setBuffersGeometry(window, w * k, h * k, WINDOW_FORMAT_RGBX_8888);
             windowScale = k;
+            windowW = w;
+            windowH = h;
         }
         ANativeWindow_Buffer b;
         if (ANativeWindow_lock(window, &b, nullptr) != 0) return;
-        if (b.width >= Gp32::WIDTH * k && b.height >= Gp32::HEIGHT * k) {
+        if (b.width >= w * k && b.height >= h * k) {
             u32* out = static_cast<u32*>(b.bits);
-            for (int y = 0; y < Gp32::HEIGHT; y++) {
+            for (int y = 0; y < h; y++) {
                 u32* row = out;
-                const u32* in = &frame[size_t(y) * Gp32::WIDTH];
-                for (int x = 0; x < Gp32::WIDTH; x++) {
+                const u32* in = &p.dots[size_t(y) * size_t(w)];
+                for (int x = 0; x < w; x++) {
                     const u32 c = in[x], v = 0xFF000000u | (c & 0xFF) << 16 | (c & 0xFF00) | c >> 16;
                     for (int i = 0; i < k; i++) *row++ = v;
                 }
-                for (int i = 1; i < k; i++) std::memcpy(out + size_t(i) * b.stride, out, size_t(Gp32::WIDTH) * k * 4);
+                for (int i = 1; i < k; i++) std::memcpy(out + size_t(i) * b.stride, out, size_t(w) * k * 4);
                 out += size_t(b.stride) * k;
             }
         }
@@ -165,7 +174,7 @@ struct Engine {
         auto due = Clock::now(), second = Clock::now();
         int frames = 0;
         double spent = 0;
-        std::vector<u32> picture;
+        Picture shown;
         while (!stop) {
             {
                 std::unique_lock<std::mutex> l(state);
@@ -199,23 +208,24 @@ struct Engine {
                 std::lock_guard<std::mutex> l(machine);
                 u32 b = buttons;
                 if (holdFrames > 0) { holdFrames--; b |= Gp32::B; }
-                if (x2) {
+                if (cart) { cart->setButtons(b); cart->runFrame(); }
+                else if (x2) {
                     const int began = tap.exchange(-1), at = began >= 0 ? began : touch.load(); // however quick, it's seen
                     x2->setTouch(at >= 0, at & 0xFFFF, at >> 16);
                     x2->setButtons(Gp2x::fromPad(b));
                     x2->runFrame();
                 }
                 else { gp->setButtons(b); gp->runFrame(); radio.exchange(*gp); }
-                if (x2) radio.leave();
-                auto& a = x2 ? x2->audio() : gp->audio();
+                if (x2 || cart) radio.leave();
+                auto& a = cart ? cart->audio() : x2 ? x2->audio() : gp->audio();
                 if (!fast || ring.queued() < 2000) ring.push(a.data(), u32(a.size() / 2));
                 a.clear();
                 (x2 ? x2->trace : gp->trace).clear();
                 touchable = x2 && x2->usesTouch();
-                picture = x2 ? x2->frame() : gp->frame();
+                shown = picture();
             }
             spent += std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
-            if (!fast || frames % 4 == 0) present(picture);
+            if (!fast || frames % 4 == 0) present(shown);
             frames++;
             const double elapsed = std::chrono::duration<double>(Clock::now() - second).count();
             if (elapsed >= 1) {
@@ -264,7 +274,7 @@ std::string text(JNIEnv* env, jstring s) {
 
 } // namespace
 
-#define JNI(type, name) extern "C" JNIEXPORT type JNICALL Java_uk_gpem_Native_##name
+#define JNI(type, name) extern "C" JNIEXPORT type JNICALL Java_uk_kilobyte_console_Native_##name
 
 JNI(jboolean, loadFirmware)(JNIEnv* env, jobject, jstring path) {
     Engine& e = engine();
@@ -324,6 +334,7 @@ JNI(jboolean, reset)(JNIEnv*, jobject, jint firmware, jint y, jint mo, jint d, j
     Engine& e = engine();
     std::lock_guard<std::mutex> l(e.machine);
     e.x2.reset();
+    e.cart.reset();
     const bool real = !e.original.empty() && (firmware == 2 || (firmware == 0 && e.gp->card().hasProtectedGame()));
     if (!real || !e.gp->loadFirmware(e.original)) e.gp->useOwnFirmware();
     e.real = real;
@@ -340,6 +351,7 @@ bool begin(Engine& e, std::unique_ptr<Gp2x> g, const std::string& program, Place
     const bool ok = g->start(program);
     std::lock_guard<std::mutex> l(e.machine);
     e.x2 = std::move(g);
+    e.cart.reset();
     e.x2Places = std::move(places);
     return ok;
 }
@@ -359,6 +371,40 @@ std::string folderFor(const Places& places, const std::string& missing) { // mad
     if (!p.empty()) std::filesystem::create_directories(p, ec);
     return p.string();
 }
+}
+
+// The consoles that take cartridges, each a name, then its files' extensions: "Gamate\t.gam "
+JNI(jobjectArray, consoles)(JNIEnv* env, jobject) {
+    const auto& all = consoleTypes();
+    jobjectArray a = env->NewObjectArray(static_cast<jsize>(all.size()), env->FindClass("java/lang/String"), nullptr);
+    for (size_t i = 0; i < all.size(); i++) env->SetObjectArrayElement(a, static_cast<jsize>(i), env->NewStringUTF((std::string(all[i].name) + "\t" + all[i].extensions).c_str()));
+    return a;
+}
+
+// Puts in a cartridge and switches on. Name is the file's own. Returns the console's name; or nothing, and changes nothing, if it's for none.
+JNI(jstring, startCart)(JNIEnv* env, jobject, jstring path, jstring name) {
+    Engine& e = engine();
+    std::vector<u8> d = slurp(text(env, path));
+    const ConsoleType* const t = consoleFor(text(env, name), d);
+    if (!t) return env->NewStringUTF("");
+    std::unique_ptr<Console> c = t->make(std::move(d));
+    e.save();
+    Engine::Picture p;
+    { std::lock_guard<std::mutex> l(e.machine); e.cart = std::move(c); e.x2.reset(); p = e.picture(); }
+    e.present(p);
+    return env->NewStringUTF(t->name);
+}
+
+JNI(jboolean, isCart)(JNIEnv* env, jobject, jstring path, jstring name) { return consoleFor(text(env, name), slurp(text(env, path))) != nullptr; }
+
+// Its screen's width and height, and which buttons it has
+JNI(jintArray, shape)(JNIEnv* env, jobject) {
+    Engine& e = engine();
+    jint v[3] = {Gp32::WIDTH, Gp32::HEIGHT, 0x3FF};
+    { std::lock_guard<std::mutex> l(e.machine); if (e.cart) { v[0] = e.cart->width(); v[1] = e.cart->height(); v[2] = static_cast<jint>(e.cart->has()); } else if (e.x2) v[2] = 0xFFF; }
+    jintArray a = env->NewIntArray(3);
+    env->SetIntArrayRegion(a, 0, 3, v);
+    return a;
 }
 
 // Runs a GP2X program, with the folder or the zip it's in; what they change is kept in saves.
@@ -460,7 +506,7 @@ JNI(jstring, missingFiles)(JNIEnv* env, jobject) {
 JNI(jboolean, saveState)(JNIEnv* env, jobject, jstring path) {
     Engine& e = engine();
     std::vector<u8> d;
-    { std::lock_guard<std::mutex> l(e.machine); d = e.x2 ? e.x2->saveState() : e.gp->saveState(); }
+    { std::lock_guard<std::mutex> l(e.machine); d = e.cart ? e.cart->saveState() : e.x2 ? e.x2->saveState() : e.gp->saveState(); }
     return !d.empty() && spit(text(env, path), d);
 }
 
@@ -468,16 +514,21 @@ JNI(jboolean, saveState)(JNIEnv* env, jobject, jstring path) {
 JNI(jint, loadState)(JNIEnv* env, jobject, jstring path) {
     Engine& e = engine();
     const std::vector<u8> d = slurp(text(env, path));
-    std::vector<u32> picture;
+    Engine::Picture picture;
     int real = 0;
+    bool done = false;
     {
         std::lock_guard<std::mutex> l(e.machine);
-        if (e.x2) {
+        if (e.cart) {
+            const Console::Load r = e.cart->loadState(d);
+            if (r != Console::Load::Done) return r == Console::Load::OtherGame ? -3 : -2;
+            done = true;
+        } else if (e.x2) {
             const Gp2x::Load r = e.x2->loadState(d);
             if (r != Gp2x::Load::Done) return r == Gp2x::Load::OtherFiles ? -3 : -2;
-            picture = e.x2->frame();
+            done = true;
         }
-        if (picture.empty()) {
+        if (!done) {
             Gp32::Load r = e.gp->loadState(d);
             real = e.real;
             if (r == Gp32::Load::OtherFirmware) { // then it was saved on the other one
@@ -494,8 +545,8 @@ JNI(jint, loadState)(JNIEnv* env, jobject, jstring path) {
             std::tm now{};
             localtime_r(&t, &now);
             e.gp->setTime(now.tm_year + 1900, now.tm_mon + 1, now.tm_mday, now.tm_hour, now.tm_min, now.tm_sec);
-            picture = e.gp->frame();
         }
+        picture = e.picture();
     }
     e.present(picture);
     return real;
@@ -509,8 +560,8 @@ JNI(void, setRunning)(JNIEnv*, jobject, jboolean on) {
 
 JNI(void, setSurface)(JNIEnv* env, jobject, jobject surface) {
     Engine& e = engine();
-    std::vector<u32> picture;
-    { std::lock_guard<std::mutex> l(e.machine); picture = e.x2 ? e.x2->frame() : e.gp->frame(); }
+    Engine::Picture picture;
+    { std::lock_guard<std::mutex> l(e.machine); picture = e.picture(); }
     {
         std::lock_guard<std::mutex> l(e.windowLock);
         if (e.window) ANativeWindow_release(e.window);
@@ -520,7 +571,7 @@ JNI(void, setSurface)(JNIEnv* env, jobject, jobject surface) {
     e.present(picture); // so the picture is there even when paused
 }
 
-JNI(void, setScale)(JNIEnv*, jobject, jint k) { engine().scale = std::max(1, std::min(6, int(k))); }
+JNI(void, setScale)(JNIEnv*, jobject, jint k) { engine().scale = std::max(1, std::min(10, int(k))); }
 JNI(void, setButtons)(JNIEnv*, jobject, jint b) { engine().buttons = u32(b); }
 JNI(void, setFast)(JNIEnv*, jobject, jboolean on) { engine().fast = on; }
 JNI(jboolean, save)(JNIEnv*, jobject) { return engine().save(); }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
-package uk.gpem
+package uk.kilobyte.console
 
 import android.view.Surface
 
@@ -13,6 +13,13 @@ object Native {
     external fun loadEeprom(path: String)
     external fun insertCard(path: String, savePath: String): Boolean
     external fun removeCard()
+    /** The consoles that take cartridges: each one's name, a tab, and its files' extensions with a space after each. */
+    external fun consoles(): Array<String>
+    /** Puts in a cartridge and switches on. Returns the console's name; or nothing, and changes nothing, if it's for none of them. */
+    external fun startCart(path: String, name: String): String
+    external fun isCart(path: String, name: String): Boolean
+    /** The screen's width and height, and the buttons there are (see Gp). */
+    external fun shape(): IntArray
     external fun reset(firmware: Int, year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int, holdB: Int): Boolean
     /** Entry: of the program, if the file's a zip; or else nothing. */
     external fun startGp2x(file: String, entry: String, saves: String, libraries: String): Boolean
@@ -31,7 +38,7 @@ object Native {
     external fun lastWords(): String
     external fun missingFiles(): String
     external fun saveState(path: String): Boolean
-    /** 0 or 1: loaded, on GPem's firmware or the original; -1 needs another firmware; -2 no good. */
+    /** 0 or 1: loaded, on GPem's firmware or the original; -1 needs another firmware; -2 no good; -3 for another game. */
     external fun loadState(path: String): Int
     external fun setRunning(on: Boolean)
     external fun setSurface(surface: Surface?)
@@ -47,7 +54,7 @@ object Native {
     external fun frameMs(): Float
 }
 
-/** The GP32's buttons, as the core numbers them. */
+/** The buttons, as the core numbers them. */
 object Gp {
     const val LEFT = 1
     const val DOWN = 2

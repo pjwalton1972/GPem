@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <!-- GPem's own file browser reads firmware and cards from anywhere on the device. -->
+    <!-- Kilobyte Console's own file browser reads firmware and cards from anywhere on the device. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" tools:ignore="ScopedStorage" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
-    <!-- The GP32's wireless link: other GPems on the same network. -->
+    <!-- The GP32's wireless link: others running this on the same network. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
@@ -17,7 +17,7 @@
         android:enableOnBackInvokedCallback="false"
         android:icon="@mipmap/ic_launcher"
         android:isGame="true"
-        android:label="GPem"
+        android:label="Kilobyte Console"
         android:requestLegacyExternalStorage="true"
         android:theme="@style/AppTheme">
         <activity

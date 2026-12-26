@@ -6,14 +6,14 @@ plugins {
 }
 
 android {
-    namespace = "uk.gpem"
+    namespace = "uk.kilobyte.console"
     compileSdk = 36
     defaultConfig {
-        applicationId = "uk.gpem"
+        applicationId = "uk.kilobyte.console"
         minSdk = 28
         targetSdk = 36
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
-        versionName = "0.2.$versionCode"
+        versionName = "0.3.$versionCode"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         externalNativeBuild { cmake { arguments += "-DCMAKE_BUILD_TYPE=Release" } }
     }

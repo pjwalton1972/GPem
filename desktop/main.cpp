@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
-// GPem desktop front end (SDL3).
+// Kilobyte Console desktop front end (SDL3).
 #include "../core/cardimage.h"
+#include "../core/console.h"
 #include "../core/gp2x_files.h"
 #include "../core/gp32.h"
 #include "../core/radio.h"
@@ -48,7 +49,7 @@ static std::string upper(std::string s) {
     return s;
 }
 
-// The files in a zip that could matter to a GP32.
+// The files in a zip that could matter to any of the consoles.
 class Zip {
 public:
     struct Entry { mz_uint index; std::string path, name; u64 size; };
@@ -79,7 +80,8 @@ public:
     }
     static bool isGp2x(const std::string& name) { const std::string u = upper(name); return u.ends_with(".GPE") || (u.ends_with(".GPU") && !u.ends_with("AUTORUN.GPU")); }
     static bool isProgram(const std::string& name) { const std::string u = upper(name); return u.ends_with(".FXE") || u.ends_with(".GXB"); }
-    static bool usable(const Entry& e) { return isProgram(e.name) || isGp2x(e.name) || upper(e.name).ends_with(".SMC") || (upper(e.name).ends_with(".BIN") && e.size == 0x80000); }
+    static bool maybeCart(const Entry& e) { return upper(e.name).ends_with(".BIN") && e.size >= 4096 && e.size < 0x80000; } // what's in it will tell
+    static bool usable(const Entry& e) { return consoleFor(e.name) || maybeCart(e) || isProgram(e.name) || isGp2x(e.name) || upper(e.name).ends_with(".SMC") || (upper(e.name).ends_with(".BIN") && e.size == 0x80000); }
 
     // A card with everything on it: programs often need the files that came with them.
     // A zip laid out like a card keeps its folders; anything else goes in GAME.
@@ -108,6 +110,8 @@ struct App {
     std::unique_ptr<Gp32> gp = std::make_unique<Gp32>();
     Radio radio;                         // the GP32's wireless link
     std::unique_ptr<Gp2x> x2;            // the GP2X, while one of its programs is in
+    std::unique_ptr<Console> cart;       // any of the consoles that take cartridges, while one's in
+    const ConsoleType* cartType = nullptr;
     std::string x2Program; // its place on the card
     Places x2Places;
     Uint32 folderEvent = 0;
@@ -136,7 +140,7 @@ struct App {
 
     void say(std::string s) { message = std::move(s); messageUntil = SDL_GetTicks() + 4000; }
     bool stopped() const { return paused || !choices.empty(); }
-    void title() { SDL_SetWindowTitle(window, cardName.empty() ? "GPem" : ("GPem - " + cardName).c_str()); }
+    void title() { SDL_SetWindowTitle(window, cardName.empty() ? "Kilobyte Console" : ("Kilobyte Console - " + cardName).c_str()); }
 
     void save() {
         if (x2) { if (!saveChanges(*x2, x2Places)) say("Couldn't write the saves"); return; }
@@ -146,7 +150,8 @@ struct App {
     // name is its folder's or zip's; add puts its files on the card, and says where the program is.
     void openGp2x(const std::string& name, const std::function<std::string(Gp2x&, Places&)>& add) {
         save();
-        if (!x2) gp32Name = cardName;
+        if (!x2 && !cart) gp32Name = cardName;
+        cart.reset();
         x2 = std::make_unique<Gp2x>();
         if (!recompile) x2->useRecompiler(false);
         if (!base().empty()) addLibraries(*x2, base() / "lib");
@@ -183,14 +188,16 @@ struct App {
         return !x2->problem().empty() ? x2->problem().substr(0, 38) : !last.empty() ? last.substr(0, 38) : "It has finished. F5 starts it again";
     }
     void toGp32() {
-        if (!x2) return;
+        if (!x2 && !cart) return;
         save();
         x2.reset();
+        cart.reset();
         cardName = gp32Name;
         title();
         restart();
     }
     void restart() {
+        if (cart) { cart->reset(); return; }
         if (x2) {
             save();
             x2->setTime(localTime());
@@ -226,8 +233,9 @@ struct App {
         for (const Zip::Entry& e : zip->entries) if (Zip::usable(e)) choices.push_back(e);
         std::sort(choices.begin(), choices.end(), [](const auto& a, const auto& b) { return upper(a.name) < upper(b.name); });
         if (std::any_of(choices.begin(), choices.end(), [](const auto& c) { return Zip::isGp2x(c.name); })) std::erase_if(choices, [](const auto& c) { return !Zip::isGp2x(c.name); });
+        if (!std::all_of(choices.begin(), choices.end(), Zip::maybeCart)) std::erase_if(choices, Zip::maybeCart);
         choice = 0;
-        if (choices.empty()) { zip.reset(); say("No game or firmware in that zip"); }
+        if (choices.empty()) { zip.reset(); say("Nothing in that zip for these consoles"); }
         else if (choices.size() == 1) take();
     }
     void take() { // the chosen file in the zip
@@ -243,9 +251,22 @@ struct App {
     }
     // d is a card, a program or a firmware; or made already, a card with the program on it.
     void insert(const std::string& name, std::vector<u8> d, bool made, const fs::path& from) {
+        if (const ConsoleType* const t = Zip::isProgram(name) ? nullptr : consoleFor(name, d)) {
+            save();
+            if (!x2 && !cart) gp32Name = cardName;
+            cart = t->make(std::move(d));
+            cartType = t;
+            x2.reset();
+            cardName = name.substr(0, name.rfind('.'));
+            help = false;
+            title();
+            say(t->name);
+            return;
+        }
         if (d.size() == 0x80000 && !Zip::isProgram(name)) {
             save();
             x2.reset();
+            cart.reset();
             spit(dir / "firmware.bin", d);
             original = std::move(d);
             say("GamePark firmware installed");
@@ -260,11 +281,12 @@ struct App {
             copy += ".smc";
         }
         save(); // before reading the copy, which may be of the card that's in now
-        x2.reset();
         std::error_code ec;
         const bool same = !from.empty() && fs::equivalent(from, copy, ec);
         if (!same && fs::exists(copy, ec)) if (std::vector<u8> s = slurp(copy); s.size() == d.size()) d = std::move(s);
-        if (!gp->card().load(std::move(d))) { say("Not a GP32 card, program or firmware"); return; }
+        if (!gp->card().load(std::move(d))) { say("Not for any of these consoles"); return; }
+        x2.reset();
+        cart.reset();
         cardFile = copy;
         cardName = name.substr(0, name.rfind('.'));
         help = false;
@@ -274,7 +296,14 @@ struct App {
     }
     void state(bool saving) { // one slot for each card
         if (cardName.empty()) return;
-        const fs::path f = dir / "states" / utf8((cardName + (x2 ? ".gp2x.state" : ".state")).c_str());
+        const fs::path f = dir / "states" / utf8((cardName + (cart ? std::string(".") + cartType->name + ".state" : x2 ? ".gp2x.state" : ".state")).c_str());
+        if (cart) {
+            if (saving) { say(spit(f, cart->saveState()) ? "State saved" : "Couldn't save the state"); return; }
+            const std::vector<u8> d = slurp(f);
+            const Console::Load r = cart->loadState(d);
+            say(d.empty() ? "No state saved for this cartridge" : r == Console::Load::Done ? "State loaded" : r == Console::Load::Bad ? "That state is no good" : "That's another version of the game");
+            return;
+        }
         if (x2) {
             if (saving) { const auto d = x2->saveState(); say(!d.empty() && spit(f, d) ? "State saved" : "Couldn't save the state"); return; }
             const std::vector<u8> d = slurp(f);
@@ -386,7 +415,7 @@ struct App {
                     case SDLK_F4: openMenu(e.key.mod & SDL_KMOD_SHIFT); break;
                     case SDLK_F5: save(); restart(); break;
                     case SDLK_F2: {
-                        if (x2) break; // it needs none
+                        if (x2 || cart) break; // they need none
                         static const char* const names[] = {"Firmware: automatic", "Firmware: GPem's own", "Firmware: GamePark's"};
                         firmware = original.empty() ? 1 : (firmware + 1) % 3;
                         say(names[firmware]);
@@ -428,8 +457,17 @@ struct App {
     void draw(const char* shot = nullptr) {
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
         SDL_RenderClear(renderer);
-        SDL_UpdateTexture(screen, nullptr, (x2 ? x2->frame() : gp->frame()).data(), Gp32::WIDTH * 4);
-        SDL_RenderTexture(renderer, screen, nullptr, nullptr);
+        const int w = cart ? cart->width() : Gp32::WIDTH, h = cart ? cart->height() : Gp32::HEIGHT;
+        if (!screen || screen->w != w || screen->h != h) {
+            if (screen) SDL_DestroyTexture(screen);
+            screen = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
+            SDL_SetTextureScaleMode(screen, cart ? SDL_SCALEMODE_PIXELART : SDL_SCALEMODE_NEAREST); // for any size, evenly
+        }
+        SDL_UpdateTexture(screen, nullptr, (cart ? cart->frame() : x2 ? x2->frame() : gp->frame()).data(), w * 4);
+        // As large as fits, in its own shape
+        const float k = std::min(320.f / static_cast<float>(w), 240.f / static_cast<float>(h)), dw = static_cast<float>(w) * k, dh = static_cast<float>(h) * k;
+        const SDL_FRect at = {(320 - dw) / 2, (240 - dh) / 2, dw, dh};
+        SDL_RenderTexture(renderer, screen, nullptr, &at);
         if (!choices.empty()) {
             shade();
             text(24, 14, "Which one? Up, Down, Enter");
@@ -438,7 +476,7 @@ struct App {
         } else if (help) {
             shade();
             static const char* const lines[] = {"Drop a game here, or press F1", "", "Arrows     D-pad", "X  Z       A  B    C  V    X  Y", "A  S       L  R    Space   Stick", "Enter      Start", "Backspace  Select",
-                "Mouse      GP2X touchscreen", "F1   open a card, program or zip", "F2   choose the firmware", "F3   leave the GP2X   F4  its menu", "F5   reset", "F6   save state      F7  load it", "P    pause", "Tab  fast-forward, while held", "F11  full screen", "H    show or hide this"};
+                "Mouse      GP2X touchscreen", "F1   open a game, program or zip", "F2   choose the firmware", "F3   to the GP32  F4  GP2X menu", "F5   reset", "F6   save state      F7  load it", "P    pause", "Tab  fast-forward, while held", "F11  full screen", "H    show or hide this"};
             for (int i = 0; i < 16; i++) text(32, 36.f + 11.f * static_cast<float>(i), lines[i]);
         } else if (paused) text(136, 116, "PAUSED");
         if (SDL_GetTicks() < messageUntil) text(6, 228, message.c_str());
@@ -448,19 +486,17 @@ struct App {
 };
 
 int main(int argc, char** argv) {
-    SDL_SetAppMetadata("GPem", "0.1", "uk.gpem");
+    SDL_SetAppMetadata("Kilobyte Console", "0.3", "uk.kilobyte.console");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD)) {
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "GPem", SDL_GetError(), nullptr);
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Kilobyte Console", SDL_GetError(), nullptr);
         return 1;
     }
     App app;
-    if (!SDL_CreateWindowAndRenderer("GPem", 960, 720, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY, &app.window, &app.renderer)) {
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "GPem", SDL_GetError(), nullptr);
+    if (!SDL_CreateWindowAndRenderer("Kilobyte Console", 960, 720, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY, &app.window, &app.renderer)) {
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Kilobyte Console", SDL_GetError(), nullptr);
         return 1;
     }
     SDL_SetRenderLogicalPresentation(app.renderer, Gp32::WIDTH, Gp32::HEIGHT, SDL_LOGICAL_PRESENTATION_LETTERBOX);
-    app.screen = SDL_CreateTexture(app.renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, Gp32::WIDTH, Gp32::HEIGHT);
-    SDL_SetTextureScaleMode(app.screen, SDL_SCALEMODE_NEAREST);
     if (SDL_Surface* icon = SDL_LoadPNG_IO(SDL_IOFromConstMem(ICON, sizeof ICON), true)) { SDL_SetWindowIcon(app.window, icon); SDL_DestroySurface(icon); }
     app.fileEvent = SDL_RegisterEvents(1);
     app.folderEvent = SDL_RegisterEvents(1);
@@ -468,10 +504,15 @@ int main(int argc, char** argv) {
     app.sound = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
     if (app.sound) SDL_ResumeAudioStreamDevice(app.sound);
 
-    char* pref = SDL_GetPrefPath(nullptr, "GPem");
+    char* pref = SDL_GetPrefPath(nullptr, "Kilobyte Console"); // which makes it
     app.dir = pref ? utf8(pref) : fs::path(".");
+    const bool kept = pref != nullptr;
     SDL_free(pref);
     std::error_code ec;
+    if (kept) { // This was GPem at first, with a folder of that name: carry on with it.
+        const fs::path here = app.dir.has_filename() ? app.dir : app.dir.parent_path(), old = here.parent_path() / "GPem";
+        if (fs::is_empty(here, ec) && fs::is_directory(old, ec) && fs::remove(here, ec)) { fs::rename(old, here, ec); fs::create_directories(here, ec); }
+    }
     fs::create_directories(app.dir / "cards", ec);
     fs::create_directories(app.dir / "states", ec);
     if (std::vector<u8> e = slurp(app.dir / "eeprom.bin"); e.size() == app.gp->eeprom().size()) app.gp->eeprom() = e;
@@ -498,16 +539,17 @@ int main(int argc, char** argv) {
         const Uint64 now = SDL_GetTicksNS();
         if (!app.stopped() && (fast || now >= due)) {
             for (int i = 0; i < (fast ? 4 : 1); i++) {
-                if (app.x2) { app.x2->setTouch(app.touching || app.tapped, int(app.touchX), int(app.touchY)); app.tapped = false; app.x2->setButtons(Gp2x::fromPad(app.buttons())); app.x2->runFrame(); }
+                if (app.cart) { app.cart->setButtons(app.buttons()); app.cart->runFrame(); }
+                else if (app.x2) { app.x2->setTouch(app.touching || app.tapped, int(app.touchX), int(app.touchY)); app.tapped = false; app.x2->setButtons(Gp2x::fromPad(app.buttons())); app.x2->runFrame(); }
                 else { app.gp->setButtons(app.buttons()); app.gp->runFrame(); app.radio.exchange(*app.gp); }
             }
-            if (app.x2) app.radio.leave(); else if (const std::string m = app.radio.takeNews(); !m.empty()) app.say(m);
+            if (app.x2 || app.cart) app.radio.leave(); else if (const std::string m = app.radio.takeNews(); !m.empty()) app.say(m);
             if (app.x2) if (std::string m = app.x2->takeNotice(); !m.empty()) app.say(m.replace(0, m.rfind("It couldn't find: ", 0) == 0 ? 18 : 0, m.rfind("It couldn't find: ", 0) == 0 ? "Missing " : "").substr(0, 38));
             if (app.x2 && !app.x2Over && !app.x2->os().running()) {
                 app.x2Over = true;
                 app.say(app.ending());
             }
-            auto& a = app.x2 ? app.x2->audio() : app.gp->audio();
+            auto& a = app.cart ? app.cart->audio() : app.x2 ? app.x2->audio() : app.gp->audio();
             const int queued = app.sound ? SDL_GetAudioStreamQueued(app.sound) : target;
             if (app.sound && !fast && queued < target * 4) SDL_PutAudioStreamData(app.sound, a.data(), int(a.size() * 2));
             a.clear();

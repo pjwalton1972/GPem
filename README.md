@@ -1,9 +1,31 @@
 # Kilobyte Console
 
-An emulator for the GamePark GP32 handheld (2001), written to be portable. Support for its successor, the
-GamePark Holdings GP2X (2005), has begun.
+An emulator for lots of consoles, for Android, Windows, macOS and Linux, starting with the rarer handhelds:
 
-It has its own free firmware (in `firmware/`), so homebrew runs with nothing else needed. Open:
+| Console | | Files |
+|---|---|---|
+| Bit Corporation Gamate | 1990 | `.gam`, `.bin` |
+| Watara Supervision | 1992 | `.sv`, `.bin` |
+| GamePark GP32 | 2001 | `.smc`, `.fxe`, `.gxb` |
+| GamePark Holdings GP2X | 2005 | `.gpe` |
+
+All of them can be in zips. A `.bin` is recognised by what's in it. None needs a start-up ROM from the console: those here are our own.
+No games are included, nor any firmware or ROMs of the makers'.
+
+This began as GPem, a GP32 and GP2X emulator, and that's still what those two parts are called.
+
+| | Keyboard | Gamepad |
+|---|---|---|
+| D-pad | Arrows | D-pad / left stick |
+| A / B | X / Z | East / South |
+| L / R | A / S | Shoulders |
+| Start / Select | Enter / Backspace | Start / Back |
+
+F1 open file, F2 choose the GP32's firmware, F3 go back to the GP32, F4 the GP2X's menu, F5 reset, F6 save state, F7 load it, P pause, F11 full screen, H shows the keys, hold Tab to fast-forward.
+
+## GP32
+
+GPem has its own free firmware (in `firmware/`), so homebrew runs with nothing else needed. Open:
 
 - a program: `.fxe` or `.gxb` or a zip of one with its data files
 - a card image: `.smc`, zipped or not
@@ -12,17 +34,9 @@ It has its own free firmware (in `firmware/`), so homebrew runs with nothing els
 GamePark's own games are copy-protected: each is tied to its card by the original firmware, so those
 need a dump of it. GPem then uses it for those games by itself. No firmware dumps or games are included.
 
-| GP32 | Keyboard | Gamepad |
-|---|---|---|
-| D-pad | Arrows | D-pad / left stick |
-| A / B | X / Z | East / South |
-| L / R | A / S | Shoulders |
-| Start / Select | Enter / Backspace | Start / Back |
-
-F1 open file, F2 choose the firmware, F3 go back to the GP32 from a GP2X program, F5 reset, F6 save state, F7 load it, P pause, F11 full screen, H shows the keys, hold Tab to fast-forward.
 A GamePark multi-firmware may want a button held at power-on: hold it while pressing F5.
 
-Changes to a card are saved to a copy in GPem's own settings folder. Your original image is never modified.
+Changes to a card are saved to a copy in Kilobyte Console's own settings folder. Your original image is never modified.
 
 ## GP2X
 
@@ -59,7 +73,7 @@ the touchscreen, video decoding and scaling, pseudo-terminals, shell scripts, cr
 
 The GP32's wireless link works, for games that had it, such as Little Wizard (Multi Play, RF Mode). Start the game on two devices
 on the same network, phones, handhelds or computers, and choose wireless on both: they find each other by themselves.
-Nothing goes beyond your own network, and nothing is listening until a game asks. Computers may ask whether to let GPem through the firewall.
+Nothing goes beyond your own network, and nothing is listening until a game asks. Computers may ask whether to let Kilobyte Console through the firewall.
 Commercial games need GamePark's own firmware.
 
 ## Windows, macOS and Linux
@@ -69,9 +83,9 @@ On a Mac, if it won't open: System Settings, Privacy & Security, Open Anyway. On
 
 ## Android
 
-Every push to `main` builds `GPem.apk` and puts it on the repo's `latest` release.
-Put your games (zips are fine) in a `GPem` folder on the device, or anywhere else, and choose them in the app.
-Saves are kept in `GPem/saves`, and save states (five for each game) in `GPem/states`. Back or L2 opens the menu, R2 fast-forwards.
+Every push to `main` builds `KilobyteConsole.apk` and puts it on the repo's `latest` release.
+Put your games (zips are fine) in a `KilobyteConsole` folder on the device, or anywhere else, and choose them in the app.
+Saves are kept in its `saves`, and save states (five for each game) in `states`. A `GPem` folder from before the change of name is renamed, with everything in it. Back or L2 opens the menu, R2 fast-forwards.
 
 ## Building
 
@@ -81,6 +95,9 @@ Saves are kept in `GPem/saves`, and save states (five for each game) in `GPem/st
 
 ## Layout
 
+- `core/console.*` what every console that takes cartridges looks like to the apps, and the list of them. Adding one is a class in
+  `core/consoles/` and a line in that list. `core/consoles/m6502.*` is Kilobyte's 6502 and 65C02.
+  `tests/consoles/` has test cartridges of our own (`build.sh`, with cc65), which `console_test` checks.
 - `core/arm9.*` ARM920T/ARM940T CPU, MMU and MPU. No globals, so the GP2X can use two.
 - `core/linux.*` the GP2X's Linux; `core/shell.cpp` its shell and small commands; `core/terminal.cpp` typing at it, and terminals; `core/video.*` video decoding and scaling; `core/cramfs.*` disc images; `core/zip.*` zips;
   `core/gp2x_menu.cpp` what goes in the menu, and where.
@@ -101,15 +118,18 @@ Saves are kept in `GPem/saves`, and save states (five for each game) in `GPem/st
 Exact memory timing (instructions and caches are timed, memory speeds are estimates), USB (PC-Link). The firmware's card functions for programs cover reading and writing
 through the SDK's own library; USB calls answer "not connected".
 
+The Supervision and Gamate have been tried with our own test cartridges and cc65's, and not much else yet. The Supervision's link cable isn't there.
+
 ## Credits
 
+What's known of the Supervision and Gamate comes from Kevin Horton, Peter Trauner, Groepaz and MAME's drivers for them.
 Register layout and pin wiring were checked against MAME's GP32 driver and SmartMedia device
 (BSD-3-Clause, Tim Schuerewegen, Raphael Nabet). The firmware's font is Daniel Hepper's public-domain
 font8x8. Firmware call numbers come from the GP32 SDK and Mirko Roller's libmirko. CPU tests by Julian Smolka (MIT), in `tests/gba-tests`.
 
 ## Licence
 
-Copyright (C) 2026 Pete Walton. GPem is free software under the GNU General Public License,
+Copyright (C) 2026 Pete Walton. Kilobyte Console is free software under the GNU General Public License,
 version 3 or later (see `LICENSE`). `third_party/xvid` is Xvid's MPEG-4 decoder (GPL, version 2 or later). `tests/gba-tests` is under its own MIT licence.
 No GP32 firmware or games are included.
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
-package uk.gpem
+package uk.kilobyte.console
 
 import android.Manifest
 import android.app.Activity
@@ -64,6 +64,8 @@ class MainActivity : Activity() {
     private var busy = false         // copying a card in
     private var card = ""            // name of the card inserted
     private var gp2x: Item? = null   // the GP2X program running, if one is
+    private var cart: Item? = null   // or the cartridge
+    private var console = ""         // and the console it's in
     private var told = false         // that it has finished
     private var pendingOpen: Intent? = null
     private var panelBack: () -> Unit = {}
@@ -189,7 +191,7 @@ class MainActivity : Activity() {
     /** Wi-Fi saves power by ignoring messages that are for everyone, which is how consoles find each other. */
     private var everyone: WifiManager.MulticastLock? = null
     private fun listen(on: Boolean) {
-        if (on && everyone == null) everyone = runCatching { (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).createMulticastLock("GPem").apply { setReferenceCounted(false); acquire() } }.getOrNull()
+        if (on && everyone == null) everyone = runCatching { (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).createMulticastLock("KilobyteConsole").apply { setReferenceCounted(false); acquire() } }.getOrNull()
         else if (!on) { everyone?.release(); everyone = null }
     }
 
@@ -202,20 +204,20 @@ class MainActivity : Activity() {
 
     private fun askForStorage() {
         panelBack = { finish() }
-        showPanel("Welcome to GPem", "GPem opens GP32 and GP2X games and programs from this device's storage, and keeps saves in a GPem folder there. It needs your permission to do that.", listOf(
+        showPanel("Welcome to Kilobyte Console", "It opens your games from this device's storage, and keeps their saves in a KilobyteConsole folder there. It needs your permission to do that.", listOf(
             Row("Allow access to files") {
                 if (Build.VERSION.SDK_INT >= 30) {
                     val ours = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName"))
                     try { startActivity(ours) } catch (e: Exception) {
                         // Some handhelds only have the general list.
                         try { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
-                        catch (e: Exception) { toast("Allow All files access for GPem in Android's settings") }
+                        catch (e: Exception) { toast("Allow All files access for Kilobyte Console in Android's settings") }
                     }
                 } else {
                     requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE, Manifest.permission.READ_EXTERNAL_STORAGE), 1)
                 }
             },
-            Row("Close GPem") { finish() },
+            Row("Close Kilobyte Console") { finish() },
         ))
     }
 
@@ -271,8 +273,45 @@ class MainActivity : Activity() {
         usingOriginal = Native.reset(prefs.getInt("firmware", 0), c[Calendar.YEAR], c[Calendar.MONTH] + 1, c[Calendar.DAY_OF_MONTH], c[Calendar.HOUR_OF_DAY], c[Calendar.MINUTE], c[Calendar.SECOND],
             if (prefs.getBoolean("holdB", true)) 40 else 0)
         gp2x = null
-        controls.four = false
+        cart = null
         switchedOn = true
+        reshape()
+    }
+
+    /** Fits the picture and the touch controls to the console that's on. */
+    private fun reshape() {
+        val (w, h, buttons) = Native.shape()
+        screen.dots(w, h)
+        controls.has = buttons
+    }
+
+    private fun machine() = if (cart != null) console else if (gp2x != null) "GP2X" else "GP32"
+
+    /** Any of the consoles that take cartridges. */
+    private fun insertCart(item: Item) {
+        busy = true
+        updateRunning()
+        thread {
+            val got = runCatching { Native.startCart((if (item.entry != null) folders.extract(item.file, item.entry) else item.file).path, item.name) }.getOrDefault("")
+            runOnUiThread {
+                busy = false
+                if (got.isEmpty()) {
+                    toast("${item.name} isn't for any of the consoles here")
+                    if (!switchedOn) { restart(); browse(folders.root) }
+                } else {
+                    cart = item
+                    console = got
+                    gp2x = null
+                    told = false
+                    switchedOn = true
+                    card = item.name.substringBeforeLast('.')
+                    prefs.edit().putString("card", item.file.path).putString("cardName", item.name).putString("cardEntry", item.entry).putString("cardKind", Kind.CART.name).apply()
+                    reshape()
+                    closePanel()
+                }
+                updateRunning()
+            }
+        }
     }
 
     private fun finished() {
@@ -282,7 +321,7 @@ class MainActivity : Activity() {
         val rows = listOf(Row("Start it again") { reset() }, Row("Load state") { openStates(false) }, Row("Open something else") { browse(browsing ?: folders.root) }, Row("Back to the GP32") { backToGp32() })
         val said = Native.lastWords()
         val missing = Native.missingFiles()
-        val notes = listOf(if (why.isEmpty()) "" else "Something it needed is missing from GPem, or it went wrong:\n$why", if (missing.isEmpty()) "" else "It couldn't find: $missing\n${whereFiles(Native.missingFolder())}", if (said.isEmpty()) "" else "The last thing it said:\n$said")
+        val notes = listOf(if (why.isEmpty()) "" else "Something it needed is missing from Kilobyte Console, or it went wrong:\n$why", if (missing.isEmpty()) "" else "It couldn't find: $missing\n${whereFiles(Native.missingFolder())}", if (said.isEmpty()) "" else "The last thing it said:\n$said")
         showPanel(if (why.isEmpty()) "$card has finished" else "$card stopped", notes.filter { it.isNotEmpty() }.joinToString("\n\n"), rows)
     }
 
@@ -314,7 +353,8 @@ class MainActivity : Activity() {
 
     private fun reset() {
         val g = gp2x
-        if (g != null) insertGp2x(g) else { restart(); closePanel() }
+        val c = cart
+        if (c != null) insertCart(c) else if (g != null) insertGp2x(g) else { restart(); closePanel() }
     }
 
     /** The GP2X's own menu, with every program on this device in it. */
@@ -350,10 +390,11 @@ class MainActivity : Activity() {
             runOnUiThread {
                 busy = false
                 gp2x = item
+                cart = null
                 told = false
                 switchedOn = true
                 card = item.name.substringBeforeLast('.')
-                controls.four = true
+                reshape()
                 prefs.edit().putString("card", item.file.path).putString("cardName", item.name).putString("cardEntry", item.entry).putString("cardKind", item.kind.name).apply()
                 if (ok) closePanel() else finished()
                 updateRunning()
@@ -385,9 +426,15 @@ class MainActivity : Activity() {
                     }
                 }
             }
-            Kind.FIRMWARE -> installFirmware(item)
-            Kind.CARD, Kind.PROGRAM, Kind.GP2X, Kind.MENU -> insert(item)
+            Kind.FIRMWARE -> firmwareOrCart(item)
+            Kind.CARD, Kind.PROGRAM, Kind.GP2X, Kind.MENU, Kind.CART, Kind.MAYBE -> insert(item)
         }
+    }
+
+    /** Some cartridges are the same size as the GP32's firmware, and what's in them tells. */
+    private fun firmwareOrCart(item: Item) {
+        val source = runCatching { if (item.entry != null) folders.extract(item.file, item.entry) else item.file }.getOrNull()
+        if (source != null && Native.isCart(source.path, item.name)) insertCart(item) else installFirmware(item)
     }
 
     private fun installFirmware(item: Item) {
@@ -406,6 +453,7 @@ class MainActivity : Activity() {
 
     private fun insert(item: Item) {
         if (item.kind == Kind.GP2X || item.kind == Kind.MENU) { insertGp2x(item); return }
+        if (item.kind == Kind.CART || item.kind == Kind.MAYBE) { insertCart(item); return }
         busy = true
         updateRunning()
         val saved = File(folders.saves, if (item.kind == Kind.CARD) item.name else item.name + ".smc")
@@ -428,7 +476,7 @@ class MainActivity : Activity() {
                     restart()
                     closePanel()
                 } else {
-                    toast("GPem couldn't read ${item.name}, or it's too big for a card")
+                    toast("Couldn't read ${item.name}, or it's too big for a card")
                     if (card.isEmpty() && panel.visibility != View.VISIBLE) restart()
                 }
                 updateRunning()
@@ -464,11 +512,11 @@ class MainActivity : Activity() {
             rows += Row("$title: ${if (on) "on" else "off"}", detail) { prefs.edit().putBoolean(key, !on).apply(); changed(); again() }
         }
         rows += Row("Resume") { closePanel() }
-        rows += Row("Open", "GP32 cards (.smc), programs (.fxe, .gxb) and firmware (.bin), GP2X programs (.gpe), or a zip of them") { browse(browsing ?: folders.root) }
+        rows += Row("Open", "A game or program for any of the consoles, zipped or not") { browse(browsing ?: folders.root) }
         rows += Row(if (gp2x?.kind == Kind.MENU) "GP2X menu" else "Switch to the GP2X", "Its menu, with all the GP2X programs on this device sorted into sections") { insert(gp2xMenu()) }
         rows += Row("GP2X programs", "A plain list, to open one by itself") { findGp2x() }
-        if (gp2x != null) rows += Row("Back to the GP32", "With the card that was in it last") { backToGp32() }
-        rows += Row(if (gp2x != null) "Reset the GP2X" else "Reset the GP32") { reset() }
+        if (gp2x != null || cart != null) rows += Row("Back to the GP32", "With the card that was in it last") { backToGp32() }
+        rows += Row("Reset the ${machine()}") { reset() }
         if (card.isNotEmpty()) {
             if (gp2x == null || Native.gp2xRunning()) rows += Row("Save state", "Keep this exact moment, to come back to") { openStates(true) }
             rows += Row("Load state") { openStates(false) }
@@ -486,7 +534,7 @@ class MainActivity : Activity() {
             again()
         }
         toggle(if (gp2x != null) "Swap A with B, and X with Y" else "Swap A and B", "swapAB", false, "If your controller has them the other way round")
-        if (haveOriginal && gp2x == null) {
+        if (haveOriginal && gp2x == null && cart == null) {
             val which = prefs.getInt("firmware", 0)
             rows += Row("Firmware: " + listOf("automatic", "GPem's own", "GamePark's")[which], "Automatic uses GamePark's only for games that need it. Resets the GP32") {
                 prefs.edit().putInt("firmware", (which + 1) % 3).apply()
@@ -497,14 +545,14 @@ class MainActivity : Activity() {
         }
         toggle("Show speed", "speed", false)
         if (canRecompile) toggle("Recompiler", "recompiler", true, "Much faster. Turn it off only if something goes wrong") { Native.setRecompiler(prefs.getBoolean("recompiler", true)) }
-        rows += Row("Close GPem") { finish() }
+        rows += Row("Close Kilobyte Console") { finish() }
         val v = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""
-        val about = listOf(card, (if (gp2x != null) "GP2X" else if (usingOriginal) "GP32, GamePark firmware" else "GP32, GPem firmware"), "Last speed: " + speedText()).filter { it.isNotEmpty() }.joinToString("\n")
-        showPanel("GPem $v", about, rows, select)
+        val about = listOf(card, (if (cart != null) console else if (gp2x != null) "GP2X" else if (usingOriginal) "GP32, GamePark firmware" else "GP32, GPem firmware"), "Last speed: " + speedText()).filter { it.isNotEmpty() }.joinToString("\n")
+        showPanel("Kilobyte Console $v", about, rows, select)
     }
 
     private fun openStates(saving: Boolean) {
-        val slots = (1..5).map { folders.state(if (gp2x != null) "$card.gp2x" else card, it) }
+        val slots = (1..5).map { folders.state(if (cart != null) "$card.$console" else if (gp2x != null) "$card.gp2x" else card, it) }
         val newest = slots.indices.filter { slots[it].exists() }.maxByOrNull { slots[it].lastModified() }
         val rows = slots.mapIndexed { i, f ->
             val used = if (f.exists()) DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(f.lastModified())) else "Empty"
@@ -515,7 +563,7 @@ class MainActivity : Activity() {
                     val r = Native.loadState(f.path);
                     {
                         if (r >= 0) { usingOriginal = r == 1; told = false; closePanel() }
-                        else panel.setNote(if (r == -1) "That was saved with a GamePark firmware that isn't installed now" else if (r == -3) "The program's own files aren't the ones it was saved with" else "That state is damaged, or from another version of GPem")
+                        else panel.setNote(if (r == -1) "That was saved with a GamePark firmware that isn't installed now" else if (r == -3) (if (cart != null) "That's from another version of this game" else "The program's own files aren't the ones it was saved with") else "That state is damaged, or from another version of Kilobyte Console")
                     }
                 }
             }
@@ -536,7 +584,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun label(i: Item) = when (i.kind) { Kind.MENU -> "Menu"; Kind.CARD -> "Game card"; Kind.PROGRAM -> "Program"; Kind.FIRMWARE -> "Firmware"; Kind.ZIP -> "Zip"; Kind.GP2X -> "GP2X program"; else -> "" }
+    private fun label(i: Item) = when (i.kind) { Kind.MENU -> "Menu"; Kind.CARD -> "Game card"; Kind.PROGRAM -> "Program"; Kind.FIRMWARE -> "Firmware"; Kind.ZIP -> "Zip"; Kind.GP2X -> "GP2X program"; Kind.CART -> "Cartridge"; Kind.MAYBE -> "Perhaps a cartridge"; else -> "" }
 
     /** Lists every GP2X program on the device's storage. */
     private fun findGp2x() {
@@ -550,7 +598,7 @@ class MainActivity : Activity() {
                 if (mine != shows || panel.visibility != View.VISIBLE) return@runOnUiThread // it's been left
                 panelBack = { openMenu() }
                 val rows = found.map { i -> Row(i.name.substringBeforeLast('.'), folders.where(i)) { choose(i) } }
-                showPanel("GP2X programs", if (found.isEmpty()) "$none\n\nNone was found. Copy some to the GPem folder, or look for one yourself" else "", rows + Row("Look in the folders") { browse(browsing ?: folders.root) })
+                showPanel("GP2X programs", if (found.isEmpty()) "$none\n\nNone was found. Copy some to the KilobyteConsole folder, or look for one yourself" else "", rows + Row("Look in the folders") { browse(browsing ?: folders.root) })
             }
         }
     }
@@ -572,7 +620,7 @@ class MainActivity : Activity() {
             rows += Row(f.name, label(item)) { choose(item) }
         }
         panelBack = { openMenu() }
-        val what = "Choose a game: a card (.smc), a program (.fxe or .gxb), a GP2X program (.gpe), or a zip. GamePark's own games also need a GP32 firmware (a 512 KB .bin), which goes in the same way"
+        val what = "GP32 (.smc, .fxe, .gxb), GP2X (.gpe), " + Native.consoles().joinToString { it.substringBefore('\t') + " (" + it.substringAfter('\t').trim().replace(" ", ", ") + ")" } + ", or a zip. GamePark's own GP32 games also need its firmware (a 512 KB .bin), which goes in the same way"
         showPanel(dir.path, what, rows, if (rows.size > firstFile) firstFile else if (rows.size > 1 && !atTop) 1 else 0)
     }
 

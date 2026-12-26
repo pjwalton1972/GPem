@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
-package uk.gpem
+package uk.kilobyte.console
 
 import android.content.Context
 import android.os.Environment
@@ -11,9 +11,9 @@ import java.util.zip.ZipFile
 
 const val FIRMWARE_SIZE = 512L * 1024
 
-/** Where GPem keeps things: a GPem folder on shared storage, easy to reach from a PC. */
+/** Where things are kept: a KilobyteConsole folder on shared storage, easy to reach from a PC. */
 class Folders(private val context: Context) {
-    val root = File(Environment.getExternalStorageDirectory(), "GPem")
+    val root = File(Environment.getExternalStorageDirectory(), "KilobyteConsole")
     val firmware get() = File(root, "firmware.bin")
     val eeprom get() = File(root, "eeprom.bin")
     /** Cards with the games' own saves on them; the originals are left alone. */
@@ -22,7 +22,13 @@ class Folders(private val context: Context) {
     private val states get() = File(root, "states")
     fun state(card: String, slot: Int) = File(states, "$card.$slot.state")
 
-    fun make() { saves.mkdirs(); states.mkdirs() }
+    fun make() {
+        // This was GPem at first, with a folder of that name: carry on with it.
+        val old = File(Environment.getExternalStorageDirectory(), "GPem")
+        if (!root.exists() && old.isDirectory && old.renameTo(root)) list.delete() // where the programs were
+        saves.mkdirs()
+        states.mkdirs()
+    }
 
     /** Internal storage, then any SD cards. */
     fun volumes(): List<File> {
@@ -124,14 +130,19 @@ class Folders(private val context: Context) {
             "/$name".contains("/scripts/", true) -> null
             name.endsWith(".gpe", true) || (name.endsWith(".gpu", true) && !name.substringAfterLast('/').equals("autorun.gpu", true)) -> Kind.GP2X
             name.endsWith(".bin", true) && size == FIRMWARE_SIZE -> Kind.FIRMWARE
+            name.contains('.') && "." + name.substringAfterLast('.').lowercase() in cartridges -> Kind.CART
+            name.endsWith(".bin", true) && size in 4096..FIRMWARE_SIZE -> Kind.MAYBE
             else -> null
         }
 
-        /** The cards, programs and firmware inside a zip. */
+        /** What the consoles that take cartridges call their files. */
+        private val cartridges by lazy { Native.consoles().flatMap { it.substringAfter('\t').trim().split(' ') }.toSet() }
+
+        /** The cards, programs, cartridges and firmware inside a zip. Anything that only might be one counts if nothing else does. */
         fun inside(zip: File): List<Item> = try {
             ZipFile(zip).use { z ->
                 usable(z).mapNotNull { e -> kind(e.name, e.size)?.let { Item(safeName(e.name), it, zip, e.name) } }
-                    .sortedBy { it.name.lowercase() }
+                    .sortedBy { it.name.lowercase() }.let { all -> all.filter { it.kind != Kind.MAYBE }.ifEmpty { all } }
             }
         } catch (e: Exception) { emptyList() }
 
@@ -144,9 +155,9 @@ class Folders(private val context: Context) {
             ZipFile(zip).use { z ->
                 val names = usable(z).map { it.name.lowercase() }
                 when {
-                    names.any { it.endsWith(".bin") } -> "The .bin in that zip isn't 512 KB, so it isn't a whole GP32 firmware"
+                    names.any { it.endsWith(".bin") } -> "The .bin in that zip isn't the right size for a cartridge or a GP32 firmware"
                     names.any { it.endsWith(".zip") } -> "There's another zip inside that one: unpack it first"
-                    else -> "No GP32 card (.smc), program (.fxe, .gxb) or firmware (.bin) in that zip, nor a GP2X program (.gpe)"
+                    else -> "Nothing in that zip is for any of the consoles here"
                 }
             }
         } catch (e: Exception) { "Couldn't read that zip: it may be damaged or only partly copied" }
@@ -183,6 +194,6 @@ class Folders(private val context: Context) {
 
 private val CARD_FOLDERS = setOf("GAME", "GPMM", "GPETC", "GPSYS", "MP3")
 
-enum class Kind { UP, FOLDER, ZIP, CARD, PROGRAM, FIRMWARE, GP2X, MENU }
+enum class Kind { UP, FOLDER, ZIP, CARD, PROGRAM, FIRMWARE, GP2X, MENU, CART, MAYBE }
 
 class Item(val name: String, val kind: Kind, val file: File, val entry: String? = null)

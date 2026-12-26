@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pete Walton
 cmake_minimum_required(VERSION 3.24)
-project(GPem VERSION 0.1.0 LANGUAGES C CXX)
+project(KilobyteConsole VERSION 0.3.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>") # nothing extra to install
@@ -11,7 +11,7 @@ endif()
 option(GPEM_APP "Build the desktop app" ON)
 
 add_library(gpem_core STATIC core/arm9.cpp core/gp32.cpp core/smartmedia.cpp core/cardimage.cpp
-  core/gp2x.cpp core/linux.cpp core/shell.cpp core/cramfs.cpp core/zip.cpp core/gp2x_state.cpp core/fpa.cpp core/gp2x_files.cpp core/gp2x_menu.cpp core/video.cpp core/terminal.cpp core/radio.cpp)
+  core/gp2x.cpp core/linux.cpp core/shell.cpp core/cramfs.cpp core/zip.cpp core/gp2x_state.cpp core/fpa.cpp core/gp2x_files.cpp core/gp2x_menu.cpp core/video.cpp core/terminal.cpp core/radio.cpp core/console.cpp core/consoles/m6502.cpp core/consoles/supervision.cpp core/consoles/gamate.cpp)
 include(third_party/xvid/xvid.cmake)
 target_link_libraries(gpem_core PRIVATE xvid $<$<PLATFORM_ID:Windows>:ws2_32>)
 set_target_properties(gpem_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -65,6 +65,11 @@ add_test(NAME gp2x-terminal COMMAND headless2x ${CMAKE_SOURCE_DIR}/tests/testrom
 set_tests_properties(gp2x-terminal PROPERTIES PASS_REGULAR_EXPRESSION "running.*all checks passed" ENVIRONMENT "GPEM_LIBS=${CMAKE_SOURCE_DIR}/gp2x/lib")
 add_test(NAME gp2x-video COMMAND headless2x ${CMAKE_SOURCE_DIR}/tests/testrom2x video.gpe ${CMAKE_BINARY_DIR}/shotvideo 300:shot)
 set_tests_properties(gp2x-video PROPERTIES PASS_REGULAR_EXPRESSION "running.*0 wrong, 0 failed, 4[89] pictures" ENVIRONMENT "GPEM_LIBS=${CMAKE_SOURCE_DIR}/gp2x/lib")
+add_executable(console_test tests/console_test.cpp)
+target_link_libraries(console_test gpem_core)
+foreach(cart supervision.sv gamate.gam)
+  add_test(NAME ${cart} COMMAND console_test ${CMAKE_SOURCE_DIR}/tests/consoles/${cart})
+endforeach()
 add_executable(state2x_test tests/state2x_test.cpp)
 target_link_libraries(state2x_test gpem_core)
 add_test(NAME gp2x-state COMMAND state2x_test ${CMAKE_SOURCE_DIR}/tests/testrom2x touch.gpe 60 300)
@@ -101,26 +106,26 @@ if(GPEM_APP)
   # MIT, for reading zips.
   FetchContent_Declare(miniz URL https://github.com/richgel999/miniz/releases/download/3.0.2/miniz-3.0.2.zip)
   FetchContent_MakeAvailable(SDL3 miniz)
-  set(ICNS ${CMAKE_SOURCE_DIR}/desktop/icon/gpem.icns)
+  set(ICNS ${CMAKE_SOURCE_DIR}/desktop/icon/console.icns)
   set_source_files_properties(${ICNS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
-  add_executable(GPem WIN32 MACOSX_BUNDLE desktop/main.cpp ${miniz_SOURCE_DIR}/miniz.c $<$<PLATFORM_ID:Darwin>:${ICNS}>)
+  add_executable(KilobyteConsole WIN32 MACOSX_BUNDLE desktop/main.cpp ${miniz_SOURCE_DIR}/miniz.c $<$<PLATFORM_ID:Darwin>:${ICNS}>)
   if(WIN32)
     enable_language(RC)
-    target_sources(GPem PRIVATE desktop/icon/gpem.rc)
+    target_sources(KilobyteConsole PRIVATE desktop/icon/console.rc)
   endif()
-  target_include_directories(GPem SYSTEM PRIVATE ${miniz_SOURCE_DIR})
-  target_link_libraries(GPem gpem_core SDL3::SDL3-static)
+  target_include_directories(KilobyteConsole SYSTEM PRIVATE ${miniz_SOURCE_DIR})
+  target_link_libraries(KilobyteConsole gpem_core SDL3::SDL3-static)
   # The GP2X's libraries go beside the program, or in a Mac app's Resources.
   if(APPLE)
-    set(BESIDE $<TARGET_BUNDLE_CONTENT_DIR:GPem>/Resources)
+    set(BESIDE $<TARGET_BUNDLE_CONTENT_DIR:KilobyteConsole>/Resources)
   else()
-    set(BESIDE $<TARGET_FILE_DIR:GPem>)
+    set(BESIDE $<TARGET_FILE_DIR:KilobyteConsole>)
   endif()
-  add_custom_command(TARGET GPem POST_BUILD
+  add_custom_command(TARGET KilobyteConsole POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/gp2x/lib ${BESIDE}/gp2x/lib
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/gp2x/share ${BESIDE}/gp2x/share
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/gp2x/licences ${BESIDE}/gp2x/licences
     COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_SOURCE_DIR}/gp2x/README.md ${BESIDE}/gp2x/README.md)
-  set_target_properties(GPem PROPERTIES MACOSX_BUNDLE_BUNDLE_NAME GPem MACOSX_BUNDLE_GUI_IDENTIFIER uk.gpem MACOSX_BUNDLE_ICON_FILE gpem.icns
+  set_target_properties(KilobyteConsole PROPERTIES MACOSX_BUNDLE_BUNDLE_NAME "Kilobyte Console" MACOSX_BUNDLE_GUI_IDENTIFIER uk.kilobyte.console MACOSX_BUNDLE_ICON_FILE console.icns
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION})
 endif()
