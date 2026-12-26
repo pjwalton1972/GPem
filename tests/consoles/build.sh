@@ -26,5 +26,7 @@ for n in ("wonderswan.ws", "wonderswan.wsc"):
     d[-2:] = (sum(d[:-2]) & 0xFFFF).to_bytes(2, "little")
     open(n, "wb").write(d)
 PY
-# The Neo Geo Pockets' has its own
+# The Neo Geo Pockets' and the Pokemon Mini's have their own
 python3 neogeopocket.py
+python3 pokemonmini.py
+rm -rf __pycache__

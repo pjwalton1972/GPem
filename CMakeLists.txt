@@ -11,7 +11,7 @@ endif()
 option(GPEM_APP "Build the desktop app" ON)
 
 add_library(gpem_core STATIC core/arm9.cpp core/gp32.cpp core/smartmedia.cpp core/cardimage.cpp
-  core/gp2x.cpp core/linux.cpp core/shell.cpp core/cramfs.cpp core/zip.cpp core/gp2x_state.cpp core/fpa.cpp core/gp2x_files.cpp core/gp2x_menu.cpp core/video.cpp core/terminal.cpp core/radio.cpp core/console.cpp core/consoles/m6502.cpp core/consoles/supervision.cpp core/consoles/v30mz.cpp core/consoles/wonderswan.cpp core/consoles/tlcs900.cpp core/consoles/z80.cpp core/consoles/neogeopocket.cpp core/consoles/gamate.cpp core/consoles/sm83.cpp core/consoles/dmgsound.cpp core/consoles/dmg.cpp core/consoles/lynx.cpp)
+  core/gp2x.cpp core/linux.cpp core/shell.cpp core/cramfs.cpp core/zip.cpp core/gp2x_state.cpp core/fpa.cpp core/gp2x_files.cpp core/gp2x_menu.cpp core/video.cpp core/terminal.cpp core/radio.cpp core/console.cpp core/consoles/m6502.cpp core/consoles/supervision.cpp core/consoles/v30mz.cpp core/consoles/wonderswan.cpp core/consoles/tlcs900.cpp core/consoles/z80.cpp core/consoles/neogeopocket.cpp core/consoles/s1c88.cpp core/consoles/pokemonmini.cpp core/consoles/gamate.cpp core/consoles/sm83.cpp core/consoles/dmgsound.cpp core/consoles/dmg.cpp core/consoles/lynx.cpp)
 include(third_party/xvid/xvid.cmake)
 target_link_libraries(gpem_core PRIVATE xvid $<$<PLATFORM_ID:Windows>:ws2_32>)
 set_target_properties(gpem_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -67,7 +67,7 @@ add_test(NAME gp2x-video COMMAND headless2x ${CMAKE_SOURCE_DIR}/tests/testrom2x 
 set_tests_properties(gp2x-video PROPERTIES PASS_REGULAR_EXPRESSION "running.*0 wrong, 0 failed, 4[89] pictures" ENVIRONMENT "GPEM_LIBS=${CMAKE_SOURCE_DIR}/gp2x/lib")
 add_executable(console_test tests/console_test.cpp)
 target_link_libraries(console_test gpem_core)
-foreach(cart supervision.sv gamate.gam megaduck.duck lynx.lnx wonderswan.ws wonderswan.wsc neogeopocket.ngp neogeopocket.ngc)
+foreach(cart supervision.sv gamate.gam megaduck.duck lynx.lnx wonderswan.ws wonderswan.wsc neogeopocket.ngp neogeopocket.ngc pokemonmini.min)
   add_test(NAME ${cart} COMMAND console_test ${CMAKE_SOURCE_DIR}/tests/consoles/${cart})
 endforeach()
 add_executable(state2x_test tests/state2x_test.cpp)

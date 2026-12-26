@@ -455,6 +455,13 @@ JNI(jstring, names)(JNIEnv* env, jobject) {
     return env->NewStringUTF(s.empty() ? e.cartType->buttons : s.c_str());
 }
 
+// -1 if it has no motor to shake with, or whether it's on
+JNI(jint, rumble)(JNIEnv*, jobject) {
+    Engine& e = engine();
+    std::lock_guard<std::mutex> l(e.machine);
+    return !e.cart || !e.cart->shakes() ? -1 : e.cart->rumble();
+}
+
 // Its screen's width and height, and which buttons it has
 JNI(jintArray, shape)(JNIEnv* env, jobject) {
     Engine& e = engine();

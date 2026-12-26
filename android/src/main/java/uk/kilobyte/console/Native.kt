@@ -21,6 +21,8 @@ object Native {
     external fun startCart(path: String, name: String, likely: String, saves: String): String
     /** What it calls its buttons with this in it: as "L Option 1,START Pause". */
     external fun names(): String
+    /** Whether the console's motor is on: 0 or 1, or -1 if it hasn't one. */
+    external fun rumble(): Int
     /** Takes out whatever's in, and leaves the screen dark. */
     external fun blank()
     external fun isCart(path: String, name: String): Boolean

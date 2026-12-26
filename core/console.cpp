@@ -5,6 +5,7 @@
 #include "consoles/gamate.h"
 #include "consoles/lynx.h"
 #include "consoles/neogeopocket.h"
+#include "consoles/pokemonmini.h"
 #include "consoles/supervision.h"
 #include "consoles/wonderswan.h"
 #include "state.h"
@@ -23,6 +24,7 @@ const std::vector<ConsoleType>& consoleTypes() {
         {"WonderSwan", "Bandai, 1999", "None needed: games start without it", FLAT, ".ws ", WonderSwan::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<WonderSwan>(std::move(d), false); }},
         {"Neo Geo Pocket Color", "SNK, 1999", "Built in: Kilobyte Console has its own", "START Option", ".ngc .ngpc ", NeoGeoPocket::mineColour, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<NeoGeoPocket>(std::move(d), true); }},
         {"WonderSwan Color", "Bandai, 2000", "None needed: games start without it", FLAT, ".wsc ", WonderSwan::mineColour, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<WonderSwan>(std::move(d), true); }},
+        {"Pokemon Mini", "Nintendo, 2001", "Built in: FreeBIOS, by Team Pokeme", "R C,L Shake,START Power", ".min ", PokemonMini::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<PokemonMini>(std::move(d)); }},
     };
     return all;
 }

@@ -12,10 +12,12 @@ An emulator for lots of consoles, for Android, Windows, macOS and Linux, startin
 | Bandai WonderSwan | 1999 | `.ws` |
 | SNK Neo Geo Pocket Color | 1999 | `.ngc`, `.ngpc` |
 | Bandai WonderSwan Color | 2000 | `.wsc` |
+| Nintendo Pokémon Mini | 2001 | `.min` |
 | GamePark GP32 | 2001 | `.smc`, `.fxe`, `.gxb` |
 | GamePark Holdings GP2X | 2005 | `.gpe` |
 
-All of them can be in zips. A `.bin` is recognised by what's in it. None needs a start-up ROM from the console: those here are our own.
+All of them can be in zips. A `.bin` is recognised by what's in it. None needs a start-up ROM from the console: those here are our own, but for the Pokémon Mini's,
+which is Team Pokemé's free one.
 No games are included, nor any firmware or ROMs of the makers'.
 
 This began as GPem, a GP32 and GP2X emulator, and that's still what those two parts are called.
@@ -141,6 +143,9 @@ The Neo Geo Pocket's processor gives the same answers as Mednafen's on millions 
 games play the same in both. How long things take comes from tests that the NgpCraft project ran on real ones: on the 26 results that they published for five of
 their cartridges, it's within 1.5%, and 0.7% on average. The games that SNK sold haven't been tried. Its start-up ROM's jobs are done by code of our own, so it asks for no language or clock at first: it's in
 English, and the time is your device's. What games save is kept in the way that other emulators keep it, but as a `.sav`. The link cable isn't there. Option is Start.
+The Pokémon Mini's pictures are the same, dot for dot, as PokeMini's on a thousand made-up ones, its processor gives the same answers as PokeMini's but for a few rare
+cases, mostly sums in decimal, where it follows minimon, and homebrew plays the same in both. The games that Nintendo sold haven't been tried. C is R, shaking it is L, and its power button is Start. Your device vibrates when it does.
+The LCD takes four of its pictures to change, which gives the greys that games flicker to get. The infra-red link isn't there, nor PokeMini's own colour files.
 The Lynx's sprites are the same, dot for dot, as Handy's on tens of thousands of made-up ones. Games that are played with it on its side are turned upright.
 Its link cable isn't there, nor saving to a cartridge's memory (which only homebrew has). Its option buttons are L and R, and Pause is Start.
 The Mega Duck's processor, timing and sound pass all of Blargg's tests for the Game Boy, which it nearly is. The Supervision's link cable isn't there.
@@ -150,6 +155,8 @@ The Mega Duck's processor, timing and sound pass all of Blargg's tests for the G
 The WonderSwan follows the WStech document by Judge and Dox, MAME, Mednafen as libretro keeps it, the WSdev wiki, and the tests of Fredrik Ahlström, Robert Peip and asie.
 The Neo Geo Pocket follows MAME, Mednafen as libretro keeps it (which was NeoPop), and the measurements of real ones by Tixul and Napsterix, for NgpCraft. Its lettering is
 Daniel Hepper's, and Num Kadoma's Misaki Gothic for the kana.
+The Pokémon Mini follows the documents that Team Pokemé and others worked out, JustBurn's PokeMini, and Bryon Vandiver's minimon (ISC licence), whose table of the processor's
+times it uses. Its start-up ROM is FreeBIOS, which Team Pokemé put in the public domain.
 The Lynx follows Epyx and Atari's own documents, as Keith Wilkins' Handy (zlib licence) and MAME worked them out in practice.
 What's known of the Supervision and Gamate comes from Kevin Horton, Peter Trauner, Groepaz and MAME's drivers for them;
 and of the Mega Duck, from GBDK-2020's authors and MAME.

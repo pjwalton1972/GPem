@@ -18,6 +18,8 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.util.DisplayMetrics
@@ -168,11 +170,15 @@ class MainActivity : Activity() {
         if (!allowed()) askForStorage() else if (!started) start() else { forgetPlace(); openPending(); updateRunning() }
         handler.removeCallbacks(tick)
         handler.post(tick)
+        handler.removeCallbacks(motor)
+        handler.post(motor)
     }
 
     override fun onPause() {
         resumed = false
         handler.removeCallbacks(tick)
+        handler.removeCallbacks(motor)
+        motor.stop()
         listen(false)
         releaseAll()
         updateRunning()
@@ -203,6 +209,24 @@ class MainActivity : Activity() {
             Native.takeNews().let { if (it.isNotEmpty()) { toast(it); listen(true) } }
             if (gp2x?.kind == Kind.MENU && !busy && panel.visibility != View.VISIBLE) notice()
             if (gp2x != null && !told && !busy && panel.visibility != View.VISIBLE && !Native.gp2xRunning()) finished()
+        }
+    }
+
+    /** Shakes the device when a console's motor is on. */
+    private val motor = object : Runnable {
+        private var on = false
+        private val vibrator by lazy { getSystemService(Vibrator::class.java) }
+        override fun run() {
+            val now = if (started && panel.visibility != View.VISIBLE) Native.rumble() else 0
+            handler.postDelayed(this, if (now < 0) 500 else 16)
+            if (now == 1 && !on && prefs.getBoolean("rumble", true)) {
+                on = true
+                vibrator?.vibrate(VibrationEffect.createOneShot(5000, VibrationEffect.DEFAULT_AMPLITUDE)) // until it's stopped
+            } else if (now != 1) stop()
+        }
+        fun stop() {
+            if (on) vibrator?.cancel()
+            on = false
         }
     }
 
@@ -630,6 +654,7 @@ class MainActivity : Activity() {
             again()
         }
         rows += Row("Buttons", "What each of your gamepad's does on the ${machine()}") { chooseButtons() }
+        if (Native.rumble() >= 0) toggle("Vibration", "rumble", true, "The ${machine()} has a motor that shakes it")
         toggle("Show speed", "speed", false)
         if (canRecompile) toggle("Recompiler", "recompiler", true, "Much faster. Turn it off only if something goes wrong") { Native.setRecompiler(prefs.getBoolean("recompiler", true)) }
         // What only this console has

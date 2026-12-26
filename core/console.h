@@ -32,6 +32,10 @@ public:
     void setButtons(u32 pressed) { buttons_ = pressed; }
     virtual u32 has() const { return LEFT | RIGHT | UP | DOWN | A | B | START | SELECT; } // which buttons
 
+    // If it's got a motor to shake with, and if that was on in the last frame
+    virtual bool shakes() const { return false; }
+    virtual bool rumble() const { return false; }
+
     // What it calls its buttons with this in it, where that isn't what's above: "L Option 1,START Pause". Empty: as its type has them.
     virtual std::string names() const { return ""; }
 
