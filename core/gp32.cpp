@@ -68,7 +68,7 @@ static u64 hash(const u8* p, size_t n) {
 
 u64 Gp32::firmwareId() const { return hash(rom_.data(), rom_.size()); }
 
-template <class S> void Gp32::state(S& s) {
+template <class S> void Gp32::state(S& s, int version) {
     cpu_.state(s);
     card_.state(s);
     s.block(ram_.data(), ram_.size());
@@ -80,10 +80,15 @@ template <class S> void Gp32::state(S& s) {
     for (Timer* t : {&timer_[0], &timer_[1], &timer_[2], &timer_[3], &timer_[4], &tick_}) { s(t->on); s(t->next); s(t->period); }
     s(lcdLines_); s(dotSync_); s(dotBack_); s(dotActive_); s(dots_); s(iisHalf_); s(left_); s(right_); s(audioPhase_);
     s(iicIndex_); s(iicAddress_); s(cle_); s(ale_); s(nwe_); s(nre_); s(nce_); s(cardData_); s(clockOffset_);
+    if (version < 3) { for (Serial& p : serial_) p = {}; return; }
+    for (Serial& p : serial_) {
+        s.list(p.waiting); s.list(p.in); s.list(p.out); s(p.inNext); s(p.outNext); s(p.idle); s(p.overrun);
+        if constexpr (std::is_same_v<S, StateReader>) { p.sent.clear(); s.must(p.in.size() <= 16 && p.out.size() <= 17 && p.waiting.size() <= 1u << 20); }
+    }
 }
 
 // Header: name, version, firmware, check on everything after the header.
-static const char STATE_NAME[8] = {'G', 'P', 'e', 'm', 'S', 't', 'a', '2'};
+static const char STATE_NAME[8] = {'G', 'P', 'e', 'm', 'S', 't', 'a', '3'};
 static constexpr size_t STATE_HEADER = 24;
 
 std::vector<u8> Gp32::saveState() {
@@ -100,7 +105,7 @@ std::vector<u8> Gp32::saveState() {
 }
 
 Gp32::Load Gp32::loadState(const std::vector<u8>& d) {
-    if (d.size() < STATE_HEADER || std::memcmp(d.data(), STATE_NAME, 7) || d[7] < '1' || d[7] > '2') return Load::Bad;
+    if (d.size() < STATE_HEADER || std::memcmp(d.data(), STATE_NAME, 7) || d[7] < '1' || d[7] > '3') return Load::Bad;
     u64 firmware, check;
     std::memcpy(&firmware, &d[8], 8);
     std::memcpy(&check, &d[16], 8);
@@ -108,7 +113,7 @@ Gp32::Load Gp32::loadState(const std::vector<u8>& d) {
     if (firmware != firmwareId()) return Load::OtherFirmware;
     const std::vector<u8> before = saveState();
     StateReader r(d.data() + STATE_HEADER, d.size() - STATE_HEADER);
-    state(r);
+    state(r, d[7] - '0');
     if (d[7] >= '2') { cpu_.cacheState(r); cpu_.checkCaches(); }
     else cpu_.forgetCaches(); // version 1 had none
     const bool good = r.finished();
@@ -137,6 +142,7 @@ void Gp32::runUntil(Time end) {
     while (time_ < end) {
         Time next = std::min({end, tick_.next, iisNext_, iicNext_, vsyncNext_});
         for (const Timer& t : timer_) next = std::min(next, t.next);
+        for (const Serial& p : serial_) next = std::min({next, p.inNext, p.outNext, p.idle});
         if (next > time_) {
             psPerCycle_ = static_cast<Time>(double(SECOND) / fclk());
             sliceCycles_ = cpu_.cycles();
@@ -161,6 +167,7 @@ void Gp32::processEvents() {
     if (tick_.next <= time_) { tick_.next += tick_.period; request(INT_TICK); }
     while (iisNext_ <= time_) { iisNext_ += iisPeriod_; iisTick(); }
     if (iicNext_ <= time_) { iicNext_ = NEVER; iicTransfer(); }
+    for (int i = 0; i < 2; i++) serialEvents(i);
     if (vsyncNext_ <= time_) { render(); vsyncNext_ += lineTime_ * lcdLines_; }
 }
 
@@ -171,6 +178,85 @@ void Gp32::setTime(int y, int mo, int d, int h, int mi, int s) {
     const int doy = (153 * (mo + (mo > 2 ? -3 : 9)) + 2) / 5 + d - 1;
     const s64 days = s64(era) * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
     clockOffset_ = days * 86400 + h * 3600 + mi * 60 + s - s64(time_ / SECOND);
+}
+
+// ---------------------------------------------------------------- the serial ports
+
+u32 Gp32::baud(int port) const {
+    const u32 base = 0x15000000 + static_cast<u32>(port) * 0x4000;
+    if (!(ioPeek(base + 4) & 15)) return 0;
+    return pclk() / 16 / ((ioPeek(base + 0x28) & 0xFFFF) + 1);
+}
+
+Gp32::Time Gp32::byteTime(int port) const {
+    const u32 base = 0x15000000 + static_cast<u32>(port) * 0x4000, line = ioPeek(base);
+    const u32 halves = 2 + 2 * (5 + (line & 3)) + (line >> 5 & 1 ? 2 : 0) + (line >> 2 & 1 ? 4 : 2); // start, data, parity, stop
+    return std::max<Time>(SECOND / 1000 / pclk() * 1000 * 16 * ((ioPeek(base + 0x28) & 0xFFFF) + 1) * halves / 2, SECOND / 1000000);
+}
+
+void Gp32::received(int port, const std::vector<u8>& bytes) {
+    Serial& p = serial_[port];
+    if (bytes.empty() || p.waiting.size() > 1u << 16) return;
+    p.waiting.insert(p.waiting.end(), bytes.begin(), bytes.end());
+    if (p.inNext == NEVER) p.inNext = time_ + byteTime(port);
+}
+
+u32 Gp32::serialRead(int port, u32 r) {
+    Serial& p = serial_[port];
+    const u32 base = 0x15000000 + static_cast<u32>(port) * 0x4000;
+    switch (r) {
+        case 0x10: return (p.in.empty() ? 0 : 1) | (p.out.size() < ((ioPeek(base + 8) & 1) ? 16u : 2u) ? 2 : 0) | (p.out.empty() ? 4 : 0);
+        case 0x14: { const u32 v = p.overrun; p.overrun = false; return v; }
+        case 0x18: return static_cast<u32>(std::min<size_t>(p.in.size(), 15) | std::min<size_t>(p.out.empty() ? 0 : p.out.size() - 1, 15) << 4 | (p.in.size() >= 16) << 8 | (p.out.size() >= 17) << 9);
+        case 0x1C: return 1; // clear to send
+        case 0x24: { if (p.in.empty()) return 0; const u8 b = p.in.front(); p.in.erase(p.in.begin()); return b; }
+        default: return ioPeek(base + r);
+    }
+}
+
+void Gp32::serialWrite(int port, u32 r, u32 v) {
+    Serial& p = serial_[port];
+    const u32 base = 0x15000000 + static_cast<u32>(port) * 0x4000;
+    switch (r) {
+        case 0x08:
+            if (v & 2) { p.in.clear(); p.idle = NEVER; }
+            if (v & 4) { p.out.clear(); p.outNext = NEVER; }
+            io(base + r) = v & ~6u;
+            break;
+        case 0x20:
+            trace += static_cast<char>(v);
+            if (p.out.size() >= 17) return; // full: it's lost
+            p.out.push_back(static_cast<u8>(v));
+            if (p.outNext == NEVER) { p.outNext = now() + byteTime(port); reschedule(); }
+            break;
+        default: io(base + r) = v; break;
+    }
+}
+
+void Gp32::serialEvents(int port) {
+    Serial& p = serial_[port];
+    const u32 base = 0x15000000 + static_cast<u32>(port) * 0x4000, con = ioPeek(base + 4), fifo = ioPeek(base + 8);
+    if (p.outNext <= time_) {
+        p.sent.push_back(p.out.front());
+        if (p.sent.size() > 1u << 16) p.sent.clear(); // nobody's taking it
+        p.out.erase(p.out.begin());
+        p.outNext = p.out.empty() ? NEVER : p.outNext + byteTime(port);
+        if ((con >> 2 & 3) == 1 && p.out.size() <= (fifo & 1 ? (fifo >> 6 & 3) * 4 : 0)) request(INT_UTXD0 + port);
+    }
+    if (p.inNext <= time_) {
+        const u8 b = p.waiting.front();
+        p.waiting.erase(p.waiting.begin());
+        p.inNext = p.waiting.empty() ? NEVER : p.inNext + byteTime(port);
+        if (!(con & 3)) return; // it isn't listening
+        const size_t room = fifo & 1 ? 16 : 1;
+        if (p.in.size() >= room) { p.overrun = true; if (con & 0x40) request(INT_UERR); }
+        else p.in.push_back(b);
+        if ((con & 3) == 1) {
+            if (!(fifo & 1) || p.in.size() >= ((fifo >> 4 & 3) + 1) * 4) { request(INT_URXD0 + port); p.idle = NEVER; }
+            else if (con & 0x80) p.idle = time_ + byteTime(port) * 3;
+        }
+    }
+    if (p.idle <= time_) { p.idle = NEVER; if (!p.in.empty()) request(INT_URXD0 + port); }
 }
 
 // ---------------------------------------------------------------- memory map
@@ -249,7 +335,6 @@ u32 Gp32::readIo(u32 a) {
             Time changes = 0;
             return (ioPeek(a) & 0x1FFFF) | lcdDotPhase(changes) << 17 | vs << 19;
         }
-        case 0x15000010: case 0x15004010: return ioPeek(a) | 6; // UTRSTAT: transmitter empty
         case 0x15400004: return ioPeek(a) & ~0xFu;              // IICSTAT: acknowledged, no errors
         case 0x15508000: return ioPeek(a) | 0x80;               // IISCON: transmit FIFO ready
         case 0x1560000C: return (ioPeek(a) & ~0xFFFFu) | cardData_ | (~buttons_ & 0xFF) << 8;
@@ -264,6 +349,7 @@ u32 Gp32::readIo(u32 a) {
     }
     if (a >= 0x14A00400 && a < 0x14A00800) return palette_[a >> 2 & 0xFF];
     if (a >= 0x14600000 && a < 0x14600080) return ioPeek(a);
+    if ((a & ~0x403Cu) == 0x15000000) return serialRead(a >> 14 & 1, a & 0x3C);
     if (a >= 0x15700070 && a <= 0x15700088) {
         const s64 t = clockOffset_ + s64(now() / SECOND), days = t / 86400, sec = t % 86400;
         const s64 z = days + 719468, era = z / 146097, doe = z - era * 146097;
@@ -299,6 +385,7 @@ void Gp32::writeIo(u32 pa, u32 v, int bytes) {
         for (int i = 0; i < (bytes == 4 ? 2 : 1); i++, v >>= 16) (iisHalf_++ & 1 ? right_ : left_) = static_cast<int16_t>(v);
         return;
     }
+    if ((a & ~0x403Cu) == 0x15000000) { serialWrite(a >> 14 & 1, a & 0x3C, bytes == 4 ? v : v & ((1u << bytes * 8) - 1)); return; }
     const u32 old = ioPeek(a);
     if (bytes < 4) {
         const u32 sh = (pa & 3) * 8, mask = ((1u << bytes * 8) - 1) << sh;
@@ -319,7 +406,6 @@ void Gp32::writeIo(u32 pa, u32 v, int bytes) {
             if ((a == 0x14A00000 ? (old ^ v) & 0x3FFFF : old ^ v)) { lcdUpdate(); reschedule(); }
             break;
         case 0x15100008: writeTcon(old, v); reschedule(); break;
-        case 0x15000020: case 0x15004020: trace += static_cast<char>(v); break;
         case 0x15400000: // IICCON: clearing the pending bit continues the transfer
             if (!(v & 0x10) && (ioPeek(0x15400004) & 0x20)) { iicNext_ = now() + SECOND / 20000; reschedule(); }
             break;

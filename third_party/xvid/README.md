@@ -4,5 +4,5 @@ This is only the part that decodes, in C, with nothing for the encoder and no as
 Changed for GPem in December 2026:
 
 - `init.c` and `decore.h` are new. They're Xvid's own set-up from `xvid.c`, less what isn't needed.
-- No threads, so that it needs nothing from the system (`portab.h`, `image/postprocessing.*`, `motion/motion_smp.h`).
+- Standard C throughout, with no threads, so that it builds anywhere and needs nothing from the system (`portab.h`, `motion/gmc.c`, `decoder.c`, `image/postprocessing.*`, `motion/motion_smp.h`).
 - Pictures over 1024 by 1024 are refused (`bitstream/bitstream.c`).

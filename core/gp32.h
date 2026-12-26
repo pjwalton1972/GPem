@@ -35,6 +35,10 @@ public:
     std::vector<int16_t>& audio() { return audio_; }          // interleaved stereo; caller clears
     SmartMedia& card() { return card_; }
     std::vector<u8>& eeprom() { return eeprom_; }
+    // The serial ports. Port 0 is on the EXT socket, where the wireless link plugs in.
+    void received(int port, const std::vector<u8>& bytes); // they arrive one by one, as fast as the port's set to go
+    std::vector<u8> takeSent(int port) { std::vector<u8> b; b.swap(serial_[port].sent); return b; }
+    u32 baud(int port) const; // 0 if it's not set up
     Arm9& cpu() { return cpu_; }
     u32 fclk() const;
     std::string trace; // unimplemented accesses and serial output, for debugging
@@ -50,10 +54,21 @@ public:
 private:
     using Time = u64; // picoseconds
     static constexpr Time NEVER = ~Time(0), SECOND = 1000000000000ull;
-    enum Irq { INT_TICK = 8, INT_TIMER0 = 10, INT_DMA0 = 17, INT_IIC = 27 };
+    enum Irq { INT_TICK = 8, INT_TIMER0 = 10, INT_UERR = 15, INT_DMA0 = 17, INT_URXD0 = 23, INT_IIC = 27, INT_UTXD0 = 28 };
     struct Timer { bool on = false; Time next = NEVER, period = 0; };
 
-    template <class S> void state(S& s);
+    struct Serial {
+        std::vector<u8> waiting, sent;    // outside the console: still to come, and gone
+        std::vector<u8> in, out;          // in the chip's buffers, of 16 bytes
+        Time inNext = NEVER, outNext = NEVER, idle = NEVER; // idle: when what's come is worth an interrupt, however little
+        bool overrun = false;
+    };
+    u32 serialRead(int port, u32 r);
+    void serialWrite(int port, u32 r, u32 v);
+    void serialEvents(int port);
+    Time byteTime(int port) const;
+
+    template <class S> void state(S& s, int version = 3);
     u64 firmwareId() const;
     u32 readIo(u32 a);
     void writeIo(u32 a, u32 v, int bytes);
@@ -103,6 +118,7 @@ private:
 
     u32 srcpnd_ = 0, intpnd_ = 0;
     Timer timer_[5], tick_;
+    Serial serial_[2];
     Time iisNext_ = NEVER, iisPeriod_ = 0, iicNext_ = NEVER, vsyncNext_ = NEVER, lcdStart_ = 0, lineTime_ = 0;
     u32 lcdLines_ = 1, dotSync_ = 1, dotBack_ = 1, dotActive_ = 1, dots_ = 4;
     int iisHalf_ = 0;
