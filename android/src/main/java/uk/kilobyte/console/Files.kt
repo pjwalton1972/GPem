@@ -19,9 +19,6 @@ class Folders(private val context: Context) {
     /** Cards with the games' own saves on them; the originals are left alone. */
     val saves get() = File(root, "saves")
 
-    /** Somewhere to put a console's games, though they can be anywhere. */
-    fun games(c: Machine) = File(File(root, "games"), c.name)
-
     private val states get() = File(root, "states")
     fun state(card: String, slot: Int) = File(states, "$card.$slot.state")
     /** Where a game was left, to carry on from. */
@@ -33,7 +30,6 @@ class Folders(private val context: Context) {
         if (!root.exists() && old.isDirectory && old.renameTo(root)) list.delete() // where the programs were
         saves.mkdirs()
         states.mkdirs()
-        for (c in Machine.all) games(c).mkdirs()
     }
 
     /** Internal storage, then any SD cards. */
@@ -201,7 +197,7 @@ class Folders(private val context: Context) {
 private val CARD_FOLDERS = setOf("GAME", "GPMM", "GPETC", "GPSYS", "MP3")
 
 /** A console. */
-class Machine(val name: String, val extensions: List<String>, val about: String, val cartridges: Boolean) {
+class Machine(val name: String, val extensions: List<String>, val about: String, val bios: String, val cartridges: Boolean) {
     /** Whether a file is for it, or could be. */
     fun takes(kind: Kind, file: String) = when (kind) {
         Kind.ZIP -> true
@@ -213,11 +209,11 @@ class Machine(val name: String, val extensions: List<String>, val about: String,
     }
 
     companion object {
-        val GP32 = Machine("GP32", listOf(".smc", ".fxe", ".gxb"), "GamePark, 2001", false)
-        val GP2X = Machine("GP2X", listOf(".gpe"), "GamePark Holdings, 2005", false)
+        val GP32 = Machine("GP32", listOf(".smc", ".fxe", ".gxb"), "GamePark, 2001", "", false)
+        val GP2X = Machine("GP2X", listOf(".gpe"), "GamePark Holdings, 2005", "None needed: Kilobyte Console stands in for its Linux", false)
         /** Oldest first. */
         val all by lazy {
-            (Native.consoles().map { it.split('\t') }.map { Machine(it[0], it[1].trim().split(' '), it[2], true) } + GP32 + GP2X).sortedBy { it.about.takeLast(4) }
+            (Native.consoles().map { it.split('\t') }.map { Machine(it[0], it[1].trim().split(' '), it[2], it[3], true) } + GP32 + GP2X).sortedBy { it.about.takeLast(4) }
         }
         fun named(name: String?) = all.firstOrNull { it.name == name }
     }

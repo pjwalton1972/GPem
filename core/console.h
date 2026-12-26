@@ -83,6 +83,7 @@ private:
 struct ConsoleType {
     const char* name;       // "Gamate"
     const char* about;      // who made it, and when: "Bit Corporation, 1990"
+    const char* bios;       // what it needs of the maker's, or why nothing: for people to read
     const char* extensions; // of its files, each with a space after: ".gam "
     bool (*mine)(const std::vector<u8>& d); // for files that could be anything's, such as .bin
     std::unique_ptr<Console> (*make)(std::vector<u8> d);

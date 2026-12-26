@@ -10,8 +10,8 @@ namespace gpem {
 
 const std::vector<ConsoleType>& consoleTypes() {
     static const std::vector<ConsoleType> all = {
-        {"Gamate", "Bit Corporation, 1990", ".gam ", Gamate::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Gamate>(std::move(d)); }},
-        {"Watara Supervision", "Watara, 1992", ".sv ", Supervision::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Supervision>(std::move(d)); }},
+        {"Gamate", "Bit Corporation, 1990", "Built in: Kilobyte Console has its own", ".gam ", Gamate::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Gamate>(std::move(d)); }},
+        {"Watara Supervision", "Watara, 1992", "None: this console never had one", ".sv ", Supervision::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Supervision>(std::move(d)); }},
     };
     return all;
 }

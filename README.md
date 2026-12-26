@@ -27,7 +27,7 @@ On a gamepad, shortcuts are always with Select held: R1 save state, L1 load it, 
 On a keyboard: F1 open a file (the menu, on Android), F2 save state, F4 load it, F6 and F7 change the slot, R rewind, hold Tab to fast-forward. On a computer
 also: F3 go back to the GP32, F5 reset, F9 the GP2X's menu, F10 choose the GP32's firmware, P pause, F11 full screen, H shows the keys.
 
-Leaving a game keeps your place in it, for when you next open it. Reset starts it again.
+Leaving a game keeps your place in it: for Resume in the menu, on Android, and for when you next open it on a computer.
 
 ## GP32
 
@@ -90,9 +90,9 @@ On a Mac, if it won't open: System Settings, Privacy & Security, Open Anyway. On
 ## Android
 
 Every push to `main` builds `KilobyteConsole.apk` and puts it on the repo's `latest` release.
-Put your games (zips are fine) in each console's folder in `KilobyteConsole/games`, or anywhere else. Console, in the menu, changes to another one:
-each has its own games and goes back to the one that was in it last. A game opened from another app, or a file manager, goes to its console by itself.
-Saves are kept in its `saves`, and save states (five for each game) in `states`. A `GPem` folder from before the change of name is renamed, with everything in it. Back opens the menu.
+It works as Kilobyte does. Console, in the menu, changes to another one and shows its settings, including any BIOS it needs. Open game lists that
+console's games and no others: find the folder they're in, and press X (or the button) to make it that console's games folder. Resume goes back to its
+last game, where you left it. A game opened from another app, or a file manager, goes to its console by itself. Everything is kept in a `KilobyteConsole` folder. Saves are kept in its `saves`, and save states (five for each game) in `states`. A `GPem` folder from before the change of name is renamed, with everything in it. Back opens the menu.
 
 ## Building
 

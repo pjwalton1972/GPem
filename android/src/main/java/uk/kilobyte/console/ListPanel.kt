@@ -23,6 +23,9 @@ class ListPanel(context: Context, private val onBack: () -> Unit) : LinearLayout
     private val heading = TextView(context)
     private val note = TextView(context)
     private val list = ListView(context)
+    private val button = TextView(context) // below the list, for the X button too
+    private val hint = TextView(context)
+    private var onExtra: (() -> Unit)? = null
     private var rows = listOf<Row>()
     private var selected = 0
 
@@ -68,6 +71,17 @@ class ListPanel(context: Context, private val onBack: () -> Unit) : LinearLayout
         addView(heading)
         addView(note)
         addView(list, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        button.apply {
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            minimumHeight = px(48)
+            background = GradientDrawable().apply { cornerRadius = 10 * dp; setColor(0xFF2F4A86.toInt()) }
+            setOnClickListener { extra() }
+        }
+        addView(button, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { setMargins(px(16), px(6), px(16), px(2)) })
+        hint.apply { textSize = 12f; setTextColor(0xFFAEB9D0.toInt()); gravity = Gravity.CENTER; setPadding(px(16), px(4), px(16), px(8)) }
+        addView(hint)
     }
 
     private fun px(v: Int) = (v * dp).toInt()
@@ -78,12 +92,26 @@ class ListPanel(context: Context, private val onBack: () -> Unit) : LinearLayout
         note.visibility = if (text.isEmpty()) GONE else VISIBLE
         rows = items
         selected = select.coerceIn(0, maxOf(0, items.size - 1))
+        button.visibility = GONE
+        hint.visibility = GONE
+        onExtra = null
         adapter.notifyDataSetChanged()
         list.setSelection(maxOf(0, selected - 2))
         visibility = VISIBLE
         bringToFront()
     }
 
+    /** Something else to do here, until the next show: by its button, or X. */
+    fun offer(label: String, hints: String, action: () -> Unit) {
+        button.text = label
+        button.visibility = VISIBLE
+        hint.text = hints
+        hint.visibility = VISIBLE
+        onExtra = action
+    }
+    fun extra() { onExtra?.invoke() }
+
+    fun setTitle(text: String) { heading.text = text }
     fun setNote(text: String) { note.text = text; note.visibility = if (text.isEmpty()) GONE else VISIBLE }
 
     val selection get() = selected

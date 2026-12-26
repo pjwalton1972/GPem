@@ -23,7 +23,16 @@ up() { for i in $(seq $1); do adb shell input keyevent KEYCODE_DPAD_UP; done; }
 # the consoles, oldest first: Gamate, Supervision, GP32, GP2X
 down 2; adb shell input keyevent KEYCODE_BUTTON_A; sleep 2
 adb exec-out screencap -p > shots/2-no-firmware.png
-adb shell ls /sdcard/KilobyteConsole/games
+# its menu came up, at Console. Find its games folder, from the list of storage, and use it
+down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1
+adb exec-out screencap -p > shots/2x-storage.png
+adb shell input keyevent KEYCODE_BUTTON_A; sleep 1
+down $(( $(adb shell "cd /sdcard; ls -d */" | sort -f | grep -n KilobyteConsole | cut -d: -f1) - 1 ))
+adb exec-out screencap -p > shots/2y-folders.png
+adb shell input keyevent KEYCODE_BUTTON_A; sleep 1
+adb shell input keyevent KEYCODE_BUTTON_X; sleep 1
+adb exec-out screencap -p > shots/2z-games-folder.png
+games() { adb shell input keyevent KEYCODE_BACK; sleep 1; down 2; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; } # from a game to the browser
 adb shell cat /sdcard/KilobyteConsole/states/old.1.state | grep kept
 adb shell am force-stop uk.kilobyte.console
 # firmware from inside zips, chosen with the buttons: first one with nothing in it
@@ -42,6 +51,7 @@ adb push a.zip /sdcard/KilobyteConsole/a.zip
 adb push b.zip /sdcard/KilobyteConsole/b.zip
 adb shell am start -W -n uk.kilobyte.console/.MainActivity
 sleep 4
+games
 adb shell input keyevent KEYCODE_BUTTON_A
 sleep 1
 adb exec-out screencap -p > shots/2a-empty-zip.png
@@ -66,6 +76,7 @@ adb push 0game.zip /sdcard/KilobyteConsole/0game.zip
 adb logcat -c
 adb shell am start -W -n uk.kilobyte.console/.MainActivity
 sleep 4
+games; up 2 # it was at b.zip last
 adb shell input keyevent KEYCODE_BUTTON_A
 sleep 6
 adb exec-out screencap -p > shots/3-portrait.png
@@ -142,7 +153,9 @@ adb shell input tap 624 1900; sleep 1
 adb shell input swipe 200 900 1000 700 800; sleep 1
 adb exec-out screencap -p > shots/i-gp2x-more.png
 adb shell am force-stop uk.kilobyte.console
-adb shell am start -W -n uk.kilobyte.console/.MainActivity; sleep 6
+adb shell am start -W -n uk.kilobyte.console/.MainActivity; sleep 14
+adb shell input keyevent KEYCODE_BACK; sleep 1
+down 3; adb shell input keyevent KEYCODE_BUTTON_A; sleep 6 # its menu is on; resume the program that was in it
 adb exec-out screencap -p > shots/j-gp2x-fresh.png
 adb shell input keyevent KEYCODE_BACK; sleep 1
 down 5; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 4
@@ -156,20 +169,21 @@ PY
 adb push duke.zip /sdcard/KilobyteConsole/duke.zip
 adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/KilobyteConsole/duke.zip -t application/zip -n uk.kilobyte.console/.MainActivity; sleep 7
 adb exec-out screencap -p > shots/l-gp2x-ended.png
-down 3; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; up 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 7
+down 3; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; up 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 3
+adb exec-out screencap -p > shots/m0-gp32-chosen.png
+down 2; adb shell input keyevent KEYCODE_BUTTON_A; sleep 5 # resume its game
 adb exec-out screencap -p > shots/m-back-to-gp32.png
 # the GP2X's menu, with all of those in it; it's what comes up again after closing it; one that lacks a file says where to put it
 adb shell input keyevent KEYCODE_BACK; sleep 1
-# one that's had nothing in it: its own list of games, and a dark screen behind
+# one that's had nothing in it: its settings, and a dark screen behind
 down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; up 2; adb shell input keyevent KEYCODE_BUTTON_A; sleep 3
 adb exec-out screencap -p > shots/m1-gamate-nothing.png
-adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1
+adb shell input keyevent KEYCODE_BACK; sleep 1
 adb exec-out screencap -p > shots/m2-gamate-dark.png
 adb shell input keyevent KEYCODE_BACK; sleep 1
-down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; up 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 8 # the GP2X, with the program that quits
-adb exec-out screencap -p > shots/m3-gp2x-last.png
-adb shell input keyevent KEYCODE_BACK; sleep 1
-up 4; adb shell input keyevent KEYCODE_BUTTON_A; sleep 12
+down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; up 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 14 # the GP2X
+adb exec-out screencap -p > shots/m3-gp2x-chosen.png
+adb shell input keyevent KEYCODE_BACK; sleep 3
 adb exec-out screencap -p > shots/n-menu.png
 adb shell am force-stop uk.kilobyte.console
 python3 - <<'PY'
@@ -218,9 +232,9 @@ adb shell input keyevent KEYCODE_BACK; sleep 1
 adb exec-out screencap -p > shots/s-cart-menu.png
 down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1
 adb exec-out screencap -p > shots/s1-consoles.png
-down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 3 # to the Supervision and its game, and back
+down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 2; down 2; adb shell input keyevent KEYCODE_BUTTON_A; sleep 4 # to the Supervision, resume its game, and back
 adb exec-out screencap -p > shots/s2-supervision-again.png
-adb shell input keyevent KEYCODE_BACK; sleep 1; down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; up 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 3
+adb shell input keyevent KEYCODE_BACK; sleep 1; down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; up 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 2; down 2; adb shell input keyevent KEYCODE_BUTTON_A; sleep 4
 adb shell input keyevent KEYCODE_BACK; sleep 1
 down 4; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 3
 adb shell ls -l /sdcard/KilobyteConsole/states | grep "tester.Gamate.1.state"
@@ -229,7 +243,10 @@ adb shell ls $S | grep "tester.Gamate.left.state"
 adb shell wm size reset; adb shell wm density reset; sleep 3
 adb shell am force-stop uk.kilobyte.console
 adb shell am start -W -n uk.kilobyte.console/.MainActivity; sleep 5
-adb exec-out screencap -p > shots/t-gamate-carried-on.png
+adb exec-out screencap -p > shots/t1-gamate-started.png
+adb shell input keyevent KEYCODE_BACK; sleep 1
+down 3; adb shell input keyevent KEYCODE_BUTTON_A; sleep 5
+adb exec-out screencap -p > shots/t2-gamate-resumed.png
 [ -z "$(adb shell ls $S | grep 'tester.Gamate.left')" ]
 adb shell pidof uk.kilobyte.console
 adb logcat -d | grep -E "FATAL EXCEPTION|Fatal signal" && exit 1

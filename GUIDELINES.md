@@ -18,7 +18,9 @@ What every console here does the same way. New ones follow these from the start.
 
    These are RetroPie's and RetroArch's, which people know already. Android's Back opens the menu too.
 2. **Buttons go by position**: the right-hand button on the console is the right-hand one here. They can be changed, for a console or for one game.
-3. **Switch consoles from the menu**, as Kilobyte does computers. Each has its own games folder, and goes back to its own last game.
+3. **Switching consoles, and opening games, work exactly as in Kilobyte.** Choosing a console changes to it, with nothing in it, and shows its
+   settings. No game or folder is asked for until Open game is chosen, which shows that console's games, in its own games folder. Resume goes back to
+   its last game. If it needs a BIOS, its menu says exactly which.
 4. **One menu, in one order.** What only one console has goes in a section of its own at the end.
 
 ## Screens
@@ -32,7 +34,7 @@ What every console here does the same way. New ones follow these from the start.
 
 7. **Open and play.** Files are known by what's in them, zipped or not. If a console needs a ROM that we can't replace with our own,
    say exactly which file, and where to put it.
-8. **Nothing gets lost.** A game's own saves are written as you play, leaving a game keeps your place in it, and your files are never changed.
+8. **Nothing gets lost.** A game's own saves are written as you play, leaving a game keeps your place in it for Resume, and your files are never changed.
 9. **Playing together works one way**: consoles find each other on your own network, by themselves.
 
 ## Making them

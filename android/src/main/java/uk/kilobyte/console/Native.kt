@@ -13,7 +13,9 @@ object Native {
     external fun loadEeprom(path: String)
     external fun insertCard(path: String, savePath: String): Boolean
     external fun removeCard()
-    /** The consoles that take cartridges: each one's name, its files' extensions with a space after each, and who made it, with tabs between. */
+    /** Whether the card has one of GamePark's own games on it, and there's no GamePark firmware to run it with. */
+    external fun needsFirmware(): Boolean
+    /** The consoles that take cartridges: each one's name, its files' extensions with a space after each, who made it, and about its BIOS, with tabs between. */
     external fun consoles(): Array<String>
     /** Puts in a cartridge and switches on. Returns the console's name; or nothing, and changes nothing, if it's for none of them. */
     external fun startCart(path: String, name: String): String

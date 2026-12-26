@@ -335,6 +335,13 @@ JNI(jboolean, insertCard)(JNIEnv* env, jobject, jstring path, jstring savePath) 
     return true;
 }
 
+// Whether the card has one of GamePark's own games on it, and there's no GamePark firmware to run it with
+JNI(jboolean, needsFirmware)(JNIEnv*, jobject) {
+    Engine& e = engine();
+    std::lock_guard<std::mutex> l(e.machine);
+    return e.original.empty() && e.gp->card().hasProtectedGame();
+}
+
 JNI(void, removeCard)(JNIEnv*, jobject) {
     Engine& e = engine();
     e.save();
@@ -391,11 +398,11 @@ std::string folderFor(const Places& places, const std::string& missing) { // mad
 }
 }
 
-// The consoles that take cartridges, each a name, then its files' extensions, then who made it: "Gamate\t.gam \tBit Corporation, 1990"
+// The consoles that take cartridges, each a name, then its files' extensions, then who made it, then about its BIOS, with tabs between
 JNI(jobjectArray, consoles)(JNIEnv* env, jobject) {
     const auto& all = consoleTypes();
     jobjectArray a = env->NewObjectArray(static_cast<jsize>(all.size()), env->FindClass("java/lang/String"), nullptr);
-    for (size_t i = 0; i < all.size(); i++) env->SetObjectArrayElement(a, static_cast<jsize>(i), env->NewStringUTF((std::string(all[i].name) + "\t" + all[i].extensions + "\t" + all[i].about).c_str()));
+    for (size_t i = 0; i < all.size(); i++) env->SetObjectArrayElement(a, static_cast<jsize>(i), env->NewStringUTF((std::string(all[i].name) + "\t" + all[i].extensions + "\t" + all[i].about + "\t" + all[i].bios).c_str()));
     return a;
 }
 
