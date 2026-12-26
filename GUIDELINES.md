@@ -18,28 +18,29 @@ What every console here does the same way. New ones follow these from the start.
 
    These are RetroPie's and RetroArch's, which people know already. Android's Back opens the menu too.
 2. **Buttons go by position**: the right-hand button on the console is the right-hand one here. They can be changed, for a console or for one game.
-3. **One menu, in one order.** What only one console has goes in a section of its own at the end.
+3. **Switch consoles from the menu**, as Kilobyte does computers. Each has its own games folder, and goes back to its own last game.
+4. **One menu, in one order.** What only one console has goes in a section of its own at the end.
 
 ## Screens
 
-4. **A second screen is for what helps**: settings, save slots with pictures, about the game, what the buttons do, touch controls.
+5. **A second screen is for what helps**: settings, save slots with pictures, about the game, what the buttons do, touch controls.
    With one screen it's all in the menu; nothing needs two.
-5. **A true picture first**: the right shape, and the console's own colours. LCD effects and other palettes are options.
+6. **A true picture first**: the right shape, and the console's own colours. LCD effects and other palettes are options.
    Where a console is turned on its side, the picture and the controls turn.
 
 ## Games and saves
 
-6. **Open and play.** Files are known by what's in them, zipped or not. If a console needs a ROM that we can't replace with our own,
+7. **Open and play.** Files are known by what's in them, zipped or not. If a console needs a ROM that we can't replace with our own,
    say exactly which file, and where to put it.
-7. **Nothing gets lost.** A game's own saves are written as you play, leaving a game keeps your place in it, and your files are never changed.
-8. **Playing together works one way**: consoles find each other on your own network, by themselves.
+8. **Nothing gets lost.** A game's own saves are written as you play, leaving a game keeps your place in it, and your files are never changed.
+9. **Playing together works one way**: consoles find each other on your own network, by themselves.
 
 ## Making them
 
-9. **Each console arrives complete**: sound, saves, states, touch controls, and test cartridges of our own.
+10. **Each console arrives complete**: sound, saves, states, touch controls, and test cartridges of our own.
    Android comes first; the computer versions catch up later.
-10. **Full speed on modest devices.** The Retroid Pocket Duo is the one to measure by.
-11. **No commercial games, firmware or ROMs here**, nor ways around their protection.
+11. **Full speed on modest devices.** The Retroid Pocket Duo is the one to measure by.
+12. **No commercial games, firmware or ROMs here**, nor ways around their protection.
 
-Not there yet: changing the buttons (2), most of the second screen (4), LCD effects and palettes (5), rewind on the GP32 and GP2X,
+Not there yet: changing the buttons (2), most of the second screen (5), LCD effects and palettes (6), rewind on the GP32 and GP2X,
 whose memory is too large to keep that often.

@@ -46,7 +46,7 @@ Changes to a card are saved to a copy in Kilobyte Console's own settings folder.
 
 ## GP2X
 
-Choose the GP2X in the menu (F9 on a computer, which asks for the folder your programs are in; Shift+F9 to change it). It starts
+Choose the GP2X under Console in the menu (F9 on a computer, which asks for the folder your programs are in; Shift+F9 to change it). It starts
 at GMenu2X, with every GP2X program found, zipped or not, sorted into games, emulators, interpreters (game engines) and
 applications. Quitting a program goes back there. The links are yours to change: Select has the options, and what you delete
 stays deleted. Zips are read as they are, without unpacking.
@@ -90,7 +90,8 @@ On a Mac, if it won't open: System Settings, Privacy & Security, Open Anyway. On
 ## Android
 
 Every push to `main` builds `KilobyteConsole.apk` and puts it on the repo's `latest` release.
-Put your games (zips are fine) in a `KilobyteConsole` folder on the device, or anywhere else, and choose them in the app.
+Put your games (zips are fine) in each console's folder in `KilobyteConsole/games`, or anywhere else. Console, in the menu, changes to another one:
+each has its own games and goes back to the one that was in it last. A game opened from another app, or a file manager, goes to its console by itself.
 Saves are kept in its `saves`, and save states (five for each game) in `states`. A `GPem` folder from before the change of name is renamed, with everything in it. Back opens the menu.
 
 ## Building

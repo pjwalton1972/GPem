@@ -139,7 +139,9 @@ struct Engine {
     }
 
     struct Picture { int w = 0, h = 0; std::vector<u32> dots; };
+    bool dark = false; // nothing's on: a console with no cartridge
     Picture picture() const { // of whichever machine is on; with the machine held
+        if (dark) return {160, 160, std::vector<u32>(160 * 160)};
         if (cart) return {cart->width(), cart->height(), cart->frame()};
         return {Gp32::WIDTH, Gp32::HEIGHT, x2 ? x2->frame() : gp->frame()};
     }
@@ -348,6 +350,7 @@ JNI(jboolean, reset)(JNIEnv*, jobject, jint firmware, jint y, jint mo, jint d, j
     std::lock_guard<std::mutex> l(e.machine);
     e.x2.reset();
     e.cart.reset();
+    e.dark = false;
     e.past.clear();
     const bool real = !e.original.empty() && (firmware == 2 || (firmware == 0 && e.gp->card().hasProtectedGame()));
     if (!real || !e.gp->loadFirmware(e.original)) e.gp->useOwnFirmware();
@@ -366,6 +369,7 @@ bool begin(Engine& e, std::unique_ptr<Gp2x> g, const std::string& program, Place
     std::lock_guard<std::mutex> l(e.machine);
     e.x2 = std::move(g);
     e.cart.reset();
+    e.dark = false;
     e.x2Places = std::move(places);
     return ok;
 }
@@ -387,11 +391,11 @@ std::string folderFor(const Places& places, const std::string& missing) { // mad
 }
 }
 
-// The consoles that take cartridges, each a name, then its files' extensions: "Gamate\t.gam "
+// The consoles that take cartridges, each a name, then its files' extensions, then who made it: "Gamate\t.gam \tBit Corporation, 1990"
 JNI(jobjectArray, consoles)(JNIEnv* env, jobject) {
     const auto& all = consoleTypes();
     jobjectArray a = env->NewObjectArray(static_cast<jsize>(all.size()), env->FindClass("java/lang/String"), nullptr);
-    for (size_t i = 0; i < all.size(); i++) env->SetObjectArrayElement(a, static_cast<jsize>(i), env->NewStringUTF((std::string(all[i].name) + "\t" + all[i].extensions).c_str()));
+    for (size_t i = 0; i < all.size(); i++) env->SetObjectArrayElement(a, static_cast<jsize>(i), env->NewStringUTF((std::string(all[i].name) + "\t" + all[i].extensions + "\t" + all[i].about).c_str()));
     return a;
 }
 
@@ -404,18 +408,27 @@ JNI(jstring, startCart)(JNIEnv* env, jobject, jstring path, jstring name) {
     std::unique_ptr<Console> c = t->make(std::move(d));
     e.save();
     Engine::Picture p;
-    { std::lock_guard<std::mutex> l(e.machine); e.cart = std::move(c); e.past.clear(); e.x2.reset(); p = e.picture(); }
+    { std::lock_guard<std::mutex> l(e.machine); e.cart = std::move(c); e.dark = false; e.past.clear(); e.x2.reset(); p = e.picture(); }
     e.present(p);
     return env->NewStringUTF(t->name);
 }
 
 JNI(jboolean, isCart)(JNIEnv* env, jobject, jstring path, jstring name) { return consoleFor(text(env, name), slurp(text(env, path))) != nullptr; }
 
+// Takes out whatever's in, and leaves the screen dark: for a console with no cartridge yet
+JNI(void, blank)(JNIEnv*, jobject) {
+    Engine& e = engine();
+    e.save();
+    Engine::Picture p;
+    { std::lock_guard<std::mutex> l(e.machine); e.cart.reset(); e.past.clear(); e.x2.reset(); e.dark = true; p = e.picture(); }
+    e.present(p);
+}
+
 // Its screen's width and height, and which buttons it has
 JNI(jintArray, shape)(JNIEnv* env, jobject) {
     Engine& e = engine();
     jint v[3] = {Gp32::WIDTH, Gp32::HEIGHT, 0x3FF};
-    { std::lock_guard<std::mutex> l(e.machine); if (e.cart) { v[0] = e.cart->width(); v[1] = e.cart->height(); v[2] = static_cast<jint>(e.cart->has()); } else if (e.x2) v[2] = 0xFFF; }
+    { std::lock_guard<std::mutex> l(e.machine); if (e.dark) { v[0] = v[1] = 160; v[2] = 0x36F; } else if (e.cart) { v[0] = e.cart->width(); v[1] = e.cart->height(); v[2] = static_cast<jint>(e.cart->has()); } else if (e.x2) v[2] = 0xFFF; }
     jintArray a = env->NewIntArray(3);
     env->SetIntArrayRegion(a, 0, 3, v);
     return a;

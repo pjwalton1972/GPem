@@ -13,10 +13,12 @@ object Native {
     external fun loadEeprom(path: String)
     external fun insertCard(path: String, savePath: String): Boolean
     external fun removeCard()
-    /** The consoles that take cartridges: each one's name, a tab, and its files' extensions with a space after each. */
+    /** The consoles that take cartridges: each one's name, its files' extensions with a space after each, and who made it, with tabs between. */
     external fun consoles(): Array<String>
     /** Puts in a cartridge and switches on. Returns the console's name; or nothing, and changes nothing, if it's for none of them. */
     external fun startCart(path: String, name: String): String
+    /** Takes out whatever's in, and leaves the screen dark. */
+    external fun blank()
     external fun isCart(path: String, name: String): Boolean
     /** The screen's width and height, and the buttons there are (see Gp). */
     external fun shape(): IntArray

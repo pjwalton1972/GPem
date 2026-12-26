@@ -19,6 +19,9 @@ class Folders(private val context: Context) {
     /** Cards with the games' own saves on them; the originals are left alone. */
     val saves get() = File(root, "saves")
 
+    /** Somewhere to put a console's games, though they can be anywhere. */
+    fun games(c: Machine) = File(File(root, "games"), c.name)
+
     private val states get() = File(root, "states")
     fun state(card: String, slot: Int) = File(states, "$card.$slot.state")
     /** Where a game was left, to carry on from. */
@@ -30,6 +33,7 @@ class Folders(private val context: Context) {
         if (!root.exists() && old.isDirectory && old.renameTo(root)) list.delete() // where the programs were
         saves.mkdirs()
         states.mkdirs()
+        for (c in Machine.all) games(c).mkdirs()
     }
 
     /** Internal storage, then any SD cards. */
@@ -138,7 +142,7 @@ class Folders(private val context: Context) {
         }
 
         /** What the consoles that take cartridges call their files. */
-        private val cartridges by lazy { Native.consoles().flatMap { it.substringAfter('\t').trim().split(' ') }.toSet() }
+        private val cartridges by lazy { Machine.all.filter { it.cartridges }.flatMap { it.extensions }.toSet() }
 
         /** The cards, programs, cartridges and firmware inside a zip. Anything that only might be one counts if nothing else does. */
         fun inside(zip: File): List<Item> = try {
@@ -195,6 +199,29 @@ class Folders(private val context: Context) {
 }
 
 private val CARD_FOLDERS = setOf("GAME", "GPMM", "GPETC", "GPSYS", "MP3")
+
+/** A console. */
+class Machine(val name: String, val extensions: List<String>, val about: String, val cartridges: Boolean) {
+    /** Whether a file is for it, or could be. */
+    fun takes(kind: Kind, file: String) = when (kind) {
+        Kind.ZIP -> true
+        Kind.CARD, Kind.PROGRAM, Kind.FIRMWARE -> this === GP32
+        Kind.GP2X -> this === GP2X
+        Kind.CART -> cartridges && "." + file.substringAfterLast('.').lowercase() in extensions
+        Kind.MAYBE -> cartridges
+        else -> false
+    }
+
+    companion object {
+        val GP32 = Machine("GP32", listOf(".smc", ".fxe", ".gxb"), "GamePark, 2001", false)
+        val GP2X = Machine("GP2X", listOf(".gpe"), "GamePark Holdings, 2005", false)
+        /** Oldest first. */
+        val all by lazy {
+            (Native.consoles().map { it.split('\t') }.map { Machine(it[0], it[1].trim().split(' '), it[2], true) } + GP32 + GP2X).sortedBy { it.about.takeLast(4) }
+        }
+        fun named(name: String?) = all.firstOrNull { it.name == name }
+    }
+}
 
 enum class Kind { UP, FOLDER, ZIP, CARD, PROGRAM, FIRMWARE, GP2X, MENU, CART, MAYBE }
 
