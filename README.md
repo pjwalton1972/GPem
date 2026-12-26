@@ -5,3 +5,5 @@ The scripts in `gp2x/build` there turn it into the files GPem ships; `gp2x/READM
 
 `gmenu2x-source.tar.xz` is the source of the menu in `gp2x/share/menu`, from github.com/mtorromeo/gmenu2x (commit 98a2251),
 which `gp2x/build/gmenu2x.sh` patches and builds.
+
+`TimGM6mb.sf2`, by Tim Brechbill (GPL 2), is what `gp2x/build/instruments.py` makes the instruments in `gp2x/share/timidity` from.
