@@ -19,6 +19,8 @@ object Native {
     external fun startMenu(files: Array<String>, entries: Array<String>, saves: String, libraries: String, menu: String): Boolean
     /** Why the last program the menu started didn't last, and a folder to put what it lacked in. Said once. */
     external fun takeNotice(): Array<String>
+    /** What the GP32's wireless link has to say, once; or nothing. */
+    external fun takeNews(): String
     external fun missingFolder(): String
     /** Whether to translate programs to the device's own code. Returns whether it is now. */
     external fun setRecompiler(on: Boolean): Boolean

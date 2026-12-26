@@ -46,6 +46,8 @@ void Gp32::reset() {
     io(0x14800004) = 0x5C080;                   // MPLLCON
     srcpnd_ = intpnd_ = 0;
     for (Timer& t : timer_) t = Timer();
+    for (Serial& p : serial_) p = Serial();
+    restarts_++;
     tick_ = Timer();
     iisNext_ = iicNext_ = vsyncNext_ = NEVER;
     cle_ = ale_ = false;
@@ -123,6 +125,7 @@ Gp32::Load Gp32::loadState(const std::vector<u8>& d) {
     cpu_.forgetCode();
     card_.stateLoaded();
     audio_.clear();
+    restarts_++;
     return good ? Load::Done : Load::Bad;
 }
 

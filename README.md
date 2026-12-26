@@ -55,6 +55,13 @@ This is new. Working: programs on their own and with shared libraries (GPem has 
 `gp2x`), threads, sound, the frame buffer, the second processor (ARM940T), video layers, basic 2D graphics hardware,
 the touchscreen, video decoding and scaling, pseudo-terminals, shell scripts, cramfs disc images and save states. A state holds what the program has changed, but not its own files: keep those as they are.
 
+## Playing together
+
+The GP32's wireless link works, for games that had it, such as Little Wizard (Multi Play, RF Mode). Start the game on two devices
+on the same network, phones, handhelds or computers, and choose wireless on both: they find each other by themselves.
+Nothing goes beyond your own network, and nothing is listening until a game asks. Computers may ask whether to let GPem through the firewall.
+Commercial games need GamePark's own firmware.
+
 ## Windows, macOS and Linux
 
 Each change to the core or desktop app puts new builds on the repo's `desktop` release. They aren't signed.
@@ -80,7 +87,7 @@ Saves are kept in `GPem/saves`, and save states (five for each game) in `GPem/st
 - `core/jit.h`, `core/jit_arm64.inc` the recompiler, for 64-bit ARM: most Android devices, Apple silicon and Raspberry Pi.
   It turns programs into the device's own code, and matches the interpreter to the clock. PCs and 32-bit devices use the
   interpreter. If it ever goes wrong, turn it off in the Android app's menu, or start the desktop app with `--interpret`.
-- `core/gp32.*` the console: S3C2400 peripherals, LCD, sound, EEPROM.
+- `core/gp32.*` the console: S3C2400 peripherals, LCD, sound, serial ports, EEPROM. `core/radio.*` the wireless link.
 - `core/gp2x.*` the GP2X's chips. `core/linux.*` stands in for its Linux kernel, and `core/fpa.cpp` for the floating-point
   instructions that kernel emulated.
 - `core/smartmedia.*` the memory card. `core/cardimage.*` makes cards from files.
@@ -91,8 +98,7 @@ Saves are kept in `GPem/saves`, and save states (five for each game) in `GPem/st
 
 ## Not done yet
 
-Exact memory timing (instructions and caches are timed, memory speeds are estimates), USB PC-Link, RF multiplayer, serial
-port. The firmware's card functions for programs cover reading and writing
+Exact memory timing (instructions and caches are timed, memory speeds are estimates), USB (PC-Link). The firmware's card functions for programs cover reading and writing
 through the SDK's own library; USB calls answer "not connected".
 
 ## Credits

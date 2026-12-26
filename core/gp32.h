@@ -39,6 +39,7 @@ public:
     void received(int port, const std::vector<u8>& bytes); // they arrive one by one, as fast as the port's set to go
     std::vector<u8> takeSent(int port) { std::vector<u8> b; b.swap(serial_[port].sent); return b; }
     u32 baud(int port) const; // 0 if it's not set up
+    u32 restarts() const { return restarts_; } // goes up when it's reset, or a state is loaded
     Arm9& cpu() { return cpu_; }
     u32 fclk() const;
     std::string trace; // unimplemented accesses and serial output, for debugging
@@ -119,6 +120,7 @@ private:
     u32 srcpnd_ = 0, intpnd_ = 0;
     Timer timer_[5], tick_;
     Serial serial_[2];
+    u32 restarts_ = 0;
     Time iisNext_ = NEVER, iisPeriod_ = 0, iicNext_ = NEVER, vsyncNext_ = NEVER, lcdStart_ = 0, lineTime_ = 0;
     u32 lcdLines_ = 1, dotSync_ = 1, dotBack_ = 1, dotActive_ = 1, dots_ = 4;
     int iisHalf_ = 0;

@@ -3,6 +3,7 @@
 // JNI bridge: runs the console on its own thread, paced by the sound card, and
 // draws straight into the app's Surface.
 #include "../../../../core/cardimage.h"
+#include "../../../../core/radio.h"
 #include "../../../../core/gp2x_files.h"
 #include "../../../../core/gp32.h"
 #include <aaudio/AAudio.h>
@@ -69,6 +70,7 @@ private:
 
 struct Engine {
     std::unique_ptr<Gp32> gp = std::make_unique<Gp32>();
+    Radio radio;                              // the GP32's wireless link
     std::unique_ptr<Gp2x> x2;                 // the GP2X, while one of its programs is in
     Places x2Places;
     std::string instruments;                  // for the GP2X's music
@@ -203,7 +205,8 @@ struct Engine {
                     x2->setButtons(Gp2x::fromPad(b));
                     x2->runFrame();
                 }
-                else { gp->setButtons(b); gp->runFrame(); }
+                else { gp->setButtons(b); gp->runFrame(); radio.exchange(*gp); }
+                if (x2) radio.leave();
                 auto& a = x2 ? x2->audio() : gp->audio();
                 if (!fast || ring.queued() < 2000) ring.push(a.data(), u32(a.size() / 2));
                 a.clear();
@@ -384,6 +387,13 @@ JNI(jboolean, startMenu)(JNIEnv* env, jobject, jobjectArray files, jobjectArray 
 }
 
 // Why the last program started from the menu didn't last, and the folder for what it lacked.
+// What the GP32's wireless link has to say, once
+JNI(jstring, takeNews)(JNIEnv* env, jobject) {
+    Engine& e = engine();
+    std::lock_guard<std::mutex> l(e.machine);
+    return env->NewStringUTF(e.radio.takeNews().c_str());
+}
+
 JNI(jobjectArray, takeNotice)(JNIEnv* env, jobject) {
     Engine& e = engine();
     std::string s, at;

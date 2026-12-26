@@ -12,6 +12,7 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -142,6 +143,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         resumed = false
         handler.removeCallbacks(tick)
+        listen(false)
         releaseAll()
         updateRunning()
         if (started) save()
@@ -167,6 +169,7 @@ class MainActivity : Activity() {
             speed.text = speedText()
             // Games write to the card as you play: keep up with them, off the main thread.
             if (started && ++n % 10 == 0) thread { Native.save() }
+            Native.takeNews().let { if (it.isNotEmpty()) { toast(it); listen(true) } }
             if (gp2x?.kind == Kind.MENU && !busy && panel.visibility != View.VISIBLE) notice()
             if (gp2x != null && !told && !busy && panel.visibility != View.VISIBLE && !Native.gp2xRunning()) finished()
         }
@@ -182,6 +185,13 @@ class MainActivity : Activity() {
     }
 
     private fun updateRunning() = Native.setRunning(resumed && switchedOn && !busy && panel.visibility != View.VISIBLE)
+
+    /** Wi-Fi saves power by ignoring messages that are for everyone, which is how consoles find each other. */
+    private var everyone: WifiManager.MulticastLock? = null
+    private fun listen(on: Boolean) {
+        if (on && everyone == null) everyone = runCatching { (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).createMulticastLock("GPem").apply { setReferenceCounted(false); acquire() } }.getOrNull()
+        else if (!on) { everyone?.release(); everyone = null }
+    }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
 

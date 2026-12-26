@@ -4,6 +4,7 @@
 #include "../core/cardimage.h"
 #include "../core/gp2x_files.h"
 #include "../core/gp32.h"
+#include "../core/radio.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <miniz.h>
@@ -105,6 +106,7 @@ private:
 
 struct App {
     std::unique_ptr<Gp32> gp = std::make_unique<Gp32>();
+    Radio radio;                         // the GP32's wireless link
     std::unique_ptr<Gp2x> x2;            // the GP2X, while one of its programs is in
     std::string x2Program; // its place on the card
     Places x2Places;
@@ -497,8 +499,9 @@ int main(int argc, char** argv) {
         if (!app.stopped() && (fast || now >= due)) {
             for (int i = 0; i < (fast ? 4 : 1); i++) {
                 if (app.x2) { app.x2->setTouch(app.touching || app.tapped, int(app.touchX), int(app.touchY)); app.tapped = false; app.x2->setButtons(Gp2x::fromPad(app.buttons())); app.x2->runFrame(); }
-                else { app.gp->setButtons(app.buttons()); app.gp->runFrame(); }
+                else { app.gp->setButtons(app.buttons()); app.gp->runFrame(); app.radio.exchange(*app.gp); }
             }
+            if (app.x2) app.radio.leave(); else if (const std::string m = app.radio.takeNews(); !m.empty()) app.say(m);
             if (app.x2) if (std::string m = app.x2->takeNotice(); !m.empty()) app.say(m.replace(0, m.rfind("It couldn't find: ", 0) == 0 ? 18 : 0, m.rfind("It couldn't find: ", 0) == 0 ? "Missing " : "").substr(0, 38));
             if (app.x2 && !app.x2Over && !app.x2->os().running()) {
                 app.x2Over = true;
