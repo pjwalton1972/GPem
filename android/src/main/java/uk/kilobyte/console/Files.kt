@@ -222,7 +222,7 @@ private val CARD_FOLDERS = setOf("GAME", "GPMM", "GPETC", "GPSYS", "MP3")
 class Picture(val bitmap: Bitmap, val at: Long)
 
 /** A console. */
-class Machine(val name: String, val extensions: List<String>, val about: String, val bios: String, val cartridges: Boolean) {
+class Machine(val name: String, val extensions: List<String>, val about: String, val bios: String, val cartridges: Boolean, buttons: String = "") {
     /** Whether a file is for it, or could be. */
     fun takes(kind: Kind, file: String) = when (kind) {
         Kind.ZIP -> true
@@ -234,14 +234,14 @@ class Machine(val name: String, val extensions: List<String>, val about: String,
     }
 
     /** What it calls its buttons, where that isn't what we do. */
-    val names = if (name == "Atari Lynx") mapOf(Gp.L to "Option 1", Gp.R to "Option 2", Gp.START to "Pause") else emptyMap()
+    val names = Gp.named(buttons)
 
     companion object {
         val GP32 = Machine("GP32", listOf(".smc", ".fxe", ".gxb"), "GamePark, 2001", "", false)
         val GP2X = Machine("GP2X", listOf(".gpe"), "GamePark Holdings, 2005", "None needed: Kilobyte Console stands in for its Linux", false)
         /** Oldest first. */
         val all by lazy {
-            (Native.consoles().map { it.split('\t') }.map { Machine(it[0], it[1].trim().split(' '), it[2], it[3], true) } + GP32 + GP2X).sortedBy { it.about.takeLast(4) }
+            (Native.consoles().map { it.split('\t') }.map { Machine(it[0], it[1].trim().split(' '), it[2], it[3], true, it[4]) } + GP32 + GP2X).sortedBy { it.about.takeLast(4) }
         }
         fun named(name: String?) = all.firstOrNull { it.name == name }
     }

@@ -8,6 +8,8 @@ An emulator for lots of consoles, for Android, Windows, macOS and Linux, startin
 | Bit Corporation Gamate | 1990 | `.gam`, `.bin` |
 | Watara Supervision | 1992 | `.sv`, `.bin` |
 | Mega Duck, or Cougar Boy | 1993 | `.duck`, `.md1`, `.md2`, `.bin` |
+| Bandai WonderSwan | 1999 | `.ws` |
+| Bandai WonderSwan Color | 2000 | `.wsc` |
 | GamePark GP32 | 2001 | `.smc`, `.fxe`, `.gxb` |
 | GamePark Holdings GP2X | 2005 | `.gpe` |
 
@@ -129,12 +131,17 @@ Exact memory timing (instructions and caches are timed, memory speeds are estima
 through the SDK's own library; USB calls answer "not connected".
 
 The Supervision, Gamate and Mega Duck have been tried with our own test cartridges, and programs made with cc65 and GBDK, and not much else yet.
+The WonderSwan's processor passes all of Fredrik Ahlström's CPU test, whose answers are from real ones, and its hardware test but for one part, a factory
+test mode of the sound. Its pictures are the same, dot for dot, as Mednafen's on ten thousand made-up screens. Games that are played on its end are turned
+upright; then the D-pad is its Y buttons, and the other four its X ones. Held flat, those four and L and R are Y1 to Y4, A and B. What games save is kept in
+`saves`, in a folder for each console, as plain `.sav` files (on Android; not on computers yet). Its link cable isn't there, nor cartridges with flash memory.
 The Lynx's sprites are the same, dot for dot, as Handy's on tens of thousands of made-up ones. Games that are played with it on its side are turned upright.
 Its link cable isn't there, nor saving to a cartridge's memory (which only homebrew has). Its option buttons are L and R, and Pause is Start.
 The Mega Duck's processor, timing and sound pass all of Blargg's tests for the Game Boy, which it nearly is. The Supervision's link cable isn't there.
 
 ## Credits
 
+The WonderSwan follows the WStech document by Judge and Dox, MAME, Mednafen as libretro keeps it, the WSdev wiki, and the tests of Fredrik Ahlström, Robert Peip and asie.
 The Lynx follows Epyx and Atari's own documents, as Keith Wilkins' Handy (zlib licence) and MAME worked them out in practice.
 What's known of the Supervision and Gamate comes from Kevin Horton, Peter Trauner, Groepaz and MAME's drivers for them;
 and of the Mega Duck, from GBDK-2020's authors and MAME.

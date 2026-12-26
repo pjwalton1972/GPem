@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pete Walton
-# Needs cc65 and SDCC.
+# Needs cc65, SDCC and NASM.
 set -e
 cd "$(dirname "$0")"
 for t in supervision:sv gamate:gam; do
@@ -19,3 +19,10 @@ open("megaduck.duck", "wb").write(d)
 PY
 # and cc65's C, for the Lynx
 cl65 -t lynx -O -o lynx.lnx lynx.c && rm -f lynx.o
+# and NASM, for the WonderSwans
+nasm -o wonderswan.ws wonderswan.asm && nasm -DCOLOUR -o wonderswan.wsc wonderswan.asm && python3 - <<'PY'
+for n in ("wonderswan.ws", "wonderswan.wsc"):
+    d = bytearray(open(n, "rb").read())
+    d[-2:] = (sum(d[:-2]) & 0xFFFF).to_bytes(2, "little")
+    open(n, "wb").write(d)
+PY

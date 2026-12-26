@@ -20,8 +20,8 @@ sleep 4
 adb exec-out screencap -p > shots/2-consoles.png
 down() { for i in $(seq $1); do adb shell input keyevent KEYCODE_DPAD_DOWN; done; }
 up() { for i in $(seq $1); do adb shell input keyevent KEYCODE_DPAD_UP; done; }
-# the consoles, oldest first: Lynx, Gamate, Supervision, Mega Duck, GP32, GP2X
-down 4; adb shell input keyevent KEYCODE_BUTTON_A; sleep 2
+# the consoles, oldest first: Lynx, Gamate, Supervision, Mega Duck, WonderSwan, its Color, GP32, GP2X
+down 6; adb shell input keyevent KEYCODE_BUTTON_A; sleep 2
 adb exec-out screencap -p > shots/2-no-firmware.png
 # its menu came up, at Console. Find its games folder, from the list of storage, and use it
 down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1
@@ -176,7 +176,7 @@ adb exec-out screencap -p > shots/m-back-to-gp32.png
 # the GP2X's menu, with all of those in it; it's what comes up again after closing it; one that lacks a file says where to put it
 adb shell input keyevent KEYCODE_BACK; sleep 1
 # one that's had nothing in it: its settings, and a dark screen behind
-down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; up 3; adb shell input keyevent KEYCODE_BUTTON_A; sleep 3
+down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; up 5; adb shell input keyevent KEYCODE_BUTTON_A; sleep 3
 adb exec-out screencap -p > shots/m1-gamate-nothing.png
 adb shell input keyevent KEYCODE_BACK; sleep 1
 adb exec-out screencap -p > shots/m2-gamate-dark.png
@@ -235,6 +235,18 @@ adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/KilobyteCo
 adb exec-out screencap -p > shots/r3-lynx.png
 adb shell input tap 624 1900; sleep 2
 adb exec-out screencap -p > shots/r4-lynx-touch.png
+adb push tests/consoles/wonderswan.wsc /sdcard/KilobyteConsole/swan.wsc
+adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/KilobyteConsole/swan.wsc -t application/octet-stream -n uk.kilobyte.console/.MainActivity; sleep 5
+adb exec-out screencap -p > shots/r5-swan.png
+# and the same on its end, where the picture and the controls turn
+python3 -c "d=bytearray(open('tests/consoles/wonderswan.ws','rb').read()); d[-4]|=1; open('/tmp/tall.ws','wb').write(d)"
+adb push /tmp/tall.ws /sdcard/KilobyteConsole/tall.ws
+adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/KilobyteConsole/tall.ws -t application/octet-stream -n uk.kilobyte.console/.MainActivity; sleep 5
+adb exec-out screencap -p > shots/r6-swan-tall.png
+adb shell input keyevent KEYCODE_BACK; sleep 3 # which writes what it keeps
+adb shell 'cd /sdcard/KilobyteConsole/saves && ls -l WonderSwan*' | tee shots/swan-saves.txt
+[ "$(adb shell 'cd /sdcard/KilobyteConsole/saves && ls WonderSwan/tall.sav "WonderSwan Color/swan.sav" | wc -l' | tr -d '\r')" = 2 ]
+adb shell input keyevent KEYCODE_BACK; sleep 1
 adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/KilobyteConsole/cart.zip -t application/zip -n uk.kilobyte.console/.MainActivity; sleep 5
 adb shell ls $S | grep "supervision.Watara Supervision.left.state" # where it was left, for next time
 adb shell input keyevent KEYCODE_BACK; sleep 1

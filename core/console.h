@@ -32,6 +32,13 @@ public:
     void setButtons(u32 pressed) { buttons_ = pressed; }
     virtual u32 has() const { return LEFT | RIGHT | UP | DOWN | A | B | START | SELECT; } // which buttons
 
+    // What it calls its buttons with this in it, where that isn't what's above: "L Option 1,START Pause". Empty: as its type has them.
+    virtual std::string names() const { return ""; }
+
+    // What's kept with the power off, in the cartridge or the console: empty if nothing is.
+    virtual std::vector<u8> memory() const { return {}; }
+    virtual void setMemory(const std::vector<u8>&) {} // before it's switched on; whatever fits
+
     // Save states hold everything but the cartridge, which must be the same one.
     enum class Load { Done, OtherGame, Bad };
     std::vector<u8> saveState();
@@ -84,6 +91,7 @@ struct ConsoleType {
     const char* name;       // "Gamate"
     const char* about;      // who made it, and when: "Bit Corporation, 1990"
     const char* bios;       // what it needs of the maker's, or why nothing: for people to read
+    const char* buttons;    // what it calls them, as names() has it
     const char* extensions; // of its files, each with a space after: ".gam "
     bool (*mine)(const std::vector<u8>& d); // for files that could be anything's, such as .bin
     std::unique_ptr<Console> (*make)(std::vector<u8> d);

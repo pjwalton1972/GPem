@@ -88,8 +88,13 @@ class TouchControls(
         fun circle(x: Float, y: Float, d: Float) = RectF(x - d, y - d, x + d, y + d)
         val o = u * 0.8f
         val e = u * 0.45f
-        // As on the consoles: the GP2X has Y at the top, A left, B right and X at the bottom.
-        val face = if (four) listOf(
+        // As on the consoles: the GP2X has Y at the top, A left, B right and X at the bottom. The WonderSwan's second
+        // four are there too, or A and B are, as gamepads that are marked as the consoles were have them.
+        fun name(bit: Int, s: String) = names[bit]?.uppercase() ?: s
+        val face = if (four && names[Gp.X] != null) listOf(
+            Key(name(Gp.X, "X"), Gp.X, circle(bx, padY - o, e), true), Key(name(Gp.B, "B"), Gp.B, circle(bx, padY + o, e), true),
+            Key(name(Gp.Y, "Y"), Gp.Y, circle(bx - o, padY, e), true), Key(name(Gp.A, "A"), Gp.A, circle(bx + o, padY, e), true),
+        ) else if (four) listOf(
             Key("Y", Gp.Y, circle(bx, padY - o, e), true), Key("X", Gp.X, circle(bx, padY + o, e), true),
             Key("A", Gp.A, circle(bx - o, padY, e), true), Key("B", Gp.B, circle(bx + o, padY, e), true),
         ) else listOf(

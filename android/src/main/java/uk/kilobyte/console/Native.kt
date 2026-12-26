@@ -15,10 +15,12 @@ object Native {
     external fun removeCard()
     /** Whether the card has one of GamePark's own games on it, and there's no GamePark firmware to run it with. */
     external fun needsFirmware(): Boolean
-    /** The consoles that take cartridges: each one's name, its files' extensions with a space after each, who made it, and about its BIOS, with tabs between. */
+    /** The consoles that take cartridges: each one's name, its files' extensions with a space after each, who made it, about its BIOS, and what it calls its buttons, with tabs between. */
     external fun consoles(): Array<String>
     /** Puts in a cartridge and switches on. Likely is the console chosen, for files that nothing else tells of. Returns the console's name; or nothing, and changes nothing, if it's for none of them. */
-    external fun startCart(path: String, name: String, likely: String): String
+    external fun startCart(path: String, name: String, likely: String, saves: String): String
+    /** What it calls its buttons with this in it: as "L Option 1,START Pause". */
+    external fun names(): String
     /** Takes out whatever's in, and leaves the screen dark. */
     external fun blank()
     external fun isCart(path: String, name: String): Boolean
@@ -80,4 +82,8 @@ object Gp {
     const val STICK = 0x1000
     const val VOLUP = 0x2000
     const val VOLDOWN = 0x4000
+
+    private val words = mapOf("L" to L, "R" to R, "A" to A, "B" to B, "X" to X, "Y" to Y, "START" to START, "SELECT" to SELECT)
+    /** From the core's list of what a console calls them. */
+    fun named(s: String) = s.split(',').mapNotNull { n -> words[n.substringBefore(' ')]?.let { it to n.substringAfter(' ') } }.toMap()
 }

@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstring>
 #include <ctime>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <jni.h>
@@ -76,6 +77,9 @@ struct Engine {
     std::unique_ptr<Gp2x> x2;                 // the GP2X, while one of its programs is in
     Places x2Places;
     std::unique_ptr<Console> cart;            // any of the consoles that take cartridges, while one's in
+    const ConsoleType* cartType = nullptr;
+    std::string keepAt;                       // where what it keeps with the power off goes
+    std::vector<u8> kept;                     // and what's there now
     Rewind past;                              // of the cartridge's play
     std::string instruments;                  // for the GP2X's music
     bool recompile = true;                    // where it can
@@ -257,14 +261,15 @@ struct Engine {
     // Writes the card (if the console changed it) and the console's own memory.
     bool save() {
         std::lock_guard<std::mutex> s(saving);
-        std::vector<u8> card, eeprom;
-        std::string cp, ep;
+        std::vector<u8> card, eeprom, mine;
+        std::string cp, ep, mp;
         {
             std::lock_guard<std::mutex> l(machine);
             cp = cardPath;
             ep = eepromPath;
             if (gp->card().present() && gp->card().dirty() && !cp.empty()) { card = gp->card().image(); gp->card().clearDirty(); }
             if (gp->eeprom() != savedEeprom) eeprom = gp->eeprom();
+            if (cart) if (mine = cart->memory(), mp = keepAt; mine == kept) mine.clear();
         }
         bool ok = true;
         { std::lock_guard<std::mutex> l(machine); if (x2) ok = saveChanges(*x2, x2Places); }
@@ -272,6 +277,12 @@ struct Engine {
             ok = false;
             std::lock_guard<std::mutex> l(machine);
             if (cardPath == cp) gp->card().markDirty();
+        }
+        if (!mine.empty() && !mp.empty()) {
+            std::error_code ec;
+            std::filesystem::create_directories(std::filesystem::path(mp).parent_path(), ec);
+            if (!spit(mp, mine)) ok = false;
+            else { std::lock_guard<std::mutex> l(machine); if (keepAt == mp) kept = mine; }
         }
         if (!eeprom.empty() && !ep.empty()) { if (spit(ep, eeprom)) savedEeprom = eeprom; else ok = false; }
         return ok;
@@ -354,6 +365,7 @@ JNI(void, removeCard)(JNIEnv*, jobject) {
 // Returns whether the original is in use.
 JNI(jboolean, reset)(JNIEnv*, jobject, jint firmware, jint y, jint mo, jint d, jint h, jint mi, jint s, jint holdB) {
     Engine& e = engine();
+    e.save();
     std::lock_guard<std::mutex> l(e.machine);
     e.x2.reset();
     e.cart.reset();
@@ -398,24 +410,27 @@ std::string folderFor(const Places& places, const std::string& missing) { // mad
 }
 }
 
-// The consoles that take cartridges, each a name, then its files' extensions, then who made it, then about its BIOS, with tabs between
+// The consoles that take cartridges, each a name, then its files' extensions, then who made it, then about its BIOS, then what it calls its buttons, with tabs between
 JNI(jobjectArray, consoles)(JNIEnv* env, jobject) {
     const auto& all = consoleTypes();
     jobjectArray a = env->NewObjectArray(static_cast<jsize>(all.size()), env->FindClass("java/lang/String"), nullptr);
-    for (size_t i = 0; i < all.size(); i++) env->SetObjectArrayElement(a, static_cast<jsize>(i), env->NewStringUTF((std::string(all[i].name) + "\t" + all[i].extensions + "\t" + all[i].about + "\t" + all[i].bios).c_str()));
+    for (size_t i = 0; i < all.size(); i++) env->SetObjectArrayElement(a, static_cast<jsize>(i), env->NewStringUTF((std::string(all[i].name) + "\t" + all[i].extensions + "\t" + all[i].about + "\t" + all[i].bios + "\t" + all[i].buttons).c_str()));
     return a;
 }
 
-// Puts in a cartridge and switches on. Name is the file's own; likely, the console chosen. Returns the console's name; or nothing, and changes nothing, if it's for none.
-JNI(jstring, startCart)(JNIEnv* env, jobject, jstring path, jstring name, jstring likely) {
+// Puts in a cartridge and switches on. What it keeps goes in a folder for its console, in saves. Name is the file's own; likely, the console chosen. Returns the console's name; or nothing, and changes nothing, if it's for none.
+JNI(jstring, startCart)(JNIEnv* env, jobject, jstring path, jstring name, jstring likely, jstring saves) {
     Engine& e = engine();
     std::vector<u8> d = slurp(text(env, path));
     const ConsoleType* const t = consoleFor(text(env, name), d, text(env, likely));
+    const std::filesystem::path file = std::filesystem::path(text(env, name)).filename();
     if (!t) return env->NewStringUTF("");
     std::unique_ptr<Console> c = t->make(std::move(d));
-    e.save();
+    e.save(); // the last one's, which might be this one's too
+    const std::string at = (std::filesystem::path(text(env, saves)) / t->name / file.stem()).string() + ".sav";
+    if (const std::vector<u8> had = slurp(at); !had.empty()) c->setMemory(had);
     Engine::Picture p;
-    { std::lock_guard<std::mutex> l(e.machine); e.cart = std::move(c); e.dark = false; e.past.clear(); e.x2.reset(); p = e.picture(); }
+    { std::lock_guard<std::mutex> l(e.machine); e.cartType = t; e.keepAt = at; e.kept = c->memory(); e.cart = std::move(c); e.dark = false; e.past.clear(); e.x2.reset(); p = e.picture(); }
     e.present(p);
     return env->NewStringUTF(t->name);
 }
@@ -429,6 +444,15 @@ JNI(void, blank)(JNIEnv*, jobject) {
     Engine::Picture p;
     { std::lock_guard<std::mutex> l(e.machine); e.cart.reset(); e.past.clear(); e.x2.reset(); e.dark = true; p = e.picture(); }
     e.present(p);
+}
+
+// What the console calls its buttons, with this in it
+JNI(jstring, names)(JNIEnv* env, jobject) {
+    Engine& e = engine();
+    std::lock_guard<std::mutex> l(e.machine);
+    if (!e.cart) return env->NewStringUTF("");
+    const std::string s = e.cart->names();
+    return env->NewStringUTF(s.empty() ? e.cartType->buttons : s.c_str());
 }
 
 // Its screen's width and height, and which buttons it has

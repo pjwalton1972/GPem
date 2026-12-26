@@ -5,17 +5,21 @@
 #include "consoles/gamate.h"
 #include "consoles/lynx.h"
 #include "consoles/supervision.h"
+#include "consoles/wonderswan.h"
 #include "state.h"
 #include <cctype>
 
 namespace gpem {
 
 const std::vector<ConsoleType>& consoleTypes() {
+    static const char* const FLAT = "X Y1,R Y2,Y Y3,L Y4"; // a WonderSwan's, unless it's on its end
     static const std::vector<ConsoleType> all = {
-        {"Atari Lynx", "Atari, 1989", "Built in: Kilobyte Console has its own", ".lnx .lyx .o ", Lynx::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Lynx>(std::move(d)); }},
-        {"Gamate", "Bit Corporation, 1990", "Built in: Kilobyte Console has its own", ".gam ", Gamate::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Gamate>(std::move(d)); }},
-        {"Watara Supervision", "Watara, 1992", "None: this console never had one", ".sv ", Supervision::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Supervision>(std::move(d)); }},
-        {"Mega Duck", "Creatronic, 1993", "None: this console never had one", ".duck .md1 .md2 ", Dmg::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Dmg>(std::move(d), true); }},
+        {"Atari Lynx", "Atari, 1989", "Built in: Kilobyte Console has its own", "L Option 1,R Option 2,START Pause", ".lnx .lyx .o ", Lynx::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Lynx>(std::move(d)); }},
+        {"Gamate", "Bit Corporation, 1990", "Built in: Kilobyte Console has its own", "", ".gam ", Gamate::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Gamate>(std::move(d)); }},
+        {"Watara Supervision", "Watara, 1992", "None: this console never had one", "", ".sv ", Supervision::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Supervision>(std::move(d)); }},
+        {"Mega Duck", "Creatronic, 1993", "None: this console never had one", "", ".duck .md1 .md2 ", Dmg::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Dmg>(std::move(d), true); }},
+        {"WonderSwan", "Bandai, 1999", "None needed: games start without it", FLAT, ".ws ", WonderSwan::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<WonderSwan>(std::move(d), false); }},
+        {"WonderSwan Color", "Bandai, 2000", "None needed: games start without it", FLAT, ".wsc ", WonderSwan::mineColour, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<WonderSwan>(std::move(d), true); }},
     };
     return all;
 }

@@ -26,7 +26,7 @@ int main(int argc, char** argv) {
     std::unique_ptr<Console> c = t->make(d);
     const int frames = argc > 2 ? std::atoi(argv[2]) : 120;
     std::map<int, u32> press;
-    static const std::map<std::string, u32> names = {{"LEFT", Console::LEFT}, {"RIGHT", Console::RIGHT}, {"UP", Console::UP}, {"DOWN", Console::DOWN}, {"A", Console::A}, {"B", Console::B}, {"START", Console::START}, {"SELECT", Console::SELECT}};
+    static const std::map<std::string, u32> names = {{"LEFT", Console::LEFT}, {"RIGHT", Console::RIGHT}, {"UP", Console::UP}, {"DOWN", Console::DOWN}, {"A", Console::A}, {"B", Console::B}, {"START", Console::START}, {"SELECT", Console::SELECT}, {"L", Console::L}, {"R", Console::R}, {"X", Console::X}, {"Y", Console::Y}};
     for (int i = 4; i < argc; i++) if (const char* colon = std::strchr(argv[i], ':')) if (auto n = names.find(colon + 1); n != names.end()) press[std::atoi(argv[i])] = n->second;
     if (argc > 3) {
         int peak = 0;
@@ -50,9 +50,9 @@ int main(int argc, char** argv) {
     check(consoleFor("x.bin", d) == t, "known by what's in it");
     c->setButtons(0);
     for (int i = 0; i < frames; i++) { c->audio().clear(); c->runFrame(); }
-    const bool gamate = std::strcmp(t->name, "Watara Supervision") != 0, duck = !std::strcmp(t->name, "Mega Duck"), lynx = !std::strcmp(t->name, "Atari Lynx"); // the Duck's is set out as the Gamate's is
+    const bool gamate = std::strcmp(t->name, "Watara Supervision") != 0, duck = !std::strcmp(t->name, "Mega Duck"), lynx = !std::strcmp(t->name, "Atari Lynx"), swan = !std::strncmp(t->name, "WonderSwan", 10); // the Duck's is set out as the Gamate's is
     const auto box = [&](int i) { return c->frame()[static_cast<size_t>(16 * c->width() + i * (gamate ? 16 : 20) + 4)]; };
-    const u32 black = lynx ? 0xFFFFFF : gamate ? 0x12424C : 0x121212;
+    const u32 black = lynx ? 0xFFFFFF : swan ? 0 : gamate ? 0x12424C : 0x121212;
     for (int i = 0; i < 7; i++) check(box(i) == black, ("check " + std::to_string(i)).c_str());
     check(box(7) != black, "no button");
     // Four shades along the bottom
@@ -70,7 +70,7 @@ int main(int argc, char** argv) {
         for (size_t s = 0; s < 2; s++) peak[s] = std::max(peak[s], std::abs(a[i + s]));
     }
     std::printf("%s: %d Hz, peaks %d %d\n", t->name, rises, peak[0], peak[1]);
-    check(std::abs(rises - (gamate && !duck && !lynx ? 877 : 880)) <= 3, "the note");
+    check(std::abs(rises - (gamate && !duck && !lynx && !swan ? 877 : 880)) <= 3, "the note");
     check(gamate ? peak[0] > 3000 && peak[1] == 0 : std::abs(peak[1] - peak[0] * 2) < 60 && peak[1] > 1000, "how loud, and on which side");
     // States
     const std::vector<u8> s = c->saveState();
@@ -81,6 +81,25 @@ int main(int argc, char** argv) {
     for (Console* x : {c.get(), again.get()}) { x->setButtons(Console::A); for (int i = 0; i < 30; i++) x->runFrame(); }
     check(box(7) == black, "the A button");
     check(again->saveState() == c->saveState() && again->audio() == c->audio() && again->frame() == c->frame(), "carries on the same");
+    // What's kept with the power off
+    if (swan) {
+        const std::vector<u8> kept = c->memory();
+        std::unique_ptr<Console> next = t->make(d);
+        next->setMemory(kept);
+        for (int i = 0; i < frames; i++) next->runFrame();
+        const std::vector<u8> then = next->memory();
+        check(kept.size() >= 128 && then.size() == kept.size() && u16(then[0] | then[1] << 8) == u16((kept[0] | kept[1] << 8) + 1), "kept for the next time");
+        next->setMemory({}); next->setMemory(std::vector<u8>(7)); next->setMemory(std::vector<u8>(1 << 20));
+        // The same on its end: all turned round
+        std::vector<u8> tall = d;
+        tall[tall.size() - 4] |= 1;
+        std::unique_ptr<Console> up = t->make(tall), flat = t->make(d);
+        for (int i = 0; i < frames; i++) { up->runFrame(); flat->runFrame(); }
+        const int w = flat->width(), h = flat->height();
+        bool same = up->width() == h && up->height() == w && !up->names().empty();
+        for (int y = 0; same && y < h; y++) for (int x = 0; x < w; x++) same &= flat->frame()[static_cast<size_t>(y * w + x)] == up->frame()[static_cast<size_t>((w - 1 - x) * h + y)];
+        check(same, "on its end");
+    } else check(c->memory().empty(), "nothing's kept");
     std::vector<u8> other = d;
     other[other.size() / 2] ^= 1;
     check(t->make(other)->loadState(s) == Console::Load::OtherGame, "not another game's");
@@ -97,7 +116,7 @@ int main(int argc, char** argv) {
     }
     check(all.size() == 100 && w.length() == 99, "one state in three frames");
     std::printf("rewind: %zu bytes a second\n", w.size() / 5);
-    check(w.size() < all[0].size() * (lynx ? 20 : 10), "and they're small");
+    check(w.size() < all[0].size() * (lynx || swan ? 20 : 10), "and they're small");
     for (size_t i = all.size(); i-- > 0;) if (const std::vector<u8> x = w.back(); x != all[i] || again->loadState(x) != Console::Load::Done) { check(false, "back"); break; }
     check(w.back() == all[0], "and stops at the first");
     const size_t most = lynx ? 300000 : 20000;
