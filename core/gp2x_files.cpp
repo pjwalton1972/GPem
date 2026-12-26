@@ -89,12 +89,20 @@ void addFolder(Gp2x& g, const fs::path& folder, const std::string& at, bool orig
         }
         if (!it->is_regular_file(e) || it->is_symlink(e)) continue;
         const u64 size = it->file_size(e);
-        if (e || size > 512u << 20) continue;
+        if (e || size > 0x7FFFFFFFu) continue;
         const fs::path p = it->path();
+        Node::Part part;
+        if (size > 16u << 20) part = [p, f = std::make_shared<std::ifstream>()](u64 from, u8* to, size_t n) -> size_t {
+            if (!f->is_open()) f->open(p, std::ios::binary);
+            f->clear();
+            f->seekg(static_cast<std::streamoff>(from));
+            f->read(reinterpret_cast<char*>(to), static_cast<std::streamsize>(n));
+            return static_cast<size_t>(std::max<std::streamsize>(f->gcount(), 0));
+        };
         g.os().addFile(at + cardPath(p.lexically_relative(folder)).substr(8), static_cast<size_t>(size), [p] {
             std::ifstream f(p, std::ios::binary);
             return std::vector<u8>{std::istreambuf_iterator<char>(f), {}};
-        }, original || size > 2u << 20); // a big one among the saves is a game's own, put there by hand: see outside()
+        }, original || size > 2u << 20, part); // a big one among the saves is a game's own, put there by hand: see outside()
         if (++count >= 20000) break;
     }
 }

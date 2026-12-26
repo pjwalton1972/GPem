@@ -53,6 +53,8 @@ void Linux::save(StateWriter& s) {
     for (const auto& t : tasks_) { memories.of(t->mem.get()); files.of(t->files.get()); folders.of(t->cwd.get()); actions.of(t->actions.get()); }
     for (Files* f : files.all) for (const auto& [fd, o] : *f) opens.of(o.get());
     for (Open* o : opens.all) { note(o->node.get()); pipes.of(o->pipe.get()); }
+    Pool<Terminal> ttys;
+    for (const auto& y : terminals_) ttys.of(y.get());
     for (Memory* m : memories.all) for (const auto& [at, a] : m->areas) note(a.file.get());
 
     s(static_cast<u32>(nodes.size()));
@@ -67,9 +69,11 @@ void Linux::save(StateWriter& s) {
     }
     s(static_cast<u32>(pipes.all.size()));
     for (Pipe* p : pipes.all) s.list(p->data);
+    s(static_cast<u32>(ttys.all.size()));
+    for (Terminal* y : ttys.all) { s(y->number); s.list(y->in); s.list(y->out); s.list(y->line); s(y->iflag); s(y->oflag); s(y->cflag); s(y->lflag); s(y->cc); s(y->size); s(y->ended); s(y->used); s(y->asking); }
     s(static_cast<u32>(opens.all.size()));
     for (Open* o : opens.all) {
-        s(o->node ? number.at(o->node.get()) : NONE); s(pipes.of(o->pipe.get()));
+        s(o->node ? number.at(o->node.get()) : NONE); s(pipes.of(o->pipe.get())); s(ttys.of(o->tty.get()));
         s(o->writeEnd); s(o->flags); s(o->at); s.list(o->path);
     }
     s(static_cast<u32>(files.all.size()));
@@ -91,10 +95,12 @@ void Linux::save(StateWriter& s) {
         s(t->wake); s(t->deadline); s(t->done); s(t->r); s(t->cpsr);
         s(memories.of(t->mem.get())); s(files.of(t->files.get())); s(folders.of(t->cwd.get())); s(actions.of(t->actions.get()));
         s(t->pending); s(t->mask); s(t->oldMask); s(t->restoreMask); s(t->f); s(t->fpsr); s.list(t->name);
+        s(ttys.of(t->tty.get()));
         s(static_cast<bool>(t->shell));
         if (const Shell* x = t->shell.get()) {
+            s(x->interactive); s(x->asking); s.list(x->line); s.list(x->more); s.list(x->key); s(static_cast<u32>(x->cursor)); s(static_cast<u32>(x->recalled)); words(s, x->history);
             s.list(x->text); words(s, x->args); words(s, x->env);
-            s(static_cast<u32>(x->at)); s(x->status); s(x->child); s(x->negate);
+            s(static_cast<u32>(std::min(x->at, x->tokens.size()))); s(x->status); s(x->child); s(x->negate);
             s(static_cast<u32>(x->loops.size()));
             for (const Shell::Loop& l : x->loops) { s(l.at); s(l.next); s(l.until); s.list(l.name); words(s, l.words); }
         }
@@ -104,7 +110,7 @@ void Linux::save(StateWriter& s) {
 // A true or false, which mustn't be read as anything else.
 static void flag(StateReader& s, bool& b) { const u8 v = s.get<u8>(); s.must(v < 2); b = v == 1; }
 
-Linux::Restored Linux::restore(StateReader& s, bool older) {
+Linux::Restored Linux::restore(StateReader& s, int version) {
     constexpr u32 PAGE = 4096, POOL_START = 0x00100000, POOL_END = 0x02000000, TABLES = 0x00010000;
     Linux n(m_); // it's all put together here first
     const auto pages = [&](const std::vector<u32>& v, u32 from, u32 to, u32 size) {
@@ -113,7 +119,7 @@ Linux::Restored Linux::restore(StateReader& s, bool older) {
     };
     s(n.inodes_); s(n.main_); s(n.nextPid_); s(n.epoch_); s(n.mixer_); s(n.seed_); flag(s, n.eabi_);
     n.turn_ = static_cast<size_t>(s.get<u64>() % 1024);
-    if (!older) { s.list(n.menu_); flag(s, n.inMenu_); s(n.launched_); } // versions before the menu
+    if (version >= 3) { s.list(n.menu_); flag(s, n.inMenu_); s(n.launched_); } // versions before the menu
     s.list(n.frames_);
     pages(n.frames_, POOL_START, POOL_END, PAGE);
     s.list(n.tableSlots_);
@@ -128,14 +134,14 @@ Linux::Restored Linux::restore(StateReader& s, bool older) {
         auto x = std::make_shared<Node>();
         nodes[i] = x;
         s(x->kind); s(x->inode); s(x->time); flag(s, x->changed); flag(s, x->mounted);
-        s.must(x->kind <= Node::FB1);
+        s.must(x->kind <= Node::PTS);
         s.list(x->name); s.list(x->target);
         s.list(x->origin);
         if (!x->origin.empty()) {
             const u64 size = s.get<u64>();
             const auto it = originals_.find(x->origin);
             if (it == originals_.end() || it->second.size != size) { other = true; x->origin.clear(); }
-            else { x->size = it->second.size; x->load = it->second.load; }
+            else { x->size = it->second.size; x->load = it->second.load; x->part = it->second.part; }
         } else s.list(x->data);
         for (u32 k = s.count(1 << 20); k-- && s.ok();) { std::string name; s.list(name); inside[i].push_back({name, s.get<u32>()}); }
     }
@@ -161,14 +167,23 @@ Linux::Restored Linux::restore(StateReader& s, bool older) {
     };
     std::vector<std::shared_ptr<Pipe>> pipes(s.count(1 << 16));
     for (auto& p : pipes) { p = std::make_shared<Pipe>(); s.list(p->data); }
+    std::vector<std::shared_ptr<Terminal>> ttys(version >= 4 ? s.count(64) : 0);
+    for (auto& y : ttys) {
+        y = std::make_shared<Terminal>();
+        s(y->number); s.list(y->in); s.list(y->out); s.list(y->line); s(y->iflag); s(y->oflag); s(y->cflag); s(y->lflag); s(y->cc); s(y->size); flag(s, y->ended); flag(s, y->used); flag(s, y->asking);
+        s.must(y->number >= 0 && y->number < 64);
+    }
+    n.terminals_ = ttys;
     std::vector<std::shared_ptr<Open>> opens(s.count(1 << 16));
     for (auto& o : opens) {
         o = std::make_shared<Open>();
         o->node = pick(nodes, false);
         const auto pipe = pick(pipes, false);
+        const auto tty = version >= 4 ? pick(ttys, false) : nullptr;
         flag(s, o->writeEnd); s(o->flags); s(o->at); s.list(o->path);
-        if (!s.must((o->node || pipe) && o->at < u64(1) << 62)) break;
+        if (!s.must((o->node || pipe) && !(pipe && tty) && o->at < u64(1) << 62)) break;
         if (pipe) { o->pipe = pipe; ++(o->writeEnd ? pipe->writers : pipe->readers); }
+        if (tty) { o->tty = tty; ++(o->writeEnd ? tty->masters : tty->slaves); }
     }
     std::vector<std::shared_ptr<Files>> files(s.count(1 << 16));
     for (auto& f : files) {
@@ -210,12 +225,18 @@ Linux::Restored Linux::restore(StateReader& s, bool older) {
         t->cpsr = (t->cpsr & 0xF0000020) | 0x10; // it's a program, and no more than that
         t->mem = pick(memories, false); t->files = pick(files, !t->zombie); t->cwd = pick(folders, !t->zombie); t->actions = pick(actions, !t->zombie);
         s(t->pending); s(t->mask); s(t->oldMask); flag(s, t->restoreMask); s(t->f); s(t->fpsr); s.list(t->name);
+        if (version >= 4) t->tty = pick(ttys, false);
         bool shell = false;
         flag(s, shell);
         s.must(t->zombie || shell != !!t->mem);
         if (shell && s.ok()) {
             t->shell = std::make_shared<Shell>();
             Shell& x = *t->shell;
+            if (version >= 4) {
+                flag(s, x.interactive); flag(s, x.asking); s.list(x.line); s.list(x.more); s.list(x.key);
+                x.cursor = s.get<u32>(); x.recalled = s.get<u32>(); words(s, x.history);
+                s.must(x.cursor <= x.line.size() && x.history.size() <= 100 && x.recalled <= 101);
+            }
             s.list(x.text); words(s, x.args); words(s, x.env);
             s.must(x.text.size() <= 1u << 20);
             if (s.ok()) x.read();
@@ -248,13 +269,13 @@ Linux::Restored Linux::restore(StateReader& s, bool older) {
     missing_.clear();
     turn_ = n.turn_;
     frames_.swap(n.frames_); tableSlots_.swap(n.tableSlots_);
-    unknown_.swap(n.unknown_); tasks_.swap(n.tasks_);
+    unknown_.swap(n.unknown_); tasks_.swap(n.tasks_); terminals_.swap(n.terminals_);
     return Restored::YES;
 }
 
 // ---------------------------------------------------------------- the rest of the console
 
-template <class S> void Gp2x::state(S& s) {
+template <class S> void Gp2x::state(S& s, int version) {
     // Pages that Linux has free are cleared before use, so what's in them needn't be kept.
     std::vector<bool> spare(RAM_SIZE / 4096);
     for (u32 f : linux_.freeFrames()) spare[f / 4096] = true;
@@ -275,6 +296,7 @@ template <class S> void Gp2x::state(S& s) {
     s(second_.bank); s(second_.running); s(second_.psPerCycle); s(second_.time);
     second_.cpu.state(s);
     second_.cpu.cacheState(s);
+    if (version >= 4) video_.state(s); else video_.reset();
 }
 
 bool Gp2x::sane() const {
@@ -295,7 +317,7 @@ static u64 hash(const u8* p, size_t n) {
 }
 
 // Header: name and version, then a check on everything after the header.
-static const char NAME[8] = {'G', 'P', '2', 'X', 'S', 't', 'a', '3'};
+static const char NAME[8] = {'G', 'P', '2', 'X', 'S', 't', 'a', '4'};
 static constexpr size_t HEADER = 16;
 
 std::vector<u8> Gp2x::saveState() {
@@ -311,14 +333,14 @@ std::vector<u8> Gp2x::saveState() {
 }
 
 Gp2x::Load Gp2x::loadState(const std::vector<u8>& d) {
-    if (d.size() < HEADER || std::memcmp(d.data(), NAME, 7) || (d[7] != '2' && d[7] != '3')) return Load::Bad;
+    if (d.size() < HEADER || std::memcmp(d.data(), NAME, 7) || d[7] < '2' || d[7] > '4') return Load::Bad;
     u64 check;
     std::memcpy(&check, &d[8], 8);
     if (check != hash(d.data() + HEADER, d.size() - HEADER)) return Load::Bad;
     StateReader r(d.data() + HEADER, d.size() - HEADER);
-    const Linux::Restored l = linux_.restore(r, d[7] == '2');
+    const Linux::Restored l = linux_.restore(r, d[7] - '0');
     if (l != Linux::Restored::YES) return l == Linux::Restored::BAD ? Load::Bad : Load::OtherFiles;
-    state(r);
+    state(r, d[7] - '0');
     const bool good = r.finished() && sane();
     if (!good) { // it passed the check, so somebody made it this way: just stop
         reset();

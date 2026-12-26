@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pete Walton
 cmake_minimum_required(VERSION 3.22)
-project(gpem_android CXX)
+project(gpem_android C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CORE ${CMAKE_SOURCE_DIR}/../../../../core)
 add_library(gpem SHARED native.cpp ${CORE}/arm9.cpp ${CORE}/gp32.cpp ${CORE}/smartmedia.cpp ${CORE}/cardimage.cpp
-    ${CORE}/gp2x.cpp ${CORE}/linux.cpp ${CORE}/shell.cpp ${CORE}/cramfs.cpp ${CORE}/zip.cpp ${CORE}/gp2x_state.cpp ${CORE}/fpa.cpp ${CORE}/gp2x_files.cpp ${CORE}/gp2x_menu.cpp)
+    ${CORE}/gp2x.cpp ${CORE}/linux.cpp ${CORE}/shell.cpp ${CORE}/cramfs.cpp ${CORE}/zip.cpp ${CORE}/gp2x_state.cpp ${CORE}/fpa.cpp ${CORE}/gp2x_files.cpp ${CORE}/gp2x_menu.cpp ${CORE}/video.cpp ${CORE}/terminal.cpp)
+include(${CORE}/../third_party/xvid/xvid.cmake)
 target_compile_options(gpem PRIVATE -O3 -Wall -Wextra)
 target_link_options(gpem PRIVATE -Wl,-z,max-page-size=16384)
-target_link_libraries(gpem android aaudio log)
+target_link_libraries(gpem xvid android aaudio log)

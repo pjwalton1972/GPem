@@ -49,6 +49,7 @@ void Gp2x::reset() {
     cpu_.reset();
     sliceCycles_ = 0;
     clockChanged();
+    video_.reset();
     linux_.reset();
 }
 
@@ -311,7 +312,7 @@ void Gp2x::drawVideo(int region, u32* line, u32 y) {
     if (y < top || y > last || x0 > x1) return;
     const u32 b = bottom ? 1 : 0;
     const u32 hscale = io(r + b * 2), vscale = io(r + 4 + b * 4) | static_cast<u32>(io(r + 6 + b * 4)) << 16, width = io(r + 12 + b * 2);
-    const u32 base = io(r + 0x1E + b * 8) | static_cast<u32>(io(r + 0x20 + b * 8)) << 16;
+    const u32 base = (io(r + 0x1E + b * 8) | static_cast<u32>(io(r + 0x20 + b * 8)) << 16) & ~3u; // whole pairs of pixels
     const bool flipX = effect & (bottom ? 2 : 8), flipY = effect & (bottom ? 1 : 4);
     const u32 row = flipY ? last - y : y - top, start = base + (width ? static_cast<u32>(u64(row) * vscale / width) * width * 2 : 0);
     for (u32 x = x0; x <= x1; x++) {
@@ -357,6 +358,28 @@ void Gp2x::drawStill(int region, u32* out, u32 y) {
             c = (((c & 0xFF00FF) * alpha + (under & 0xFF00FF) * n + 0x080008) / 15 & 0xFF00FF) | (((c >> 8 & 0xFF) * alpha + (under >> 8 & 0xFF) * n + 7) / 15 & 0xFF) << 8;
         }
         out[x] = c;
+    }
+}
+
+// What /dev/fb0 and fb1 can be told besides the usual
+void Gp2x::framebufferMessage(bool second, u32 kind, u32 value) {
+    const auto mix = [&](u32 mode, u32 alpha) { io(0x28DC) = static_cast<u16>((io(0x28DC) & ~3) | mode); io(0x28DE) = static_cast<u16>((io(0x28DE) & ~15) | (alpha & 15)); };
+    const u32 at = second ? FRAMEBUFFER1 : FRAMEBUFFER;
+    switch (kind) {
+        case 0: io(0x2880) &= ~4; io(0x28DA) &= ~1; break; // off
+        case 1:                                            // on
+            mix(0, 8);
+            io(0x28DA) |= 1;
+            io(0x2906) = 1024; io(0x2908) = 640; io(0x290A) = 0; io(0x290C) = 640;
+            io(0x28E2) = 0; io(0x28E4) = WIDTH - 1; io(0x28E6) = 0; io(0x28E8) = HEIGHT - 1;
+            io(0x290E) = io(0x2912) = static_cast<u16>(at);
+            io(0x2910) = io(0x2914) = static_cast<u16>(at >> 16);
+            io(0x2880) |= 4;
+            break;
+        case 4: io(0x2902) = 0xCCCC; io(0x2904) = 0xCC; mix(1, 15); break; // what's under shows through this grey
+        case 20: mix(2, value); break;
+        case 21: mix(1, 15); break;
+        default: break;
     }
 }
 
@@ -457,6 +480,7 @@ void Gp2x::runFrame() {
     runUntil(frameStart_ + SECOND / 60);
     frameStart_ += SECOND / 60;
     playUntilNow();
+    video_.frame();
     render();
     // SDL needs to see a touch twice before it believes it.
     if (touchLifted_ && (touchReads_ >= 3 || !--touchWait_)) touching_ = touchLifted_ = false;

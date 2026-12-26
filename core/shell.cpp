@@ -225,7 +225,11 @@ std::string Linux::output(Task& t, const std::string& command) {
     for (const auto& k : inner.tokens) { if (k.kind != Token::WORD) break; for (std::string& x : expand(t, k.text)) w.push_back(std::move(x)); }
     std::string out, wrong;
     int status = 0;
+    Open *const from = from_, *const onto = onto_;
+    from_ = onto_ = nullptr;
     if (!w.empty()) builtin(t, w, out, wrong, status);
+    from_ = from;
+    onto_ = onto;
     emit(m_, nullptr, wrong);
     depth_--;
     return out;
@@ -296,7 +300,7 @@ bool Linux::builtin(Task& t, const Words& w, std::string& out, std::string& wron
     const auto say = [&](const std::string& s) { wrong += name + ": " + s + "\n"; status = 1; };
     const auto now = [&] { return static_cast<u32>(epoch_ + static_cast<s64>(m_.now() / Gp2x::SECOND)); };
 
-    if (any(name, {":", "true", "sync", "chmod", "chown", "modprobe", "insmod", "rmmod", "lsmod", "ulimit", "umask", "trap", "set", "mkswap", "swapon", "swapoff", "clear", "reset", "stty", "hdparm", "renice",
+    if (any(name, {":", "true", "sync", "chmod", "chown", "modprobe", "insmod", "rmmod", "lsmod", "ulimit", "umask", "trap", "set", "mkswap", "swapon", "swapoff", "stty", "hdparm", "renice",
             "killall", "fg", "bg", "jobs", "ifconfig", "route", "dd", "mknod", "losetup", "read", "ln", "alias", "local"})) return true;
     if (name == "false") { status = 1; return true; }
     if (name == "cd") {
@@ -334,26 +338,6 @@ bool Linux::builtin(Task& t, const Words& w, std::string& out, std::string& wron
     }
     if (name == "uname") { out += files.size() == w.size() - 1 ? "Linux\n" : "Linux gp2x 2.4.25 armv4tl\n"; return true; }
     if (name == "whoami") { out += "root\n"; return true; }
-    if (name == "date") { out += std::to_string(now()) + "\n"; return true; }
-    if (name == "ls") {
-        if (files.empty()) files.push_back(".");
-        for (const std::string& f : files) {
-            const NodePtr n = find(f);
-            if (!n) say(f + ": No such file or directory");
-            else if (n->kind != Node::DIR) out += f + "\n";
-            else for (const auto& [x, c] : n->children) out += x + "\n";
-        }
-        return true;
-    }
-    if (name == "cat") {
-        for (const std::string& f : files) {
-            const NodePtr n = find(f);
-            if (!n || n->kind != Node::FILE) { say(f + ": No such file or directory"); continue; }
-            const std::vector<u8>& d = n->bytes();
-            out.append(d.begin(), d.end());
-        }
-        return true;
-    }
     if (name == "mount") {
         Words what;
         for (size_t i = 1; i < w.size(); i++) if (w[i] == "-t" || w[i] == "-o") i++; else if (w[i][0] != '-') what.push_back(w[i]);
@@ -412,7 +396,7 @@ bool Linux::builtin(Task& t, const Words& w, std::string& out, std::string& wron
         }
         return true;
     }
-    return false;
+    return textCommand(t, w, out, wrong, status);
 }
 
 // Changes a task's folder.
@@ -464,6 +448,7 @@ bool Linux::command(Task& t) {
         Files files = *t.files;
         if (from) { auto o = std::make_shared<Open>(); o->pipe = from; from->readers++; files[0] = o; }
         bool bad = false, assigned = false;
+        const auto complain = [&](const std::string& what) { const auto it = files.find(2); if (it != files.end() && it->second->tty) { it->second->tty->print(what); wakeAll(); } else emit(m_, nullptr, what); };
         for (; s.at < s.tokens.size() && s.tokens[s.at].kind != Token::OPERATOR; s.at++) {
             const Token& k = s.tokens[s.at];
             if (k.kind != Token::REDIRECT) {
@@ -483,7 +468,7 @@ bool Linux::command(Task& t) {
             }
             if (k.text == "<<") continue; // there's no text to give it
             const s32 fd = openFile(file, k.text[0] == '<' ? 0u : k.text == ">>" ? 0x441u : 0x241u); // in this shell's own list for a moment
-            if (fd < 0) { bad = true; emit(m_, nullptr, "sh: can't open " + file + "\n"); continue; }
+            if (fd < 0) { bad = true; complain("sh: can't open " + file + "\n"); continue; }
             files[k.fd] = (*t.files)[fd];
             if (k.text == ">&") files[2] = files[1];
             t.files->erase(fd);
@@ -498,6 +483,7 @@ bool Linux::command(Task& t) {
             if (what.empty() || it == files.end()) return;
             Open& o = *it->second;
             if (o.pipe) emit(m_, &o.pipe->data, what);
+            else if (o.tty) { o.tty->print(what); wakeAll(); }
             else if (o.node->kind == Node::FILE) { emit(m_, &o.node->toWrite(), what); o.at = o.node->length(); }
             else if (o.node->kind == Node::TTY) emit(m_, nullptr, what);
         };
@@ -526,7 +512,12 @@ bool Linux::command(Task& t) {
                 const bool shell = isShell(program);
                 if (n && (n->kind != Node::FILE || !n->length())) n = nullptr;
                 int status = 0;
-                if (!n && !shell && builtin(t, w, out, wrong, status)) {
+                const auto end = [&](int fd) { const auto it = files.find(fd); return it == files.end() ? nullptr : it->second.get(); };
+                from_ = end(0);
+                onto_ = end(1);
+                const bool done = !n && !shell && builtin(t, w, out, wrong, status);
+                from_ = onto_ = nullptr;
+                if (done) {
                     s.status = status;
                     print(1, out);
                     print(2, wrong);
@@ -547,6 +538,7 @@ bool Linux::command(Task& t) {
                         c->group = t.group;
                         c->files = std::make_shared<Files>(files);
                         c->cwd = std::make_shared<std::string>(*t.cwd);
+                        c->tty = t.tty;
                         c->actions = std::make_shared<Actions>();
                         if (!exec(*c, program, w, env)) { s.status = 126; if (m_.problem().empty()) m_.failed("Can't run " + program); }
                         else { if (!piped && !behind) s.child = c->pid; tasks_.push_back(std::move(c)); }
@@ -566,6 +558,10 @@ void Linux::runShell(Task& t) {
     Shell& s = *hold;
     on_ = &t;
     const auto rest = [&](Time until) { if (on_ == &t) { block(until); on_ = nullptr; } };
+    if (s.interactive) {
+        if (t.pending >> 1 & 1) { t.deadline = 0; s.at = s.tokens.size(); s.loops.clear(); } // ^C stops what it's doing
+        t.pending &= ~(u64(1) << 1 | u64(1) << 14 | u64(1) << 2);
+    }
     if (t.pending & (u64(1) << (SIG_KILL - 1) | u64(1) << 14 | u64(1) << 1 | u64(1))) { exit(t, static_cast<int>(SIG_KILL)); return; }
     t.pending = 0;
     if (s.child) {
@@ -578,7 +574,12 @@ void Linux::runShell(Task& t) {
     for (int steps = 0;; steps++) {
         if (t.deadline) { if (m_.now() < t.deadline) { rest(t.deadline); return; } t.deadline = 0; }
         if (steps > 5000) { rest(m_.now() + 10000 * US); return; } // going round and round
-        if (s.at >= s.tokens.size()) { exit(t, s.status << 8); return; }
+        if (s.at >= s.tokens.size()) {
+            const Asked a = s.interactive ? ask(t) : Asked::OVER;
+            if (a == Asked::READY) continue;
+            if (a == Asked::WAIT) rest(~Time(0)); else exit(t, s.status << 8);
+            return;
+        }
         const Token& k = s.tokens[s.at];
         if (k.kind == Token::OPERATOR) {
             if (s.negate) { s.status = !s.status; s.negate = false; }

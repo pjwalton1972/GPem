@@ -45,9 +45,15 @@ put it: a file in its place in the `gp2x` folder appears beside the program, eve
 Games that play MIDI music, such as Duke Nukem 3D and Doom, have instruments to play it with. The menu starts the 3D ones at
 266 MHz, as their owners tended to; its Edit option changes that.
 
+Video players such as Mp2x work: the console's video chip is emulated, with Xvid's decoder in place of its maker's. It plays AVI files
+with DivX 4 or 5 or XviD pictures and MP3 sound, as the GP2X did; not DivX 3 yet (sound only), nor newer kinds such as H.264. Films can
+go in the player's own folder, or its place in the `gp2x` folder.
+
+Terminals such as Termula2x work too, with GPem's own shell to type at: `help` lists what it can do.
+
 This is new. Working: programs on their own and with shared libraries (GPem has its own builds of SDL and the rest: see
 `gp2x`), threads, sound, the frame buffer, the second processor (ARM940T), video layers, basic 2D graphics hardware,
-the touchscreen, shell scripts, cramfs disc images and save states. A state holds what the program has changed, but not its own files: keep those as they are.
+the touchscreen, video decoding and scaling, pseudo-terminals, shell scripts, cramfs disc images and save states. A state holds what the program has changed, but not its own files: keep those as they are.
 
 ## Windows, macOS and Linux
 
@@ -69,7 +75,7 @@ Saves are kept in `GPem/saves`, and save states (five for each game) in `GPem/st
 ## Layout
 
 - `core/arm9.*` ARM920T/ARM940T CPU, MMU and MPU. No globals, so the GP2X can use two.
-- `core/linux.*` the GP2X's Linux; `core/shell.cpp` its shell and small commands; `core/cramfs.*` disc images; `core/zip.*` zips;
+- `core/linux.*` the GP2X's Linux; `core/shell.cpp` its shell and small commands; `core/terminal.cpp` typing at it, and terminals; `core/video.*` video decoding and scaling; `core/cramfs.*` disc images; `core/zip.*` zips;
   `core/gp2x_menu.cpp` what goes in the menu, and where.
 - `core/jit.h`, `core/jit_arm64.inc` the recompiler, for 64-bit ARM: most Android devices, Apple silicon and Raspberry Pi.
   It turns programs into the device's own code, and matches the interpreter to the clock. PCs and 32-bit devices use the
@@ -98,7 +104,7 @@ font8x8. Firmware call numbers come from the GP32 SDK and Mirko Roller's libmirk
 ## Licence
 
 Copyright (C) 2026 Pete Walton. GPem is free software under the GNU General Public License,
-version 3 or later (see `LICENSE`). `tests/gba-tests` is under its own MIT licence.
+version 3 or later (see `LICENSE`). `third_party/xvid` is Xvid's MPEG-4 decoder (GPL, version 2 or later). `tests/gba-tests` is under its own MIT licence.
 No GP32 firmware or games are included.
 
 The desktop app uses SDL3 (zlib licence) and miniz (MIT), downloaded when building.

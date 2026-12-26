@@ -1,0 +1,6 @@
+#!/bin/bash
+# stands in for makeinfo: the manuals aren't wanted, only their files
+[ "$1" = --version ] && { echo "makeinfo (GNU texinfo) 4.13"; exit 0; }
+o=; for a in "$@"; do [ "$p" = -o ] && o=$a; p=$a; l=$a; done
+[ -n "$o" ] || { o=$(basename "$l"); o=${o%.*}.info; }
+[ -d "$o" ] || touch "$o"

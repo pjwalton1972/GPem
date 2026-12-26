@@ -5,6 +5,7 @@
 #pragma once
 #include "arm9.h"
 #include "linux.h"
+#include "video.h"
 #include <array>
 #include <string>
 #include <vector>
@@ -88,6 +89,13 @@ public:
     void failed(const std::string& s) { problem_ = s; note(s); }
     void note(const std::string& s) { if (trace.size() < 1 << 20) trace += s + "\n"; }
 
+    // For video players
+    Video& video() { return video_; }
+    u16 display(u32 reg) { return io(reg); }
+    void display(u32 reg, u32 v) { io(reg) = static_cast<u16>(v); }
+    void videoAt(u16 high) { io(0x28A2) = io(0x28A6) = high; }
+    void framebufferMessage(bool second, u32 kind, u32 value);
+
     // The sound driver's buffer: 16-bit stereo at rate Hz, played as time passes.
     struct Sound { u32 rate = 44100, volume = 100; std::vector<int16_t> queue; size_t at = 0; u64 phase = 0; Time made = 0; int16_t left = 0, right = 0; };
     Sound sound;
@@ -129,7 +137,7 @@ private:
     void drawStill(int region, u32* line, u32 y);
     void blit();
     u32 fclk();
-    template <class S> void state(S& s);
+    template <class S> void state(S& s, int version = 4);
     bool sane() const; // whether a loaded state makes sense
 
     CodeWatch watch_; // before the CPUs
@@ -148,6 +156,7 @@ private:
     Arm9 cpu_;
     Second second_{*this};
     Linux linux_;
+    Video video_{*this};
 };
 
 } // namespace gpem

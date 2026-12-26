@@ -1,4 +1,4 @@
-build/
+/build/
 # Firmware and games never belong in this repository
 *.bin
 *.smc

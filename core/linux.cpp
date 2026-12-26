@@ -9,7 +9,7 @@
 
 namespace gpem {
 
-enum : s32 { E_NOENT = -2, E_SRCH = -3, E_INTR = -4, E_NOEXEC = -8, E_BADF = -9, E_CHILD = -10, E_AGAIN = -11, E_NOMEM = -12, E_FAULT = -14,
+enum : s32 { E_NOENT = -2, E_SRCH = -3, E_INTR = -4, E_IO = -5, E_NOEXEC = -8, E_BADF = -9, E_CHILD = -10, E_AGAIN = -11, E_NOMEM = -12, E_FAULT = -14,
     E_EXIST = -17, E_NODEV = -19, E_NOTDIR = -20, E_ISDIR = -21, E_INVAL = -22, E_NOTTY = -25, E_SPIPE = -29, E_PIPE = -32, E_RANGE = -34, E_NOSYS = -38, E_NOTEMPTY = -39 };
 static constexpr u64 US = 1000000; // picoseconds
 static constexpr u32 POOL_START = 0x00100000, POOL_END = 0x02000000, TABLES = 0x00010000;
@@ -32,9 +32,10 @@ void Linux::reset() {
     tableSlots_.clear();
     for (u32 a = POOL_END; a > POOL_START; a -= PAGE) frames_.push_back(a - PAGE);
     for (u32 a = POOL_START; a > TABLES; a -= 0x4000) tableSlots_.push_back(a - 0x4000);
-    if (root_) return; // the card stays in
+    terminals_.clear();
+    if (root_) { find("/dev/pts")->children.clear(); return; } // the card stays in
     root_ = newNode(Node::DIR, "/");
-    for (const char* d : {"/dev/input", "/dev/sound", "/dev/shm", "/dev/touchscreen", "/dev/vc", "/mnt/tmp", "/mnt/sd", "/mnt/nand", "/mnt/ext", "/proc/self", "/tmp", "/var/tmp", "/usr/gp2x", "/usr/lib", "/etc", "/bin", "/sbin", "/usr/bin", "/root"}) makeDir(d);
+    for (const char* d : {"/dev/input", "/dev/misc", "/dev/fb", "/dev/pts", "/dev/sound", "/dev/shm", "/dev/touchscreen", "/dev/vc", "/mnt/tmp", "/mnt/sd", "/mnt/nand", "/mnt/ext", "/proc/self", "/tmp", "/var/tmp", "/usr/gp2x", "/usr/lib", "/etc", "/bin", "/sbin", "/usr/bin", "/root"}) makeDir(d);
     makeDir("/gpem/soft"); // libraries: see useLibraries()
     makeDir("/gpem/hard");
     const NodePtr lib = newNode(Node::LINK, "lib");
@@ -42,8 +43,9 @@ void Linux::reset() {
     root_->children["lib"] = lib;
     static const struct { const char* path; Node::Kind kind; } devices[] = {
         {"/dev/null", Node::NUL}, {"/dev/zero", Node::ZERO}, {"/dev/tty", Node::TTY}, {"/dev/console", Node::TTY}, {"/dev/tty0", Node::TTY}, {"/dev/vc/0", Node::TTY}, {"/dev/mem", Node::MEM},
-        {"/dev/fb0", Node::FB}, {"/dev/fb1", Node::FB1}, {"/dev/GPIO", Node::GPIO}, {"/dev/dsp", Node::DSP}, {"/dev/sound/dsp", Node::DSP}, {"/dev/mixer", Node::MIXER},
-        {"/dev/sound/mixer", Node::MIXER}, {"/dev/random", Node::RANDOM}, {"/dev/urandom", Node::RANDOM}, {"/dev/batt", Node::OTHER}, {"/dev/mmuhack", Node::MMUHACK}, {"/dev/touchscreen/wm97xx", Node::TOUCH}};
+        {"/dev/fb0", Node::FB}, {"/dev/fb1", Node::FB1}, {"/dev/fb/0", Node::FB}, {"/dev/fb/1", Node::FB1}, {"/dev/GPIO", Node::GPIO}, {"/dev/dsp", Node::DSP}, {"/dev/sound/dsp", Node::DSP}, {"/dev/mixer", Node::MIXER},
+        {"/dev/sound/mixer", Node::MIXER}, {"/dev/random", Node::RANDOM}, {"/dev/urandom", Node::RANDOM}, {"/dev/batt", Node::OTHER}, {"/dev/mmuhack", Node::MMUHACK}, {"/dev/touchscreen/wm97xx", Node::TOUCH},
+        {"/dev/dualcpu", Node::CODEC}, {"/dev/misc/dualcpu", Node::CODEC}, {"/dev/vpp", Node::SCALER}, {"/dev/misc/vpp", Node::SCALER}, {"/dev/ptmx", Node::PTMX}, {"/dev/rtc", Node::RTC}, {"/dev/misc/rtc", Node::RTC}};
     for (const auto& d : devices) addFile(d.path, std::vector<u8>{})->kind = d.kind;
     auto text = [&](const char* p, const char* s) { addFile(p, std::vector<u8>(s, s + std::strlen(s))); };
     text("/proc/cpuinfo", "Processor\t: ARM920Tid(wb) rev 0 (v4l)\nBogoMIPS\t: 99.73\nFeatures\t: swp half thumb \n\nHardware\t: MagicEye-MDK\n");
@@ -53,7 +55,9 @@ void Linux::reset() {
     text("/bin/sh", ""); // the shell is GPem's own: see shell.cpp
     text("/usr/gp2x/version", "2.0.0\n");
     text("/etc/passwd", "root:x:0:0:root:/root:/bin/sh\n");
-    text("/etc/group", "root:x:0:\n");
+    text("/etc/group", "root:x:0:\ntty:x:5:\n");
+    text("/etc/nsswitch.conf", "passwd: files\ngroup: files\nhosts: files\n");
+    text("/etc/shells", "/bin/sh\n");
     text("/etc/pointercal", Gp2x::TOUCH_CALIBRATION);
     text("/etc/ts.conf", "module_raw ucb1x00\nmodule pthres pmin=1\nmodule variance delta=30\nmodule dejitter delta=100\nmodule linear\n");
 }
@@ -359,11 +363,12 @@ NodePtr Linux::addFile(const std::string& path, std::vector<u8> data) {
     makeDir(path.substr(0, s))->children[n->name] = n;
     return n;
 }
-NodePtr Linux::addFile(const std::string& path, size_t size, std::function<std::vector<u8>()> load, bool original) {
+NodePtr Linux::addFile(const std::string& path, size_t size, std::function<std::vector<u8>()> load, bool original, Node::Part part) {
     NodePtr n = addFile(path, std::vector<u8>{});
     n->size = size;
-    if (original) { originals_[path] = {size, load}; n->origin = path; }
+    if (original) { originals_[path] = {size, load, part}; n->origin = path; }
     n->load = std::move(load);
+    n->part = std::move(part);
     return n;
 }
 
@@ -426,10 +431,12 @@ s32 Linux::openFile(const std::string& path, u32 flags) {
     f->node = n;
     f->flags = flags;
     f->path = path;
+    if (n->kind == Node::PTMX || n->kind == Node::PTS || (n->kind == Node::TTY && on_->tty)) { openTerminal(*f, flags); if (!f->tty) return E_IO; }
     return addFd(f);
 }
 
 s32 Linux::readFile(Open& f, u32 va, u32 n) {
+    if (f.tty) return readTerminal(f, va, n);
     if (f.pipe) {
         if (f.pipe->data.empty()) return f.pipe->writers == 0 ? 0 : f.flags & 0x800 ? E_AGAIN : block();
         n = std::min<u32>(n, static_cast<u32>(f.pipe->data.size()));
@@ -440,6 +447,15 @@ s32 Linux::readFile(Open& f, u32 va, u32 n) {
     }
     switch (f.node->kind) {
         case Node::FILE: {
+            if (f.node->load && f.node->part) {
+                if (f.at >= f.node->size) return 0;
+                std::vector<u8> b(static_cast<size_t>(std::min<u64>({n, f.node->size - f.at, 1u << 20})));
+                b.resize(f.node->part(f.at, b.data(), b.size()));
+                if (!put(va, b.data(), b.size())) return E_FAULT;
+                f.at += b.size();
+                m_.cpu().spend(b.size() / 8);
+                return static_cast<s32>(b.size());
+            }
             const std::vector<u8>& d = f.node->bytes();
             if (f.at >= d.size()) return 0;
             n = static_cast<u32>(std::min<u64>(n, d.size() - f.at));
@@ -450,6 +466,11 @@ s32 Linux::readFile(Open& f, u32 va, u32 n) {
         }
         case Node::DIR: return E_ISDIR;
         case Node::GPIO: { const u32 b = m_.buttonBits(); n = std::min(n, 4u); return put(va, &b, n) ? static_cast<s32>(n) : E_FAULT; }
+        case Node::CODEC: {
+            if (m_.now() < m_.video().replyAt()) return block(m_.video().replyAt());
+            const std::vector<u8> r = m_.video().takeReply();
+            return put(va, r.data(), std::min<size_t>(r.size(), n)) ? 1 : E_FAULT; // that's what the driver says
+        }
         case Node::TOUCH: { const auto s = m_.touchSample(); return put(va, s.data(), 8) ? 8 : E_FAULT; } // one at a time, whatever's asked for
         case Node::MEM: case Node::FB: case Node::FB1: {
             const u64 pa = f.at + (f.node->kind == Node::FB ? Gp2x::FRAMEBUFFER : f.node->kind == Node::FB1 ? Gp2x::FRAMEBUFFER1 : 0);
@@ -468,6 +489,7 @@ s32 Linux::readFile(Open& f, u32 va, u32 n) {
 
 s32 Linux::writeFile(Open& f, u32 va, u32 n) {
     if (n > 32u << 20) return E_INVAL;
+    if (f.tty) return writeTerminal(f, va, n);
     if (f.pipe) {
         if (!f.pipe->readers) { kill(*on_, SIG_PIPE); return E_PIPE; }
         if (f.pipe->data.size() + n > 65536 && !f.pipe->data.empty()) return f.flags & 0x800 ? E_AGAIN : block();
@@ -534,6 +556,7 @@ s32 Linux::writeFile(Open& f, u32 va, u32 n) {
 
 s32 Linux::control(Open& f, u32 cmd, u32 arg) {
     if (f.pipe) return E_NOTTY;
+    if (f.tty) return controlTerminal(f, cmd, arg);
     switch (f.node->kind) {
         case Node::DSP: {
             const u32 v = arg ? get32(arg) : 0;
@@ -593,7 +616,35 @@ s32 Linux::control(Open& f, u32 cmd, u32 arg) {
                 u32 b[40] = {320, 240, 320, 240, 0, 0, 16, 0, 11, 5, 0, 5, 6, 0, 0, 5, 0, 0, 0, 0, 0, 0, ~0u, ~0u};
                 return put(arg, b, sizeof b) ? 0 : E_FAULT;
             }
+            if (cmd == 0x4619) { // its own messages: a kind, a length, and more
+                u16 b[3] = {};
+                if (!get(arg, b, sizeof b)) return E_FAULT;
+                if (b[0] == 2) { const u16 whole[] = {0, 0, Gp2x::WIDTH, Gp2x::HEIGHT}; return put(arg + (eabi_ ? 6 : 8), whole, sizeof whole) ? 0 : E_FAULT; }
+                m_.framebufferMessage(f.node->kind == Node::FB1, b[0], b[2] & 0xFF);
+                return 0; // not on a television, for one
+            }
             return cmd >> 8 == 0x46 ? 0 : E_INVAL;
+        case Node::CODEC: case Node::SCALER: {
+            const bool codec = f.node->kind == Node::CODEC;
+            std::vector<u8> in(codec ? Video::decoderSize(cmd) : Video::outputSize(cmd)), out;
+            if (!in.empty() && !get(arg, in.data(), in.size())) return E_FAULT;
+            const s32 r = codec ? m_.video().decoder(cmd, in) : m_.video().output(cmd, arg, in, out);
+            if (codec) wakeAll();
+            return !out.empty() && !put(arg, out.data(), out.size()) ? E_FAULT : r;
+        }
+        case Node::RTC: {
+            const u64 ms = m_.now() / (1000 * US);
+            const s64 t = epoch_ + static_cast<s64>(ms / 1000);
+            if ((cmd & 0xFFFF) == 0x7013) { const u32 b[2] = {static_cast<u32>(t), static_cast<u32>(ms % 1000 * 1024 / 1000)}; return put(arg, b, 8) ? 0 : E_FAULT; }
+            if ((cmd & 0xFFFF) == 0x7009) { // as a struct tm
+                s64 d = t / 86400, z = d + 719468;
+                const u32 s = static_cast<u32>(t % 86400), era = static_cast<u32>(z / 146097), doe = static_cast<u32>(z % 146097), yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+                const u32 doy = doe - (365 * yoe + yoe / 4 - yoe / 100), mp = (5 * doy + 2) / 153, month = mp < 10 ? mp + 2 : mp - 10;
+                const u32 b[9] = {s % 60, s / 60 % 60, s / 3600, doy - (153 * mp + 2) / 5 + 1, month, yoe + era * 400 + (month < 2) - 1900, static_cast<u32>((d + 4) % 7), 0, 0};
+                return put(arg, b, sizeof b) ? 0 : E_FAULT;
+            }
+            return 0;
+        }
         case Node::OTHER: return 0;
         case Node::TTY:
             if (cmd == 0x5401) { const u8 b[36] = {0, 5, 0, 0, 5, 0, 0, 0, 0xB2, 0, 0, 0, 0x3B, 0x8A}; return put(arg, b, sizeof b) ? 0 : E_FAULT; }
@@ -610,7 +661,7 @@ s32 Linux::control(Open& f, u32 cmd, u32 arg) {
 
 s32 Linux::stat(const Node& n, u32 va, bool big) {
     const u32 mode = n.kind == Node::DIR ? 040755 : n.kind == Node::FILE ? 0100755 : n.kind == Node::LINK ? 0120777 : 020666;
-    const u32 size = n.kind == Node::FILE ? static_cast<u32>(n.length()) : 0, rdev = n.kind > Node::LINK ? 0x100 + n.kind : 0;
+    const u32 size = n.kind == Node::FILE ? static_cast<u32>(n.length()) : 0, rdev = n.kind == Node::PTS ? 0x8800 + static_cast<u32>(std::atoi(n.name.c_str())) : n.kind == Node::PTMX ? 0x502 : n.kind > Node::LINK ? 0x100 + n.kind : 0; // C libraries check a terminal's
     u8 b[104] = {};
     if (!big) {
         b[0] = 1;
@@ -655,6 +706,7 @@ bool Linux::ready(int fd, bool write) {
     const auto f = file(fd);
     if (!f) return true;
     if (f->pipe) return write ? f->pipe->data.size() < 65536 : !f->pipe->data.empty() || !f->pipe->writers;
+    if (const Terminal* y = f->tty.get()) return write ? y->out.size() < 65536 : f->writeEnd ? !y->out.empty() || (y->used && !y->slaves) : !y->in.empty() || y->ended || !y->masters;
     if (f->node->kind == Node::DSP) {
         m_.playUntilNow();
         const u32 frame = ((f->at & 1) + 1) * ((f->at >> 1 & 1) + 1), size = static_cast<u32>(f->at >> 8 & 0xFFFFFF);
@@ -777,7 +829,11 @@ bool Linux::load(Task& t, const std::string& path, std::vector<std::string> args
     if (isShell(path) && (!n || !n->length())) { // sh -c "commands", or sh file
         if (args.size() > 2 && args[1] == "-c") { const std::string text = args[2]; args.erase(args.begin() + (args.size() > 3 ? 0 : 1), args.begin() + 3); return becomeShell(t, text, args, env); }
         while (args.size() > 1 && args[1][0] == '-') args.erase(args.begin() + 1);
-        if (args.size() < 2) return becomeShell(t, "", args, env);
+        if (args.size() < 2) {
+            if (!becomeShell(t, "", args, env)) return false;
+            if (const auto f = t.files->find(0); f != t.files->end() && f->second->tty) t.shell->interactive = true;
+            return true;
+        }
         args.erase(args.begin());
         n = lookup(*t.cwd, args[0]);
         if (!n || n->kind != Node::FILE) return becomeShell(t, "echo \"sh: can't open $0\"; exit 127", args, env);
@@ -908,6 +964,7 @@ void Linux::exit(Task& t, int status) {
         if (!name.empty() && name.size() < 64) m_.failed("It needs " + name + ", which GPem doesn't have");
     }
     t.files.reset();
+    t.tty.reset();
     if (on_ == &t) { on_ = nullptr; m_.cpu().stop(); }
     releaseMemory(t.mem);
     for (auto& c : tasks_) if (c->parent == t.pid) { c->parent = 1; }
@@ -1024,6 +1081,7 @@ Linux::Time Linux::sleepUntil(Time length) const {
 }
 
 bool Linux::schedule(Time& until) {
+    if (!terminals_.empty()) clearTerminals();
     // Nobody waits for these any more.
     std::erase_if(tasks_, [&](const auto& t) { return t->zombie && t->parent == 1 && t->pid != main_; });
     for (size_t i = 0; i < tasks_.size(); i++) { // shells first: what they start is then ready to go
@@ -1143,7 +1201,7 @@ s32 Linux::system(u32 n, u32* a) {
         case 19: case 140: {
             const auto f = open(a[0]);
             if (!f) return E_BADF;
-            if (f->pipe || f->node->kind == Node::DSP || f->node->kind == Node::TTY) return E_SPIPE;
+            if (f->pipe || f->tty || f->node->kind == Node::DSP || f->node->kind == Node::TTY) return E_SPIPE;
             const s64 off = n == 19 ? static_cast<s32>(a[1]) : static_cast<s64>(static_cast<u64>(a[1]) << 32 | a[2]);
             const u32 whence = n == 19 ? a[2] : a[4];
             const s64 to = off + (whence == 1 ? static_cast<s64>(f->at) : whence == 2 ? static_cast<s64>(f->node->length()) : 0);
@@ -1154,7 +1212,8 @@ s32 Linux::system(u32 n, u32* a) {
         }
         case 20: case 224: return on_->pid;
         case 64: return on_->parent;
-        case 65: case 57: case 66: case 147: case 132: return on_->pid == 0 ? 0 : 100;
+        case 65: case 57: case 147: case 132: return on_->pid == 0 ? 0 : 100;
+        case 66: on_->tty = nullptr; return on_->pid;
         case 24: case 47: case 49: case 50: case 199: case 200: case 201: case 202: case 23: case 46: return 0;
         case 33: return lookup(*on_->cwd, string(a[0])) ? 0 : E_NOENT;
         case 34: case 36: case 118: case 144: case 148: case 143: case 97: case 96: case 15: case 94: case 30: case 21: case 22: case 52: case 212: case 207: case 182: case 70: case 71: case 164: case 170: case 203: case 204: case 208: case 210: return 0; // whose it is: all root's
@@ -1270,6 +1329,7 @@ s32 Linux::system(u32 n, u32* a) {
             std::string t;
             if (p == "/proc/self/exe") t = on_->name[0] == '/' ? on_->name : *on_->cwd + "/" + on_->name;
             else if (p == "/proc/self/cwd") t = *on_->cwd;
+            else if (p.rfind("/proc/self/fd/", 0) == 0) { const auto f = file(std::atoi(p.c_str() + 14)); if (!f) return E_NOENT; t = f->tty && !f->writeEnd ? "/dev/pts/" + std::to_string(f->tty->number) : f->path; }
             else { const NodePtr l = lookup(*on_->cwd, p, false); if (!l) return E_NOENT; if (l->kind != Node::LINK) return E_INVAL; t = l->target; }
             const u32 k = std::min(a[2], static_cast<u32>(t.size()));
             return put(a[1], t.data(), k) ? static_cast<s32>(k) : E_FAULT;
@@ -1328,7 +1388,7 @@ s32 Linux::system(u32 n, u32* a) {
             f->toWrite().resize(size);
             return 0;
         }
-        case 99: case 100: case 266: { u32 b[16] = {0x4D44, 4096, 65536, 32768, 32768, 0, 0, 0, 0, 255}; return put(a[n == 266 ? 2 : 1], b, 64) ? 0 : E_FAULT; }
+        case 99: case 100: case 266: { u32 b[16] = {n != 100 && string(a[0]).rfind("/dev/pts", 0) == 0 ? 0x1CD1u : 0x4D44u, 4096, 65536, 32768, 32768, 0, 0, 0, 0, 255}; return put(a[n == 266 ? 2 : 1], b, 64) ? 0 : E_FAULT; }
         case 106: case 107: case 195: case 196: {
             const NodePtr f = lookup(*on_->cwd, string(a[0]), n == 106 || n == 195);
             return f ? stat(*f, a[1], n >= 195) : E_NOENT;

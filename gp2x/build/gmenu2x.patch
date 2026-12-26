@@ -1,0 +1,242 @@
+diff -ru a/src/fonthelper.cpp b/src/fonthelper.cpp
+--- a/src/fonthelper.cpp	2026-12-25 23:35:34.044749194 +0000
++++ b/src/fonthelper.cpp	2026-12-25 23:35:34.075377579 +0000
+@@ -17,23 +17,16 @@
+ 		ERROR("TTF_OpenFont %s: %s", font.c_str(), TTF_GetError());
+ 		exit(2);
+ 	}
+-	fontOutline = TTF_OpenFont(font.c_str(), size);
+-	if (!fontOutline) {
+-		ERROR("TTF_OpenFont %s: %s", font.c_str(), TTF_GetError());
+-		exit(2);
+-	}
+-	TTF_SetFontHinting(this->font, TTF_HINTING_NORMAL);
+-	TTF_SetFontHinting(fontOutline, TTF_HINTING_NORMAL);
+-	TTF_SetFontOutline(fontOutline, 1);
+ 	height = 0;
+ 	// Get maximum line height with a sample text
+-	TTF_SizeUTF8(fontOutline, "AZ|¹0987654321", NULL, &height);
++	// GPem: outlines are drawn below, as older SDL_ttfs can't
++	TTF_SizeUTF8(this->font, "AZ|¹0987654321", NULL, &height);
++	height += 2;
+ 	halfHeight = height/2;
+ }
+ 
+ FontHelper::~FontHelper() {
+ 	TTF_CloseFont(font);
+-	TTF_CloseFont(fontOutline);
+ }
+ 
+ bool FontHelper::utf8Code(unsigned char c) {
+@@ -53,29 +46,36 @@
+ void FontHelper::write(SDL_Surface *s, const string &text, int x, int y) {
+ 	if (text.empty()) return;
+ 
+-	Surface bg;
+-	bg.raw = TTF_RenderUTF8_Blended(fontOutline, text.c_str(), rgbatosdl(outlineColor));
+-
+ 	Surface fg;
+ 	fg.raw = TTF_RenderUTF8_Blended(font, text.c_str(), rgbatosdl(textColor));
++	if (!fg.raw) return;
++	const int w = fg.raw->w, h = fg.raw->h;
++	const SDL_PixelFormat *f = fg.raw->format;
++	Surface bg;
++	bg.raw = SDL_CreateRGBSurface(SDL_SWSURFACE|SDL_SRCALPHA, w+2, h+2, 32, f->Rmask, f->Gmask, f->Bmask, f->Amask);
++	if (!bg.raw) return;
+ 
+-	// Modify alpha channel of outline and text and merge them in the process
+-	RGBAColor fgcol, bgcol;
+-	for (int iy=0; iy<bg.raw->h; iy++)
+-		for (int ix=0; ix<bg.raw->w; ix++) {
+-			bgcol = bg.pixelColor(ix, iy);
+-			if (bgcol.a != 0) {
+-				bgcol.a = bgcol.a * outlineColor.a / 255;
+-			}
+-			if (ix > 0 && ix-1 < fg.raw->w && iy > 0 && iy-1 < fg.raw->h) {
+-				fgcol = fg.pixelColor(ix-1, iy-1);
+-				if (fgcol.a > 50) {
+-					bgcol = fgcol;
+-					bgcol.a = bgcol.a * textColor.a / 255;
++	// The text, over a copy of itself in the outline's colour that's a pixel bigger all round
++	const Uint32 textRGB = SDL_MapRGBA(fg.raw->format, textColor.r, textColor.g, textColor.b, 0);
++	const Uint32 lineRGB = SDL_MapRGBA(fg.raw->format, outlineColor.r, outlineColor.g, outlineColor.b, 0);
++	for (int iy=0; iy<h+2; iy++) {
++		Uint32 *to = (Uint32*)((Uint8*)bg.raw->pixels + iy*bg.raw->pitch);
++		for (int ix=0; ix<w+2; ix++) {
++			Uint32 around = 0, here = 0;
++			for (int sy=max(iy-2,0); sy<=min(iy,h-1); sy++) {
++				const Uint32 *from = (const Uint32*)((const Uint8*)fg.raw->pixels + sy*fg.raw->pitch);
++				for (int sx=max(ix-2,0); sx<=min(ix,w-1); sx++) {
++					const Uint32 a = (from[sx] & f->Amask) >> f->Ashift;
++					if (a > around) around = a;
++					if (sx==ix-1 && sy==iy-1) here = a;
+ 				}
+ 			}
+-			bg.putPixel(ix, iy, bgcol);
++			if (here > 50)
++				to[ix] = textRGB | (here * textColor.a / 255) << f->Ashift;
++			else
++				to[ix] = lineRGB | (around * outlineColor.a / 255) << f->Ashift;
+ 		}
++	}
+ 
+ 	bg.blit(s, x,y);
+ }
+@@ -138,8 +138,8 @@
+ 
+ uint FontHelper::getLineWidth(const string& text) {
+ 	int width = 0;
+-	TTF_SizeUTF8(fontOutline, text.c_str(), &width, NULL);
+-	return width;
++	TTF_SizeUTF8(font, text.c_str(), &width, NULL);
++	return width+2;
+ }
+ uint FontHelper::getTextWidth(const string& text) {
+ 	if (text.find("\n",0)!=string::npos) {
+diff -ru a/src/fonthelper.h b/src/fonthelper.h
+--- a/src/fonthelper.h	2026-12-25 23:35:34.044758632 +0000
++++ b/src/fonthelper.h	2026-12-25 23:35:34.075449644 +0000
+@@ -1,59 +1,59 @@
+-#ifndef FONTHELPER_H
+-#define FONTHELPER_H
+-
+-#include "surface.h"
+-
+-#include <string>
+-#include <vector>
+-#include <SDL_ttf.h>
+-
+-#ifdef _WIN32
+-    typedef unsigned int uint;
+-#endif
+-using std::vector;
+-using std::string;
+-
+-enum FHHAlign {
+-	HAlignLeft,
+-	HAlignRight,
+-	HAlignCenter
+-};
+-
+-enum FHVAlign {
+-	VAlignTop,
+-	VAlignBottom,
+-	VAlignMiddle
+-};
+-
+-class Surface;
+-
+-class FontHelper {
+-private:
+-
+-	int height, halfHeight;
+-	TTF_Font *font, *fontOutline;
+-	RGBAColor textColor, outlineColor;
+-
+-public:
+-	FontHelper(const string &font, int size, RGBAColor textColor = (RGBAColor){255,255,255}, RGBAColor outlineColor = (RGBAColor){5,5,5});
+-	~FontHelper();
+-
+-	bool utf8Code(unsigned char c);
+-
+-	void write(SDL_Surface *s, const string &text, int x, int y);
+-	void write(SDL_Surface* surface, const string& text, int x, int y, const unsigned short halign, const unsigned short valign = 0);
+-	void write(SDL_Surface* surface, vector<string> *text, int x, int y, const unsigned short halign=0, const unsigned short valign = 0);
+-	void write(Surface* surface, const string& text, int x, int y, const unsigned short halign=0, const unsigned short valign = 0);
+-
+-	uint getLineWidth(const string& text);
+-	uint getTextWidth(const string& text);
+-	uint getTextWidth(vector<string> *text);
+-	
+-	uint getHeight() { return height; };
+-	uint getHalfHeight() { return halfHeight; };
+-	
+-	FontHelper *setColor(RGBAColor color);
+-	FontHelper *setOutlineColor(RGBAColor color);
+-};
+-
+-#endif /* FONTHELPER_H */
++#ifndef FONTHELPER_H
++#define FONTHELPER_H
++
++#include "surface.h"
++
++#include <string>
++#include <vector>
++#include <SDL_ttf.h>
++
++#ifdef _WIN32
++    typedef unsigned int uint;
++#endif
++using std::vector;
++using std::string;
++
++enum FHHAlign {
++	HAlignLeft,
++	HAlignRight,
++	HAlignCenter
++};
++
++enum FHVAlign {
++	VAlignTop,
++	VAlignBottom,
++	VAlignMiddle
++};
++
++class Surface;
++
++class FontHelper {
++private:
++
++	int height, halfHeight;
++	TTF_Font *font;
++	RGBAColor textColor, outlineColor;
++
++public:
++	FontHelper(const string &font, int size, RGBAColor textColor = (RGBAColor){255,255,255}, RGBAColor outlineColor = (RGBAColor){5,5,5});
++	~FontHelper();
++
++	bool utf8Code(unsigned char c);
++
++	void write(SDL_Surface *s, const string &text, int x, int y);
++	void write(SDL_Surface* surface, const string& text, int x, int y, const unsigned short halign, const unsigned short valign = 0);
++	void write(SDL_Surface* surface, vector<string> *text, int x, int y, const unsigned short halign=0, const unsigned short valign = 0);
++	void write(Surface* surface, const string& text, int x, int y, const unsigned short halign=0, const unsigned short valign = 0);
++
++	uint getLineWidth(const string& text);
++	uint getTextWidth(const string& text);
++	uint getTextWidth(vector<string> *text);
++	
++	uint getHeight() { return height; };
++	uint getHalfHeight() { return halfHeight; };
++	
++	FontHelper *setColor(RGBAColor color);
++	FontHelper *setOutlineColor(RGBAColor color);
++};
++
++#endif /* FONTHELPER_H */
+diff -ru a/src/gmenu2x.cpp b/src/gmenu2x.cpp
+--- a/src/gmenu2x.cpp	2026-12-25 23:35:34.044768895 +0000
++++ b/src/gmenu2x.cpp	2026-12-25 23:41:25.385061100 +0000
+@@ -301,7 +301,7 @@
+ 	{
+ 		//I'm forced to use SW surfaces since with HW there are issuse with changing the clock frequency
+ 		SDL_Surface *dbl = SDL_SetVideoMode(resX, resY, confInt["videoBpp"], SDL_SWSURFACE);
+-		s->enableVirtualDoubleBuffer(dbl);
++		s->enableVirtualDoubleBuffer(dbl, false); // GPem: older SDL_gfxs spoil the alpha of what they draw on
+ 		SDL_ShowCursor(0);
+ 	}
+ #else
+@@ -451,11 +451,7 @@
+ 			menu->addActionLink(i,tr["Skin"],MakeDelegate(this,&GMenu2X::skinMenu),tr["Configure skin"],"skin:icons/skin.png");
+ 			menu->addActionLink(i,tr["Wallpaper"],MakeDelegate(this,&GMenu2X::changeWallpaper),tr["Change GMenu2X wallpaper"],"skin:icons/wallpaper.png");
+ #ifdef TARGET_GP2X
+-			menu->addActionLink(i,"TV",MakeDelegate(this,&GMenu2X::toggleTvOut),tr["Activate/deactivate tv-out"],"skin:icons/tv.png");
+-			menu->addActionLink(i,"USB Sd",MakeDelegate(this,&GMenu2X::activateSdUsb),tr["Activate Usb on SD"],"skin:icons/usb.png");
+-			if (fwType=="gph" && !f200)
+-				menu->addActionLink(i,"USB Nand",MakeDelegate(this,&GMenu2X::activateNandUsb),tr["Activate Usb on Nand"],"skin:icons/usb.png");
+-			//menu->addActionLink(i,"USB Root",MakeDelegate(this,&GMenu2X::activateRootUsb),tr["Activate Usb on the root of the Gp2x Filesystem"],"skin:icons/usb.png");
++			// GPem: it has no TV socket or USB
+ #endif
+ 			if (fileExists(path+"log.txt"))
+ 				menu->addActionLink(i,tr["Log Viewer"],MakeDelegate(this,&GMenu2X::viewLog),tr["Displays last launched program's output"],"skin:icons/ebook.png");
