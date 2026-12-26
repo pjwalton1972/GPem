@@ -67,6 +67,15 @@ std::string addProgram(Gp2x& g, const fs::path& program, const std::string& entr
 void addSaves(Gp2x& g, const Places& places) { for (const Place& p : places) addFolder(g, p.saves, p.at, false, p.saves / ".card"); }
 void addLibraries(Gp2x& g, const fs::path& folder) { addFolder(g, folder, "/gpem/", true); }
 
+void addInstruments(Gp2x& g, const fs::path& folder) {
+    static const std::string home = "/usr/local/lib/timidity";
+    addFolder(g, folder, home + "/", true);
+    // The places that programs look
+    g.os().addLink("/etc/timidity.cfg", home + "/timidity.cfg");
+    g.os().addLink("/etc/timidity", home);
+    g.os().addLink("/mnt/sd/timidity", home);
+}
+
 void addFolder(Gp2x& g, const fs::path& folder, const std::string& at, bool original, const fs::path& except, bool deep) {
     std::error_code ec;
     int count = 0;

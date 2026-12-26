@@ -71,6 +71,7 @@ struct Engine {
     std::unique_ptr<Gp32> gp = std::make_unique<Gp32>();
     std::unique_ptr<Gp2x> x2;                 // the GP2X, while one of its programs is in
     Places x2Places;
+    std::string instruments;                  // for the GP2X's music
     bool recompile = true;                    // where it can
     std::mutex machine;                       // guards gp, x2, original and the paths
     std::string cardPath, eepromPath;
@@ -331,6 +332,7 @@ JNI(jboolean, reset)(JNIEnv*, jobject, jint firmware, jint y, jint mo, jint d, j
 
 namespace {
 bool begin(Engine& e, std::unique_ptr<Gp2x> g, const std::string& program, Places places) {
+    addInstruments(*g, e.instruments);
     g->setTime(localTime());
     const bool ok = g->start(program);
     std::lock_guard<std::mutex> l(e.machine);
@@ -343,6 +345,7 @@ std::unique_ptr<Gp2x> newGp2x(Engine& e, const std::string& libraries) {
     auto g = std::make_unique<Gp2x>();
     if (!e.recompile) g->useRecompiler(false);
     addLibraries(*g, libraries);
+    e.instruments = (std::filesystem::path(libraries).parent_path() / "gp2xtimidity").string();
     return g;
 }
 std::string plain(std::string s) { for (char& c : s) if (static_cast<unsigned char>(c) >= 127) c = '?'; return s; }

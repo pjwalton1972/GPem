@@ -42,6 +42,9 @@ menus such as GMenu2X can start other programs. Ports of commercial games need t
 `duke3d.grp` or `hexen.wad`: if a program stops because it couldn't find something, GPem says what it was looking for and where to
 put it: a file in its place in the `gp2x` folder appears beside the program, even if the program is in a zip.
 
+Games that play MIDI music, such as Duke Nukem 3D and Doom, have instruments to play it with. The menu starts the 3D ones at
+266 MHz, as their owners tended to; its Edit option changes that.
+
 This is new. Working: programs on their own and with shared libraries (GPem has its own builds of SDL and the rest: see
 `gp2x`), threads, sound, the frame buffer, the second processor (ARM940T), video layers, basic 2D graphics hardware,
 the touchscreen, shell scripts, cramfs disc images and save states. A state holds what the program has changed, but not its own files: keep those as they are.

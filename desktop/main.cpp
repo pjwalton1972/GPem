@@ -149,6 +149,7 @@ struct App {
         if (!recompile) x2->useRecompiler(false);
         if (!base().empty()) addLibraries(*x2, base() / "lib");
         x2Program = add(*x2, x2Places);
+        if (!base().empty()) addInstruments(*x2, base() / "share" / "timidity");
         cardName = name;
         help = false;
         title();

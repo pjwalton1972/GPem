@@ -47,6 +47,7 @@ public:
     // `original`: it's part of the program, so a save state needn't hold it.
     NodePtr addFile(const std::string& path, size_t size, std::function<std::vector<u8>()> load, bool original);
     void addFolder(const std::string& path) { makeDir(path); }
+    void addLink(const std::string& path, const std::string& target); // unless there's something there
     NodePtr find(const std::string& path) { return lookup("/", path); }
     void forEachFile(const std::string& dir, const std::function<void(const std::string&, Node&)>& f);
 

@@ -37,3 +37,14 @@ after the libraries:
     WORK=/path/to/build gp2x/build/gmenu2x.sh /path/to/gmenu2x
 
 Its source is on the `gp2x-libs-source` branch as well.
+
+# The instruments
+
+`share/timidity` has the General MIDI instruments that games play their music with: SDL_mixer's Timidity looks for them in
+`/etc/timidity.cfg`, `/usr/local/lib/timidity` or `/mnt/sd/timidity`, and GPem puts them there unless the card has its own.
+They were made from TimGM6mb, a SoundFont by Tim Brechbill (GPL, version 2: `licences/timgm6mb.txt`), by
+`build/instruments.py`, which is also how to make them again, from this or another font:
+
+    python3 gp2x/build/instruments.py TimGM6mb.sf2 gp2x/share/timidity
+
+The font as it came is in Debian's `timgm6mb-soundfont` package, and on the `gp2x-libs-source` branch.

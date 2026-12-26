@@ -65,6 +65,8 @@ set_tests_properties(gp2x-state-menu PROPERTIES ENVIRONMENT "GPEM_LIBS=${CMAKE_S
 add_test(NAME gp2x-state-dual COMMAND state2x_test ${CMAKE_SOURCE_DIR}/tests/testrom2x dual-test.gpe 60 300)
 set_tests_properties(gp2x-state gp2x-state-dual PROPERTIES ENVIRONMENT "GPEM_LIBS=${CMAKE_SOURCE_DIR}/gp2x/lib")
 foreach(kind soft hard)
+  add_test(NAME gp2x-music-${kind} COMMAND headless2x ${CMAKE_SOURCE_DIR}/tests/testrom2x music-${kind}.gpe ${CMAKE_BINARY_DIR}/shotmusic-${kind} 200:shot)
+  set_tests_properties(gp2x-music-${kind} PROPERTIES PASS_REGULAR_EXPRESSION "running.*peak [1-9][0-9][0-9][0-9].*playing" ENVIRONMENT "GPEM_LIBS=${CMAKE_SOURCE_DIR}/gp2x/lib;GPEM_INSTRUMENTS=${CMAKE_SOURCE_DIR}/gp2x/share/timidity")
   add_test(NAME gp2x-libs-${kind} COMMAND headless2x ${CMAKE_SOURCE_DIR}/tests/testrom2x libs-${kind}.gpe ${CMAKE_BINARY_DIR}/shotlibs-${kind} 120:shot)
   set_tests_properties(gp2x-libs-${kind} PROPERTIES PASS_REGULAR_EXPRESSION "running.*all checks passed" ENVIRONMENT "GPEM_LIBS=${CMAKE_SOURCE_DIR}/gp2x/lib")
 endforeach()

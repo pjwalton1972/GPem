@@ -26,6 +26,7 @@ int main(int argc, char** argv) {
     else program = addProgram(*g, root / argv[2], "", saves, places);
     if (const char* libs = std::getenv("GPEM_LIBS")) addLibraries(*g, libs);
     else if (fs::exists("gp2x/lib")) addLibraries(*g, "gp2x/lib");
+    if (const fs::path i = std::getenv("GPEM_INSTRUMENTS") ? std::getenv("GPEM_INSTRUMENTS") : "gp2x/share/timidity"; fs::exists(i)) addInstruments(*g, i);
     static const std::map<std::string, u32> names = {{"UP",1},{"LEFT",2},{"DOWN",4},{"RIGHT",8},{"START",16},{"SELECT",32},{"L",64},{"R",128},{"A",256},{"B",512},{"X",1024},{"Y",2048},{"STICK",0x4000}};
     std::multimap<int, u32> down;
     std::set<int> shots;

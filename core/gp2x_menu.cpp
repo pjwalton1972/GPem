@@ -169,10 +169,21 @@ Places addMenu(Gp2x& g, const fs::path& menu, const fs::path& saves, const std::
     const std::string before = seen;
     for (const char* s : {TOOLS, EMULATORS, GAMES, "settings"}) g.os().addFolder(home + "sections/" + s);
     std::sort(on.begin(), on.end(), [](const Program& a, const Program& b) { return a.at.size() != b.at.size() ? a.at.size() < b.at.size() : a.at < b.at; });
+    // The 3D games were slow going at 200 MHz, the more so with music, and this is what people did
+    // about it. Links that have a speed set keep it.
+    static const std::set<std::string> heavy = {"duke3d", "quake", "prboom", "hexen2x", "hexen2x_wad1.0", "rott", "rottshare"};
     std::set<std::pair<std::string, u64>> had; // the same program twice over, say in its zip and out of it
     for (const Program& p : on) {
         const std::string file = lower(stem(nameOf(p.at)));
-        if (!had.insert({file, p.size}).second || ("\n" + seen).find("\n" + p.at + "\n") != std::string::npos) continue;
+        if (!had.insert({file, p.size}).second) continue;
+        if (("\n" + seen).find("\n" + p.at + "\n") != std::string::npos) {
+            if (!heavy.count(file)) continue;
+            if (const NodePtr n = g.os().find(home + "sections/" + sectionOf(p.from) + "/" + known().at(file).title); n && n->kind == Node::FILE) {
+                std::string s(n->bytes().begin(), n->bytes().end());
+                if (s.find("exec=" + p.at + "\n") != std::string::npos && s.find("clock=") == std::string::npos) { s += "clock=266\n"; n->toWrite().assign(s.begin(), s.end()); }
+            }
+            continue;
+        }
         seen += p.at + "\n";
         const auto k = known().find(file);
         const std::string title = k != known().end() ? k->second.title : titleOf(p.from), about = k != known().end() ? k->second.about : "";
@@ -182,7 +193,7 @@ Places addMenu(Gp2x& g, const fs::path& menu, const fs::path& saves, const std::
         std::string link = in + title;
         std::replace(link.begin() + static_cast<std::ptrdiff_t>(in.size()), link.end(), '/', '-');
         for (int i = 2; g.os().find(link); i++) link = in + title + " " + std::to_string(i);
-        write(link, "title=" + link.substr(in.size()) + "\n" + (about.empty() ? "" : "description=" + about + "\n") + (icon.empty() ? "" : "icon=" + icon + "\n") + "exec=" + p.at + "\n");
+        write(link, "title=" + link.substr(in.size()) + "\n" + (about.empty() ? "" : "description=" + about + "\n") + (icon.empty() ? "" : "icon=" + icon + "\n") + "exec=" + p.at + "\n" + (heavy.count(file) ? "clock=266\n" : ""));
     }
     if (seen != before) write(home + ".seen", seen);
     if (!g.os().find(home + "gmenu2x.conf")) write(home + "gmenu2x.conf", "saveSelection=1\nsection=2\nglobalVolume=100\n"); // section: the games

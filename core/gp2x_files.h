@@ -23,6 +23,9 @@ using Places = std::vector<Place>;
 std::string addProgram(Gp2x& g, const std::filesystem::path& program, const std::string& entry, const std::filesystem::path& saves, Places& places);
 bool saveChanges(Gp2x& g, const Places& places);
 void addLibraries(Gp2x& g, const std::filesystem::path& folder); // GPem's own gp2x/lib
+// The instruments that programs play MIDI music with. After the card's filled: they stand aside
+// for any that are on it.
+void addInstruments(Gp2x& g, const std::filesystem::path& folder);
 
 // The menu: GMenu2X, with links to these programs sorted into its sections. Then start its menu().
 struct Found { std::filesystem::path file; std::string entry; }; // as addProgram's

@@ -344,6 +344,14 @@ NodePtr Linux::makeDir(const std::string& path) {
     return n;
 }
 
+void Linux::addLink(const std::string& path, const std::string& target) {
+    if (find(path)) return;
+    const size_t s = path.rfind('/');
+    const NodePtr n = newNode(Node::LINK, path.substr(s + 1));
+    n->target = target;
+    makeDir(path.substr(0, s))->children[n->name] = n;
+}
+
 NodePtr Linux::addFile(const std::string& path, std::vector<u8> data) {
     const size_t s = path.rfind('/');
     NodePtr n = newNode(Node::FILE, path.substr(s + 1));
@@ -410,6 +418,7 @@ s32 Linux::openFile(const std::string& path, u32 flags) {
         dir->children[last] = n;
     } else if ((flags & 0xC0) == 0xC0) return E_EXIST;
     if (n->kind == Node::DIR && (flags & 3)) return E_ISDIR;
+    if (!missing_.empty()) std::erase_if(missing_, [&](const std::string& m) { const std::string a = m.substr(m.rfind('/') + 1), b = path.substr(path.rfind('/') + 1); return lower(b).rfind(lower(a), 0) == 0; }); // it was looking in several places
     if (n->kind == Node::MMUHACK) cacheUpperMemory();
     if (n->kind == Node::TOUCH) m_.touchWanted();
     if ((flags & 0x200) && n->kind == Node::FILE) { n->load = nullptr; n->toWrite().clear(); }

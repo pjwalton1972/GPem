@@ -81,7 +81,7 @@ class Folders(private val context: Context) {
         runCatching { list.parentFile?.mkdirs(); list.writeText(items.joinToString("\n") { i -> i.file.path + (i.entry?.let { "\t" + it } ?: "") }) }
     }
 
-    /** GPem's GP2X libraries and menu, copied out of the app the first time and after each update. */
+    /** GPem's GP2X libraries, menu and instruments, copied out of the app the first time and after each update. */
     fun libraries(): File {
         val dir = File(context.filesDir, "gp2xlib")
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
@@ -100,6 +100,7 @@ class Folders(private val context: Context) {
         copy("soft", File(dir, "soft"))
         copy("hard", File(dir, "hard"))
         copy("menu", menu())
+        copy("timidity", File(context.filesDir, "gp2xtimidity"))
         done.writeText(stamp)
         return dir
     }
