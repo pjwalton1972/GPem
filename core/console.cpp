@@ -4,6 +4,7 @@
 #include "consoles/dmg.h"
 #include "consoles/gamate.h"
 #include "consoles/lynx.h"
+#include "consoles/neogeopocket.h"
 #include "consoles/supervision.h"
 #include "consoles/wonderswan.h"
 #include "state.h"
@@ -18,7 +19,9 @@ const std::vector<ConsoleType>& consoleTypes() {
         {"Gamate", "Bit Corporation, 1990", "Built in: Kilobyte Console has its own", "", ".gam ", Gamate::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Gamate>(std::move(d)); }},
         {"Watara Supervision", "Watara, 1992", "None: this console never had one", "", ".sv ", Supervision::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Supervision>(std::move(d)); }},
         {"Mega Duck", "Creatronic, 1993", "None: this console never had one", "", ".duck .md1 .md2 ", Dmg::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Dmg>(std::move(d), true); }},
+        {"Neo Geo Pocket", "SNK, 1998", "Built in: Kilobyte Console has its own", "START Option", ".ngp ", NeoGeoPocket::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<NeoGeoPocket>(std::move(d), false); }},
         {"WonderSwan", "Bandai, 1999", "None needed: games start without it", FLAT, ".ws ", WonderSwan::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<WonderSwan>(std::move(d), false); }},
+        {"Neo Geo Pocket Color", "SNK, 1999", "Built in: Kilobyte Console has its own", "START Option", ".ngc .ngpc ", NeoGeoPocket::mineColour, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<NeoGeoPocket>(std::move(d), true); }},
         {"WonderSwan Color", "Bandai, 2000", "None needed: games start without it", FLAT, ".wsc ", WonderSwan::mineColour, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<WonderSwan>(std::move(d), true); }},
     };
     return all;

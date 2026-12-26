@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CORE ${CMAKE_SOURCE_DIR}/../../../../core)
 add_library(gpem SHARED native.cpp ${CORE}/arm9.cpp ${CORE}/gp32.cpp ${CORE}/smartmedia.cpp ${CORE}/cardimage.cpp
-    ${CORE}/gp2x.cpp ${CORE}/linux.cpp ${CORE}/shell.cpp ${CORE}/cramfs.cpp ${CORE}/zip.cpp ${CORE}/gp2x_state.cpp ${CORE}/fpa.cpp ${CORE}/gp2x_files.cpp ${CORE}/gp2x_menu.cpp ${CORE}/video.cpp ${CORE}/terminal.cpp ${CORE}/radio.cpp ${CORE}/console.cpp ${CORE}/consoles/m6502.cpp ${CORE}/consoles/supervision.cpp ${CORE}/consoles/v30mz.cpp ${CORE}/consoles/wonderswan.cpp ${CORE}/consoles/gamate.cpp ${CORE}/consoles/sm83.cpp ${CORE}/consoles/dmgsound.cpp ${CORE}/consoles/dmg.cpp ${CORE}/consoles/lynx.cpp)
+    ${CORE}/gp2x.cpp ${CORE}/linux.cpp ${CORE}/shell.cpp ${CORE}/cramfs.cpp ${CORE}/zip.cpp ${CORE}/gp2x_state.cpp ${CORE}/fpa.cpp ${CORE}/gp2x_files.cpp ${CORE}/gp2x_menu.cpp ${CORE}/video.cpp ${CORE}/terminal.cpp ${CORE}/radio.cpp ${CORE}/console.cpp ${CORE}/consoles/m6502.cpp ${CORE}/consoles/supervision.cpp ${CORE}/consoles/v30mz.cpp ${CORE}/consoles/wonderswan.cpp ${CORE}/consoles/tlcs900.cpp ${CORE}/consoles/z80.cpp ${CORE}/consoles/neogeopocket.cpp ${CORE}/consoles/gamate.cpp ${CORE}/consoles/sm83.cpp ${CORE}/consoles/dmgsound.cpp ${CORE}/consoles/dmg.cpp ${CORE}/consoles/lynx.cpp)
 include(${CORE}/../third_party/xvid/xvid.cmake)
 target_compile_options(gpem PRIVATE -O3 -Wall -Wextra)
 target_link_options(gpem PRIVATE -Wl,-z,max-page-size=16384)

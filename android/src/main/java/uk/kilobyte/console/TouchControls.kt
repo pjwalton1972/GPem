@@ -25,6 +25,10 @@ class TouchControls(
     /** The game's own touchscreen: where in this view, and whether it's held. Returns whether the game has one. */
     private val onGame: (Float, Float, Boolean) -> Boolean,
 ) : View(context) {
+    companion object {
+        /** The least height they're comfortable in, with the screen upright. */
+        fun room(width: Int, dp: Float) = (min(width / 6.4f, 74 * dp) * 0.75f * 4.45f + 42 * dp).toInt()
+    }
     private class Key(val label: String, val bit: Int, val box: RectF, val round: Boolean)
 
     private val dp = resources.displayMetrics.density

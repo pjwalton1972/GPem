@@ -8,7 +8,9 @@ An emulator for lots of consoles, for Android, Windows, macOS and Linux, startin
 | Bit Corporation Gamate | 1990 | `.gam`, `.bin` |
 | Watara Supervision | 1992 | `.sv`, `.bin` |
 | Mega Duck, or Cougar Boy | 1993 | `.duck`, `.md1`, `.md2`, `.bin` |
+| SNK Neo Geo Pocket | 1998 | `.ngp` |
 | Bandai WonderSwan | 1999 | `.ws` |
+| SNK Neo Geo Pocket Color | 1999 | `.ngc`, `.ngpc` |
 | Bandai WonderSwan Color | 2000 | `.wsc` |
 | GamePark GP32 | 2001 | `.smc`, `.fxe`, `.gxb` |
 | GamePark Holdings GP2X | 2005 | `.gpe` |
@@ -108,8 +110,8 @@ the bigger one, and the other has its save slots with pictures, the menu and the
 ## Layout
 
 - `core/console.*` what every console that takes cartridges looks like to the apps, and the list of them. Adding one is a class in
-  `core/consoles/` and a line in that list. `core/consoles/m6502.*` is Kilobyte's 6502 and 65C02.
-  `tests/consoles/` has test cartridges of our own (`build.sh`, with cc65 and SDCC), which `console_test` checks.
+  `core/consoles/` and a line in that list. `core/consoles/m6502.*` is Kilobyte's 6502 and 65C02, and `z80.*` its Z80.
+  `tests/consoles/` has test cartridges of our own (`build.sh`, with cc65, SDCC, NASM and Python), which `console_test` checks.
 - `core/arm9.*` ARM920T/ARM940T CPU, MMU and MPU. No globals, so the GP2X can use two.
 - `core/linux.*` the GP2X's Linux; `core/shell.cpp` its shell and small commands; `core/terminal.cpp` typing at it, and terminals; `core/video.*` video decoding and scaling; `core/cramfs.*` disc images; `core/zip.*` zips;
   `core/gp2x_menu.cpp` what goes in the menu, and where.
@@ -135,6 +137,10 @@ The WonderSwan's processor passes all of Fredrik Ahlström's CPU test, whose ans
 test mode of the sound. Its pictures are the same, dot for dot, as Mednafen's on ten thousand made-up screens. Games that are played on its end are turned
 upright; then the D-pad is its Y buttons, and the other four its X ones. Held flat, those four and L and R are Y1 to Y4, A and B. What games save is kept in
 `saves`, in a folder for each console, as plain `.sav` files (on Android; not on computers yet). Its link cable isn't there, nor cartridges with flash memory.
+The Neo Geo Pocket's processor gives the same answers as Mednafen's on millions of random instructions, its pictures are the same on thousands of random screens but for two slips of Mednafen's, and homebrew
+games play the same in both. How long things take comes from tests that the NgpCraft project ran on real ones: on the 26 results that they published for five of
+their cartridges, it's within 1.5%, and 0.7% on average. The games that SNK sold haven't been tried. Its start-up ROM's jobs are done by code of our own, so it asks for no language or clock at first: it's in
+English, and the time is your device's. What games save is kept in the way that other emulators keep it, but as a `.sav`. The link cable isn't there. Option is Start.
 The Lynx's sprites are the same, dot for dot, as Handy's on tens of thousands of made-up ones. Games that are played with it on its side are turned upright.
 Its link cable isn't there, nor saving to a cartridge's memory (which only homebrew has). Its option buttons are L and R, and Pause is Start.
 The Mega Duck's processor, timing and sound pass all of Blargg's tests for the Game Boy, which it nearly is. The Supervision's link cable isn't there.
@@ -142,6 +148,8 @@ The Mega Duck's processor, timing and sound pass all of Blargg's tests for the G
 ## Credits
 
 The WonderSwan follows the WStech document by Judge and Dox, MAME, Mednafen as libretro keeps it, the WSdev wiki, and the tests of Fredrik Ahlström, Robert Peip and asie.
+The Neo Geo Pocket follows MAME, Mednafen as libretro keeps it (which was NeoPop), and the measurements of real ones by Tixul and Napsterix, for NgpCraft. Its lettering is
+Daniel Hepper's, and Num Kadoma's Misaki Gothic for the kana.
 The Lynx follows Epyx and Atari's own documents, as Keith Wilkins' Handy (zlib licence) and MAME worked them out in practice.
 What's known of the Supervision and Gamate comes from Kevin Horton, Peter Trauner, Groepaz and MAME's drivers for them;
 and of the Mega Duck, from GBDK-2020's authors and MAME.

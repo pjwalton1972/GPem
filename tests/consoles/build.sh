@@ -26,3 +26,5 @@ for n in ("wonderswan.ws", "wonderswan.wsc"):
     d[-2:] = (sum(d[:-2]) & 0xFFFF).to_bytes(2, "little")
     open(n, "wb").write(d)
 PY
+# The Neo Geo Pockets' has its own
+python3 neogeopocket.py

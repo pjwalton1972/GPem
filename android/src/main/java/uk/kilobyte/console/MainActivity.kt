@@ -947,6 +947,7 @@ class MainActivity : Activity() {
     private fun updateControls() {
         side.show(sideControls)
         controls.shown = second != null || when (prefs.getString("touch", "auto")) { "on" -> true; "off" -> false; else -> !padSeen }
+        screen.room = second == null && controls.shown
     }
 
     private fun usedPad() {

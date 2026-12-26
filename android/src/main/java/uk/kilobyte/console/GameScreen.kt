@@ -28,6 +28,9 @@ class GameScreen(context: Context, private val placed: (Rect) -> Unit) : ViewGro
     fun dots(w: Int, h: Int) { if (w != dotsW || h != dotsH) { dotsW = w; dotsH = h; requestLayout() } }
     var safe = Rect() // insets to keep clear of
         set(v) { if (field != v) { field = Rect(v); requestLayout() } }
+    /** Touch controls are over it: upright, a tall picture leaves them room. */
+    var room = false
+        set(v) { if (field != v) { field = v; requestLayout() } }
     var fit = Fit.SHARP
         set(v) { field = v; requestLayout() }
 
@@ -60,7 +63,7 @@ class GameScreen(context: Context, private val placed: (Rect) -> Unit) : ViewGro
         if (w <= 0 || h <= 0) return
         val portrait = h > w
         // Portrait: at the top, below any camera hole. Landscape: the middle, at full height.
-        val availableH = if (portrait) h - safe.top else h
+        val availableH = if (portrait) h - safe.top - (if (room) safe.bottom + TouchControls.room(w, resources.displayMetrics.density) else 0) else h
         var scale = min(w / dotsW.toFloat(), availableH / dotsH.toFloat())
         if (fit == Fit.WHOLE && scale >= 1) scale = scale.toInt().toFloat()
         val pw = (dotsW * scale).toInt()
