@@ -1,4 +1,4 @@
-# GPem
+# Kilobyte Console
 
 An emulator for the GamePark GP32 handheld (2001), written to be portable. Support for its successor, the
 GamePark Holdings GP2X (2005), has begun.
