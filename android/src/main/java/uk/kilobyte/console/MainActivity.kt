@@ -872,7 +872,7 @@ class MainActivity : Activity() {
         second = s
         screen.onTouch = { x, y, down -> touchGame(x, y, down) }
         // With no buttons of its own (a phone on a television, say), it needs the touch ones
-        sideControls = prefs.getString("touch", "auto").let { it == "on" || it != "off" && !hasButtons() }
+        sideControls = prefs.getString("touch", "auto").let { it == "on" || it != "off" && !padSeen && !hasButtons() }
         keepClear()
         updateControls()
         tellSide()
@@ -944,7 +944,10 @@ class MainActivity : Activity() {
     }
 
     private fun usedPad() {
-        if (!padSeen) { padSeen = true; updateControls() }
+        if (padSeen) return
+        padSeen = true
+        if (prefs.getString("touch", "auto") == "auto") sideControls = false
+        updateControls()
     }
 
     private fun sendButtons() {
