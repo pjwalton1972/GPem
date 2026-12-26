@@ -6,6 +6,7 @@ An emulator for lots of consoles, for Android, Windows, macOS and Linux, startin
 |---|---|---|
 | Bit Corporation Gamate | 1990 | `.gam`, `.bin` |
 | Watara Supervision | 1992 | `.sv`, `.bin` |
+| Mega Duck, or Cougar Boy | 1993 | `.duck`, `.md1`, `.md2`, `.bin` |
 | GamePark GP32 | 2001 | `.smc`, `.fxe`, `.gxb` |
 | GamePark Holdings GP2X | 2005 | `.gpe` |
 
@@ -105,7 +106,7 @@ the bigger one, and the other has its save slots with pictures, the menu and the
 
 - `core/console.*` what every console that takes cartridges looks like to the apps, and the list of them. Adding one is a class in
   `core/consoles/` and a line in that list. `core/consoles/m6502.*` is Kilobyte's 6502 and 65C02.
-  `tests/consoles/` has test cartridges of our own (`build.sh`, with cc65), which `console_test` checks.
+  `tests/consoles/` has test cartridges of our own (`build.sh`, with cc65 and SDCC), which `console_test` checks.
 - `core/arm9.*` ARM920T/ARM940T CPU, MMU and MPU. No globals, so the GP2X can use two.
 - `core/linux.*` the GP2X's Linux; `core/shell.cpp` its shell and small commands; `core/terminal.cpp` typing at it, and terminals; `core/video.*` video decoding and scaling; `core/cramfs.*` disc images; `core/zip.*` zips;
   `core/gp2x_menu.cpp` what goes in the menu, and where.
@@ -126,11 +127,13 @@ the bigger one, and the other has its save slots with pictures, the menu and the
 Exact memory timing (instructions and caches are timed, memory speeds are estimates), USB (PC-Link). The firmware's card functions for programs cover reading and writing
 through the SDK's own library; USB calls answer "not connected".
 
-The Supervision and Gamate have been tried with our own test cartridges and cc65's, and not much else yet. The Supervision's link cable isn't there.
+The Supervision, Gamate and Mega Duck have been tried with our own test cartridges, and programs made with cc65 and GBDK, and not much else yet.
+The Mega Duck's processor, timing and sound pass all of Blargg's tests for the Game Boy, which it nearly is. The Supervision's link cable isn't there.
 
 ## Credits
 
-What's known of the Supervision and Gamate comes from Kevin Horton, Peter Trauner, Groepaz and MAME's drivers for them.
+What's known of the Supervision and Gamate comes from Kevin Horton, Peter Trauner, Groepaz and MAME's drivers for them;
+and of the Mega Duck, from GBDK-2020's authors and MAME.
 Register layout and pin wiring were checked against MAME's GP32 driver and SmartMedia device
 (BSD-3-Clause, Tim Schuerewegen, Raphael Nabet). The firmware's font is Daniel Hepper's public-domain
 font8x8. Firmware call numbers come from the GP32 SDK and Mirko Roller's libmirko. CPU tests by Julian Smolka (MIT), in `tests/gba-tests`.

@@ -379,7 +379,7 @@ class MainActivity : Activity() {
         updateRunning()
         thread {
             placeKept()
-            val got = runCatching { Native.startCart((if (item.entry != null) folders.extract(item.file, item.entry) else item.file).path, item.name) }.getOrDefault("")
+            val got = runCatching { Native.startCart((if (item.entry != null) folders.extract(item.file, item.entry) else item.file).path, item.name, system?.name ?: "") }.getOrDefault("")
             runOnUiThread {
                 busy = false
                 if (got.isEmpty()) {

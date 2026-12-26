@@ -406,11 +406,11 @@ JNI(jobjectArray, consoles)(JNIEnv* env, jobject) {
     return a;
 }
 
-// Puts in a cartridge and switches on. Name is the file's own. Returns the console's name; or nothing, and changes nothing, if it's for none.
-JNI(jstring, startCart)(JNIEnv* env, jobject, jstring path, jstring name) {
+// Puts in a cartridge and switches on. Name is the file's own; likely, the console chosen. Returns the console's name; or nothing, and changes nothing, if it's for none.
+JNI(jstring, startCart)(JNIEnv* env, jobject, jstring path, jstring name, jstring likely) {
     Engine& e = engine();
     std::vector<u8> d = slurp(text(env, path));
-    const ConsoleType* const t = consoleFor(text(env, name), d);
+    const ConsoleType* const t = consoleFor(text(env, name), d, text(env, likely));
     if (!t) return env->NewStringUTF("");
     std::unique_ptr<Console> c = t->make(std::move(d));
     e.save();

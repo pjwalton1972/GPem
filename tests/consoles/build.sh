@@ -1,10 +1,19 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pete Walton
-# Needs cc65.
+# Needs cc65 and SDCC.
 set -e
 cd "$(dirname "$0")"
 for t in supervision:sv gamate:gam; do
   n=${t%:*}
   ca65 $n.s -o /tmp/$n.o && ld65 -C $n.cfg /tmp/$n.o -o $n.${t#*:}
 done
+# and SDCC's assembler
+sdasgb -o /tmp/megaduck.rel megaduck.s && sdldgb -n -i /tmp/megaduck.ihx /tmp/megaduck.rel && python3 - <<'PY'
+d = bytearray(b"\xff" * 0x10000)
+for l in open("/tmp/megaduck.ihx"):
+    n, a = int(l[1:3], 16), int(l[3:7], 16)
+    if l[7:9] == "00": d[a:a + n] = bytes.fromhex(l[9:9 + 2 * n])
+for i in range(1, 4): d[i * 0x4000] = 0xA0 + i
+open("megaduck.duck", "wb").write(d)
+PY

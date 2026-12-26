@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
 #include "console.h"
+#include "consoles/dmg.h"
 #include "consoles/gamate.h"
 #include "consoles/supervision.h"
 #include "state.h"
@@ -12,6 +13,7 @@ const std::vector<ConsoleType>& consoleTypes() {
     static const std::vector<ConsoleType> all = {
         {"Gamate", "Bit Corporation, 1990", "Built in: Kilobyte Console has its own", ".gam ", Gamate::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Gamate>(std::move(d)); }},
         {"Watara Supervision", "Watara, 1992", "None: this console never had one", ".sv ", Supervision::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Supervision>(std::move(d)); }},
+        {"Mega Duck", "Creatronic, 1993", "None: this console never had one", ".duck .md1 .md2 ", Dmg::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Dmg>(std::move(d), true); }},
     };
     return all;
 }
@@ -27,11 +29,14 @@ const ConsoleType* consoleFor(const std::string& name) {
     if (e.size() > 1) for (const ConsoleType& t : consoleTypes()) if (std::string(t.extensions).find(e + " ") != std::string::npos) return &t;
     return nullptr;
 }
-const ConsoleType* consoleFor(const std::string& name, const std::vector<u8>& d) {
+const ConsoleType* consoleFor(const std::string& name, const std::vector<u8>& d, const std::string& likely) {
     if (d.empty()) return nullptr;
     if (const ConsoleType* t = consoleFor(name)) return t;
-    if (extension(name) == ".bin") for (const ConsoleType& t : consoleTypes()) if (t.mine(d)) return &t;
-    return nullptr;
+    if (extension(name) != ".bin") return nullptr;
+    const ConsoleType* guess = nullptr;
+    for (const ConsoleType& t : consoleTypes()) if (t.name == likely) { if (t.mine(d)) return &t; guess = &t; }
+    for (const ConsoleType& t : consoleTypes()) if (t.mine(d)) return &t;
+    return guess;
 }
 
 static u64 hash(const u8* p, size_t n) {

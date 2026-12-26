@@ -20,8 +20,8 @@ sleep 4
 adb exec-out screencap -p > shots/2-consoles.png
 down() { for i in $(seq $1); do adb shell input keyevent KEYCODE_DPAD_DOWN; done; }
 up() { for i in $(seq $1); do adb shell input keyevent KEYCODE_DPAD_UP; done; }
-# the consoles, oldest first: Gamate, Supervision, GP32, GP2X
-down 2; adb shell input keyevent KEYCODE_BUTTON_A; sleep 2
+# the consoles, oldest first: Gamate, Supervision, Mega Duck, GP32, GP2X
+down 3; adb shell input keyevent KEYCODE_BUTTON_A; sleep 2
 adb exec-out screencap -p > shots/2-no-firmware.png
 # its menu came up, at Console. Find its games folder, from the list of storage, and use it
 down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1
@@ -176,7 +176,7 @@ adb exec-out screencap -p > shots/m-back-to-gp32.png
 # the GP2X's menu, with all of those in it; it's what comes up again after closing it; one that lacks a file says where to put it
 adb shell input keyevent KEYCODE_BACK; sleep 1
 # one that's had nothing in it: its settings, and a dark screen behind
-down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; up 2; adb shell input keyevent KEYCODE_BUTTON_A; sleep 3
+down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; up 3; adb shell input keyevent KEYCODE_BUTTON_A; sleep 3
 adb exec-out screencap -p > shots/m1-gamate-nothing.png
 adb shell input keyevent KEYCODE_BACK; sleep 1
 adb exec-out screencap -p > shots/m2-gamate-dark.png
@@ -227,6 +227,10 @@ with KEYCODE_BUTTON_START 150
 adb exec-out screencap -p > shots/q4-menu.png
 adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/KilobyteConsole/cart.zip -t application/zip -n uk.kilobyte.console/.MainActivity; sleep 5
 adb exec-out screencap -p > shots/r-gamate.png
+adb push tests/consoles/megaduck.duck /sdcard/KilobyteConsole/megaduck.duck
+adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/KilobyteConsole/megaduck.duck -t application/octet-stream -n uk.kilobyte.console/.MainActivity; sleep 5
+adb exec-out screencap -p > shots/r2-megaduck.png
+adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/KilobyteConsole/cart.zip -t application/zip -n uk.kilobyte.console/.MainActivity; sleep 5
 adb shell ls $S | grep "supervision.Watara Supervision.left.state" # where it was left, for next time
 adb shell input keyevent KEYCODE_BACK; sleep 1
 adb exec-out screencap -p > shots/s-cart-menu.png

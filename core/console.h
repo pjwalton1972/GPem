@@ -90,7 +90,8 @@ struct ConsoleType {
 };
 const std::vector<ConsoleType>& consoleTypes();
 // Which console a file is for, by its name, or if need be by what's in it. Null if none here.
-const ConsoleType* consoleFor(const std::string& name, const std::vector<u8>& d);
+// Likely is the name of the one that was chosen, if one was: it gets those that nothing else can place.
+const ConsoleType* consoleFor(const std::string& name, const std::vector<u8>& d, const std::string& likely = "");
 const ConsoleType* consoleFor(const std::string& name); // by its name alone: those that no other machine uses
 
 } // namespace gpem

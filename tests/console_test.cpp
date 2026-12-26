@@ -50,7 +50,7 @@ int main(int argc, char** argv) {
     check(consoleFor("x.bin", d) == t, "known by what's in it");
     c->setButtons(0);
     for (int i = 0; i < frames; i++) { c->audio().clear(); c->runFrame(); }
-    const bool gamate = !std::strcmp(t->name, "Gamate");
+    const bool gamate = std::strcmp(t->name, "Watara Supervision") != 0, duck = !std::strcmp(t->name, "Mega Duck"); // the Duck's is set out as the Gamate's is
     const auto box = [&](int i) { return c->frame()[static_cast<size_t>(16 * c->width() + i * (gamate ? 16 : 20) + 4)]; };
     const u32 black = gamate ? 0x12424C : 0x121212;
     for (int i = 0; i < 7; i++) check(box(i) == black, ("check " + std::to_string(i)).c_str());
@@ -70,7 +70,7 @@ int main(int argc, char** argv) {
         for (size_t s = 0; s < 2; s++) peak[s] = std::max(peak[s], std::abs(a[i + s]));
     }
     std::printf("%s: %d Hz, peaks %d %d\n", t->name, rises, peak[0], peak[1]);
-    check(std::abs(rises - (gamate ? 877 : 880)) <= 3, "the note");
+    check(std::abs(rises - (gamate && !duck ? 877 : 880)) <= 3, "the note");
     check(gamate ? peak[0] > 3000 && peak[1] == 0 : std::abs(peak[1] - peak[0] * 2) < 60 && peak[1] > 1000, "how loud, and on which side");
     // States
     const std::vector<u8> s = c->saveState();

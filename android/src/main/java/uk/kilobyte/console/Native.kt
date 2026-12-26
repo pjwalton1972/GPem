@@ -17,8 +17,8 @@ object Native {
     external fun needsFirmware(): Boolean
     /** The consoles that take cartridges: each one's name, its files' extensions with a space after each, who made it, and about its BIOS, with tabs between. */
     external fun consoles(): Array<String>
-    /** Puts in a cartridge and switches on. Returns the console's name; or nothing, and changes nothing, if it's for none of them. */
-    external fun startCart(path: String, name: String): String
+    /** Puts in a cartridge and switches on. Likely is the console chosen, for files that nothing else tells of. Returns the console's name; or nothing, and changes nothing, if it's for none of them. */
+    external fun startCart(path: String, name: String, likely: String): String
     /** Takes out whatever's in, and leaves the screen dark. */
     external fun blank()
     external fun isCart(path: String, name: String): Boolean
