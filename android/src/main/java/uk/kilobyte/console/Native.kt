@@ -49,6 +49,8 @@ object Native {
     /** Whether the program running reads the touchscreen. */
     external fun usesTouch(): Boolean
     external fun setFast(on: Boolean)
+    /** Runs back through the last while of play, for as long as it's on. */
+    external fun setRewind(on: Boolean)
     external fun save(): Boolean
     external fun fps(): Float
     external fun frameMs(): Float

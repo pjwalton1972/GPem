@@ -4,6 +4,7 @@
 //   Without a picture, it's one of ours in tests/consoles: checks the boxes that it draws, the
 //   sound, and that a saved state carries on exactly as the first did.
 #include "../core/console.h"
+#include "../core/rewind.h"
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -85,6 +86,27 @@ int main(int argc, char** argv) {
     check(t->make(other)->loadState(s) == Console::Load::OtherGame, "not another game's");
     for (size_t i = 0; i < s.size(); i += 1 + s.size() / 200) { std::vector<u8> x = s; x[i] ^= 0x55; check(again->loadState(x) != Console::Load::Done, "damaged"); x.resize(i); check(again->loadState(x) != Console::Load::Done, "cut short"); }
     check(again->saveState() == c->saveState(), "and changes nothing then");
+    // Rewinding: each comes back just as it was, and play goes on from there
+    Rewind w;
+    std::vector<std::vector<u8>> all;
+    check(w.back().empty(), "nothing to go back to");
+    for (int i = 0; i < 300; i++) {
+        c->setButtons(i & 32 ? Console::A : 0);
+        c->runFrame();
+        if (w.due()) { all.push_back(c->saveState()); w.add(all.back()); }
+    }
+    check(all.size() == 100 && w.length() == 99, "one state in three frames");
+    std::printf("rewind: %zu bytes a second\n", w.size() / 5);
+    check(w.size() < all[0].size() * 10, "and they're small");
+    for (size_t i = all.size(); i-- > 0;) if (const std::vector<u8> x = w.back(); x != all[i] || again->loadState(x) != Console::Load::Done) { check(false, "back"); break; }
+    check(w.back() == all[0], "and stops at the first");
+    Rewind little(20000);
+    for (const auto& x : all) little.add(x);
+    check(little.size() <= 20000 && little.length() > 0 && little.back() == all.back(), "no more than it may keep");
+    std::vector<u8> shorter(all[0].begin(), all[0].begin() + 1000); // states can change size
+    Rewind odd;
+    odd.add(shorter); odd.add(all[0]); odd.add(shorter);
+    check(odd.back() == shorter && odd.back() == all[0] && odd.back() == shorter, "of any size");
     std::printf(bad ? "%d wrong\n" : "all checks passed\n", bad);
     return bad != 0;
 }

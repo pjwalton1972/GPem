@@ -6,6 +6,7 @@
 #include "../core/gp2x_files.h"
 #include "../core/gp32.h"
 #include "../core/radio.h"
+#include "../core/rewind.h"
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <miniz.h>
@@ -112,6 +113,12 @@ struct App {
     std::unique_ptr<Gp2x> x2;            // the GP2X, while one of its programs is in
     std::unique_ptr<Console> cart;       // any of the consoles that take cartridges, while one's in
     const ConsoleType* cartType = nullptr;
+    Rewind past;                         // of the cartridge's play
+    bool rewinding = false, fast = false, carry = true;
+    int slot = 1, frames = 0;
+    u32 padWas = 0, padUsed = 0;         // for the shortcuts
+    Uint64 selectAt = 0, tapUntil = 0;
+    bool selectUsed = false, selectSent = false;
     std::string x2Program; // its place on the card
     Places x2Places;
     Uint32 folderEvent = 0;
@@ -142,6 +149,27 @@ struct App {
     bool stopped() const { return paused || !choices.empty(); }
     void title() { SDL_SetWindowTitle(window, cardName.empty() ? "Kilobyte Console" : ("Kilobyte Console - " + cardName).c_str()); }
 
+    // The game's own name for its states: the first slot has no number, as when there was only one
+    fs::path stateFile(const std::string& which) const {
+        return dir / "states" / utf8((cardName + (cart ? std::string(".") + cartType->name : x2 ? ".gp2x" : "") + which + ".state").c_str());
+    }
+    fs::path slotFile() const { return stateFile(slot == 1 ? "" : "." + std::to_string(slot)); }
+    // Where a game was left is kept, to carry on from when it's next opened: once, so a crash can't bring back anything
+    // older than the game's own saves.
+    void keepPlace() {
+        if (!carry || cardName.empty() || (x2 && (x2Over || x2Program == x2->os().menu()))) return;
+        spit(stateFile(".left"), cart ? cart->saveState() : x2 ? x2->saveState() : gp->saveState());
+    }
+    void carryOn(const fs::path& changes = {}) { // changes: a file of the game's own, which must be older
+        if (!carry || cardName.empty()) return;
+        const fs::path f = stateFile(".left");
+        std::error_code ec;
+        if (!fs::exists(f, ec)) return;
+        const bool ok = changes.empty() || !fs::exists(changes, ec) || fs::last_write_time(changes, ec) <= fs::last_write_time(f, ec);
+        if (ok && loadFrom(f)) say("Carried on. F5 starts it again");
+        fs::remove(f, ec);
+    }
+
     void save() {
         if (x2) { if (!saveChanges(*x2, x2Places)) say("Couldn't write the saves"); return; }
         spit(dir / "eeprom.bin", gp->eeprom());
@@ -150,6 +178,7 @@ struct App {
     // name is its folder's or zip's; add puts its files on the card, and says where the program is.
     void openGp2x(const std::string& name, const std::function<std::string(Gp2x&, Places&)>& add) {
         save();
+        keepPlace();
         if (!x2 && !cart) gp32Name = cardName;
         cart.reset();
         x2 = std::make_unique<Gp2x>();
@@ -161,6 +190,7 @@ struct App {
         help = false;
         title();
         restart();
+        if (!x2Over && x2Program != x2->os().menu()) carryOn();
     }
     static fs::path base() { const char* b = SDL_GetBasePath(); return b ? utf8(b) / "gp2x" : fs::path(); } // what comes with GPem for the GP2X
     // The GP2X's menu, with the programs in the folder chosen for them.
@@ -173,7 +203,7 @@ struct App {
         zip.reset();
         choices.clear();
         openGp2x("GP2X", [&](Gp2x& g, Places& places) { places = addMenu(g, base() / "share" / "menu", dir / "gp2x", found); return g.os().menu(); });
-        if (found.empty()) say("No GP2X programs there: Shift+F4");
+        if (found.empty()) say("No GP2X programs there: Shift+F9");
     }
     static void SDLCALL pickedFolder(void* self, const char* const* files, int) {
         if (!files || !*files) return;
@@ -190,6 +220,7 @@ struct App {
     void toGp32() {
         if (!x2 && !cart) return;
         save();
+        keepPlace();
         x2.reset();
         cart.reset();
         cardName = gp32Name;
@@ -197,6 +228,7 @@ struct App {
         restart();
     }
     void restart() {
+        past.clear();
         if (cart) { cart->reset(); return; }
         if (x2) {
             save();
@@ -253,6 +285,8 @@ struct App {
     void insert(const std::string& name, std::vector<u8> d, bool made, const fs::path& from) {
         if (const ConsoleType* const t = Zip::isProgram(name) ? nullptr : consoleFor(name, d)) {
             save();
+            keepPlace();
+            past.clear();
             if (!x2 && !cart) gp32Name = cardName;
             cart = t->make(std::move(d));
             cartType = t;
@@ -261,6 +295,7 @@ struct App {
             help = false;
             title();
             say(t->name);
+            carryOn();
             return;
         }
         if (d.size() == 0x80000 && !Zip::isProgram(name)) {
@@ -284,7 +319,8 @@ struct App {
         std::error_code ec;
         const bool same = !from.empty() && fs::equivalent(from, copy, ec);
         if (!same && fs::exists(copy, ec)) if (std::vector<u8> s = slurp(copy); s.size() == d.size()) d = std::move(s);
-        if (!gp->card().load(std::move(d))) { say("Not for any of these consoles"); return; }
+        keepPlace();
+        if (!gp->card().load(std::move(d))) { say("Not for any of these consoles"); std::error_code gone; fs::remove(stateFile(".left"), gone); return; }
         x2.reset();
         cart.reset();
         cardFile = copy;
@@ -293,35 +329,90 @@ struct App {
         title();
         say("Card inserted");
         restart();
+        carryOn(copy);
     }
-    void state(bool saving) { // one slot for each card
-        if (cardName.empty()) return;
-        const fs::path f = dir / "states" / utf8((cardName + (cart ? std::string(".") + cartType->name + ".state" : x2 ? ".gp2x.state" : ".state")).c_str());
+    bool loadFrom(const fs::path& f) { // and says why not
+        const std::vector<u8> d = slurp(f);
         if (cart) {
-            if (saving) { say(spit(f, cart->saveState()) ? "State saved" : "Couldn't save the state"); return; }
-            const std::vector<u8> d = slurp(f);
             const Console::Load r = cart->loadState(d);
-            say(d.empty() ? "No state saved for this cartridge" : r == Console::Load::Done ? "State loaded" : r == Console::Load::Bad ? "That state is no good" : "That's another version of the game");
-            return;
+            if (r != Console::Load::Done) say(r == Console::Load::Bad ? "That state is no good" : "That's another version of the game");
+            return r == Console::Load::Done;
         }
         if (x2) {
-            if (saving) { const auto d = x2->saveState(); say(!d.empty() && spit(f, d) ? "State saved" : "Couldn't save the state"); return; }
-            const std::vector<u8> d = slurp(f);
-            const Gp2x::Load r = d.empty() ? Gp2x::Load::Bad : x2->loadState(d);
-            if (r == Gp2x::Load::Done) x2Over = false;
-            say(d.empty() ? "No state saved for this program" : r == Gp2x::Load::Done ? "State loaded" : r == Gp2x::Load::Bad ? "That state is no good" : "The program's files have changed");
-            return;
+            const Gp2x::Load r = x2->loadState(d);
+            if (r == Gp2x::Load::Done) x2Over = false; else say(r == Gp2x::Load::Bad ? "That state is no good" : "The program's files have changed");
+            return r == Gp2x::Load::Done;
         }
-        if (saving) { say(spit(f, gp->saveState()) ? "State saved" : "Couldn't save the state"); return; }
-        const std::vector<u8> d = slurp(f);
-        if (d.empty()) { say("No state saved for this card"); return; }
         Gp32::Load r = gp->loadState(d);
         if (r == Gp32::Load::OtherFirmware) { // saved on the other one
             gp->useOwnFirmware();
             r = gp->loadState(d);
             if (r == Gp32::Load::OtherFirmware && gp->loadFirmware(original)) r = gp->loadState(d);
         }
-        say(r == Gp32::Load::Done ? "State loaded" : r == Gp32::Load::Bad ? "That state is no good" : "That state needs another firmware");
+        if (r != Gp32::Load::Done) say(r == Gp32::Load::Bad ? "That state is no good" : "That state needs another firmware");
+        return r == Gp32::Load::Done;
+    }
+    void state(bool saving) {
+        if (cardName.empty()) return;
+        const fs::path f = slotFile();
+        std::error_code ec;
+        const std::string n = std::to_string(slot);
+        if (saving) {
+            const std::vector<u8> d = cart ? cart->saveState() : x2 ? x2->saveState() : gp->saveState();
+            say(!d.empty() && spit(f, d) ? "Saved in slot " + n : "Couldn't save the state");
+        } else if (!fs::exists(f, ec)) say("Slot " + n + " is empty");
+        else if (loadFrom(f)) say("Loaded slot " + n);
+    }
+    void changeSlot(int by) {
+        slot = (slot - 1 + by + 5) % 5 + 1;
+        std::error_code ec;
+        say("Slot " + std::to_string(slot) + (cardName.empty() || fs::exists(slotFile(), ec) ? "" : ", empty"));
+    }
+
+    // The same shortcuts for every console, all with Select held on the gamepad; no other button is one by itself.
+    // Select goes to the game once it's clear that it's meant for it. Returns the pad's buttons that a shortcut has taken.
+    enum : u32 { P_START = 1, P_R1 = 2, P_L1 = 4, P_LEFT = 8, P_RIGHT = 16, P_R2 = 32, P_L2 = 64, P_SELECT = 128, P_OTHER = 256 };
+    void shortcuts() {
+        u32 now = 0;
+        if (pad) {
+            static const struct { SDL_GamepadButton b; u32 bit; } map[] = {{SDL_GAMEPAD_BUTTON_START, P_START}, {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, P_R1}, {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, P_L1},
+                {SDL_GAMEPAD_BUTTON_DPAD_LEFT, P_LEFT}, {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, P_RIGHT}, {SDL_GAMEPAD_BUTTON_BACK, P_SELECT}, {SDL_GAMEPAD_BUTTON_SOUTH, P_OTHER}, {SDL_GAMEPAD_BUTTON_EAST, P_OTHER},
+                {SDL_GAMEPAD_BUTTON_WEST, P_OTHER}, {SDL_GAMEPAD_BUTTON_NORTH, P_OTHER}, {SDL_GAMEPAD_BUTTON_DPAD_UP, P_OTHER}, {SDL_GAMEPAD_BUTTON_DPAD_DOWN, P_OTHER}};
+            for (const auto& m : map) if (SDL_GetGamepadButton(pad, m.b)) now |= m.bit;
+            if (SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 14000) now |= P_R2;
+            if (SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 14000) now |= P_L2;
+        }
+        const u32 pressed = now & ~padWas;
+        const Uint64 t = SDL_GetTicks();
+        padUsed &= now;
+        if (pressed & P_SELECT) { selectAt = t; selectUsed = selectSent = false; tapUntil = 0; }
+        if (now & P_SELECT) {
+            if (const u32 hit = pressed & (P_START | P_R1 | P_L1 | P_LEFT | P_RIGHT | P_R2 | P_L2); hit && choices.empty()) {
+                padUsed |= hit;
+                selectUsed = true;
+                if (hit & P_START) help = !help;
+                if (hit & P_R1) state(true);
+                if (hit & P_L1) state(false);
+                if (hit & P_LEFT) changeSlot(-1);
+                if (hit & P_RIGHT) changeSlot(1);
+            }
+            selectSent = !selectUsed && (selectSent || (pressed & P_OTHER) || t - selectAt > 300);
+        } else if (padWas & P_SELECT) { // just let go
+            if (!selectUsed && !selectSent) tapUntil = t + 80;
+            selectSent = false;
+        }
+        padWas = now;
+        const bool* const k = SDL_GetKeyboardState(nullptr);
+        const bool held = now & P_SELECT;
+        fast = k[SDL_SCANCODE_TAB] || (k[SDL_SCANCODE_SPACE] && !x2) || (held && (padUsed & P_R2)); // the GP2X has Space for its stick
+        const bool was = rewinding;
+        rewinding = k[SDL_SCANCODE_R] || (held && (padUsed & P_L2));
+        if (rewinding && !was && !cart) say("Only cartridges can rewind");
+        rewinding = rewinding && cart;
+    }
+    bool padTaken(SDL_GamepadButton b) const {
+        return b == SDL_GAMEPAD_BUTTON_BACK ? !(selectSent || SDL_GetTicks() < tapUntil) : (b == SDL_GAMEPAD_BUTTON_START && (padUsed & P_START)) || (b == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER && (padUsed & P_R1)) ||
+            (b == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER && (padUsed & P_L1)) || (b == SDL_GAMEPAD_BUTTON_DPAD_LEFT && (padUsed & P_LEFT)) || (b == SDL_GAMEPAD_BUTTON_DPAD_RIGHT && (padUsed & P_RIGHT));
     }
     static void SDLCALL picked(void* self, const char* const* files, int) {
         if (!files || !*files) return; // may arrive on another thread
@@ -359,7 +450,8 @@ struct App {
             {SDL_SCANCODE_MINUS, SDL_GAMEPAD_BUTTON_RIGHT_STICK, Gp2x::PAD_VOLDOWN},
         };
         u32 b = 0;
-        for (const auto& m : map) if (k[m.key] || (pad && SDL_GetGamepadButton(pad, m.pad))) b |= m.button;
+        for (const auto& m : map) if (k[m.key] || (pad && SDL_GetGamepadButton(pad, m.pad) && !padTaken(m.pad))) b |= m.button;
+        if (SDL_GetTicks() < tapUntil) b |= Gp32::SELECT;
         if (pad) {
             const int x = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX), y = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
             if (x < -14000) b |= Gp32::LEFT;
@@ -412,9 +504,9 @@ struct App {
                 switch (e.key.key) {
                     case SDLK_F1: choose(); break;
                     case SDLK_F3: toGp32(); break;
-                    case SDLK_F4: openMenu(e.key.mod & SDL_KMOD_SHIFT); break;
+                    case SDLK_F9: openMenu(e.key.mod & SDL_KMOD_SHIFT); break;
                     case SDLK_F5: save(); restart(); break;
-                    case SDLK_F2: {
+                    case SDLK_F10: {
                         if (x2 || cart) break; // they need none
                         static const char* const names[] = {"Firmware: automatic", "Firmware: GPem's own", "Firmware: GamePark's"};
                         firmware = original.empty() ? 1 : (firmware + 1) % 3;
@@ -423,8 +515,11 @@ struct App {
                         restart();
                         break;
                     }
-                    case SDLK_F6: state(true); break;
-                    case SDLK_F7: state(false); break;
+                    // As RetroArch has them
+                    case SDLK_F2: state(true); break;
+                    case SDLK_F4: state(false); break;
+                    case SDLK_F6: changeSlot(-1); break;
+                    case SDLK_F7: changeSlot(1); break;
                     case SDLK_P: paused = !paused; if (paused) save(); break;
                     case SDLK_H: help = !help; break;
                     case SDLK_ESCAPE: SDL_SetWindowFullscreen(window, false); break;
@@ -475,9 +570,10 @@ struct App {
             for (int i = first; i < std::min(n, first + 19); i++) text(24, 32.f + 10.f * static_cast<float>(i - first), ((i == choice ? "> " : "  ") + label(static_cast<size_t>(i))).c_str());
         } else if (help) {
             shade();
-            static const char* const lines[] = {"Drop a game here, or press F1", "", "Arrows     D-pad", "X  Z       A  B    C  V    X  Y", "A  S       L  R    Space   Stick", "Enter      Start", "Backspace  Select",
-                "Mouse      GP2X touchscreen", "F1   open a game, program or zip", "F2   choose the firmware", "F3   to the GP32  F4  GP2X menu", "F5   reset", "F6   save state      F7  load it", "P    pause", "Tab  fast-forward, while held", "F11  full screen", "H    show or hide this"};
-            for (int i = 0; i < 16; i++) text(32, 36.f + 11.f * static_cast<float>(i), lines[i]);
+            static const char* const lines[] = {"Drop a game here, or press F1", "Arrows     D-pad", "X  Z       A  B    C  V    X  Y", "A  S       L  R    Enter   Start", "Backspace  Select  Space   Stick",
+                "F1   open a game, program or zip", "F2   save state    F4   load it", "F6   slot down     F7   slot up", "R    rewind        Tab  fast", "F5   reset         P    pause", "F3   to the GP32   F9   the GP2X", "F10  the GP32's firmware",
+                "F11  full screen   H    this", "", "Gamepad, with Select held:", "R1 L1  save, load    <  >  slot", "R2 L2  fast, rewind  Start  this"};
+            for (int i = 0; i < 17; i++) text(28, 14.f + 12.f * static_cast<float>(i), lines[i]);
         } else if (paused) text(136, 116, "PAUSED");
         if (SDL_GetTicks() < messageUntil) text(6, 228, message.c_str());
         if (shot) if (SDL_Surface* s = SDL_RenderReadPixels(renderer, nullptr)) { SDL_SavePNG(s, shot); SDL_DestroySurface(s); }
@@ -523,7 +619,7 @@ int main(int argc, char** argv) {
     int testFrames = -1; // --frames N: exit after N frames (automated check)
     const char* shot = nullptr; // --shot F: and leave a picture of the last one
     for (int i = 1; i < argc; i++) {
-        if (std::string(argv[i]) == "--frames" && i + 1 < argc) testFrames = std::atoi(argv[++i]);
+        if (std::string(argv[i]) == "--frames" && i + 1 < argc) { testFrames = std::atoi(argv[++i]); app.carry = false; }
         else if (std::string(argv[i]) == "--shot" && i + 1 < argc) shot = argv[++i];
         else if (std::string(argv[i]) == "--menu" && i + 1 < argc) { const std::string f = argv[++i]; spit(app.dir / "gp2x-folder.txt", std::vector<u8>(f.begin(), f.end())); app.openMenu(false); }
         else if (std::string(argv[i]) == "--interpret") { app.recompile = false; app.gp->cpu().useRecompiler(false); }
@@ -535,11 +631,20 @@ int main(int argc, char** argv) {
     for (bool running = true; running;) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) running = app.handle(e) && running;
-        const bool fast = SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_TAB];
+        app.shortcuts();
+        const bool fast = app.fast && !app.rewinding;
         const Uint64 now = SDL_GetTicksNS();
         if (!app.stopped() && (fast || now >= due)) {
             for (int i = 0; i < (fast ? 4 : 1); i++) {
-                if (app.cart) { app.cart->setButtons(app.buttons()); app.cart->runFrame(); }
+                if (app.rewinding) {
+                    if (++app.frames % 2 == 0) if (const std::vector<u8> was = app.past.back(); !was.empty()) app.cart->loadState(was);
+                    app.cart->audio().assign(Console::AUDIO_RATE / 60 * 2, 0); // no sound, but it keeps the time
+                }
+                else if (app.cart) {
+                    app.cart->setButtons(app.buttons());
+                    app.cart->runFrame();
+                    if (app.past.due()) app.past.add(app.cart->saveState());
+                }
                 else if (app.x2) { app.x2->setTouch(app.touching || app.tapped, int(app.touchX), int(app.touchY)); app.tapped = false; app.x2->setButtons(Gp2x::fromPad(app.buttons())); app.x2->runFrame(); }
                 else { app.gp->setButtons(app.buttons()); app.gp->runFrame(); app.radio.exchange(*app.gp); }
             }
@@ -568,6 +673,7 @@ int main(int argc, char** argv) {
         app.draw(running ? nullptr : shot);
     }
     app.save();
+    app.keepPlace();
     SDL_Quit();
     return 0;
 }

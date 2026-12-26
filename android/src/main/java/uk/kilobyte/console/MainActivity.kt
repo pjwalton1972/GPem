@@ -35,6 +35,8 @@ import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
 @Suppress("DEPRECATION") // the flags work on every version we support
@@ -43,6 +45,8 @@ fun hideSystemUi(w: Window) {
         View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
         View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
 }
+
+private const val SLOTS = 5
 
 class MainActivity : Activity() {
     private lateinit var prefs: SharedPreferences
@@ -74,7 +78,8 @@ class MainActivity : Activity() {
     private var touchButtons = 0
     private var keyButtons = 0
     private var stickButtons = 0
-    private var triggerFast = false
+    private var heldFast = false
+    private val shortcuts = Shortcuts(handler, { down -> keyButtons = if (down) keyButtons or Gp.SELECT else keyButtons and Gp.SELECT.inv(); sendButtons() }, ::shortcut)
     private var menuFast = false
     private var menuStick = 0        // which way the stick is held, in the menu
 
@@ -137,7 +142,7 @@ class MainActivity : Activity() {
         resumed = true
         hideSystemUi(window)
         placeScreen()
-        if (!allowed()) askForStorage() else if (!started) start() else { openPending(); updateRunning() }
+        if (!allowed()) askForStorage() else if (!started) start() else { forgetPlace(); openPending(); updateRunning() }
         handler.removeCallbacks(tick)
         handler.post(tick)
     }
@@ -148,7 +153,7 @@ class MainActivity : Activity() {
         listen(false)
         releaseAll()
         updateRunning()
-        if (started) save()
+        if (started) { save(); if (!busy) keepPlace() }
         super.onPause()
     }
 
@@ -288,14 +293,17 @@ class MainActivity : Activity() {
     private fun machine() = if (cart != null) console else if (gp2x != null) "GP2X" else "GP32"
 
     /** Any of the consoles that take cartridges. */
-    private fun insertCart(item: Item) {
+    private fun insertCart(item: Item, again: Boolean = false) {
+        if (!again) keepPlace()
         busy = true
         updateRunning()
         thread {
+            placeKept()
             val got = runCatching { Native.startCart((if (item.entry != null) folders.extract(item.file, item.entry) else item.file).path, item.name) }.getOrDefault("")
             runOnUiThread {
                 busy = false
                 if (got.isEmpty()) {
+                    forgetPlace()
                     toast("${item.name} isn't for any of the consoles here")
                     if (!switchedOn) { restart(); browse(folders.root) }
                 } else {
@@ -308,6 +316,7 @@ class MainActivity : Activity() {
                     prefs.edit().putString("card", item.file.path).putString("cardName", item.name).putString("cardEntry", item.entry).putString("cardKind", Kind.CART.name).apply()
                     reshape()
                     closePanel()
+                    if (!again) carryOn()
                 }
                 updateRunning()
             }
@@ -345,6 +354,8 @@ class MainActivity : Activity() {
             return
         }
         prefs.edit().remove("card").apply()
+        keepPlace()
+        placeKept()
         Native.removeCard()
         card = ""
         restart()
@@ -354,7 +365,7 @@ class MainActivity : Activity() {
     private fun reset() {
         val g = gp2x
         val c = cart
-        if (c != null) insertCart(c) else if (g != null) insertGp2x(g) else { restart(); closePanel() }
+        if (c != null) insertCart(c, true) else if (g != null) insertGp2x(g, true) else { restart(); closePanel() }
     }
 
     /** The GP2X's own menu, with every program on this device in it. */
@@ -371,11 +382,13 @@ class MainActivity : Activity() {
         if (more > 0) runOnUiThread { if (gp2x?.kind == Kind.MENU) toast(if (more == 1) "Found another GP2X program. Reset the GP2X to put it in the menu" else "Found $more more GP2X programs. Reset the GP2X to put them in the menu") }
     }
 
-    private fun insertGp2x(item: Item) {
+    private fun insertGp2x(item: Item, again: Boolean = false) {
+        if (!again) keepPlace()
         if (item.kind == Kind.MENU && folders.knownGp2x() == null) { panelBack = {}; showPanel("GP2X", "Looking for GP2X programs on this device...", emptyList()) }
         busy = true
         updateRunning()
         thread {
+            placeKept()
             val ok = runCatching {
                 val libraries = folders.libraries().path
                 if (item.kind == Kind.MENU) {
@@ -396,7 +409,7 @@ class MainActivity : Activity() {
                 card = item.name.substringBeforeLast('.')
                 reshape()
                 prefs.edit().putString("card", item.file.path).putString("cardName", item.name).putString("cardEntry", item.entry).putString("cardKind", item.kind.name).apply()
-                if (ok) closePanel() else finished()
+                if (ok) { closePanel(); if (!again) carryOn() } else finished()
                 updateRunning()
             }
         }
@@ -454,10 +467,12 @@ class MainActivity : Activity() {
     private fun insert(item: Item) {
         if (item.kind == Kind.GP2X || item.kind == Kind.MENU) { insertGp2x(item); return }
         if (item.kind == Kind.CART || item.kind == Kind.MAYBE) { insertCart(item); return }
+        keepPlace()
         busy = true
         updateRunning()
         val saved = File(folders.saves, if (item.kind == Kind.CARD) item.name else item.name + ".smc")
         thread {
+            placeKept()
             val ok = runCatching {
                 val source = when {
                     saved.exists() -> saved
@@ -475,7 +490,9 @@ class MainActivity : Activity() {
                         .putString("gp32Card", item.file.path).putString("gp32CardName", item.name).putString("gp32CardEntry", item.entry).putString("gp32CardKind", item.kind.name).apply()
                     restart()
                     closePanel()
+                    carryOn(saved)
                 } else {
+                    forgetPlace()
                     toast("Couldn't read ${item.name}, or it's too big for a card")
                     if (card.isEmpty() && panel.visibility != View.VISIBLE) restart()
                 }
@@ -521,7 +538,7 @@ class MainActivity : Activity() {
             if (gp2x == null || Native.gp2xRunning()) rows += Row("Save state", "Keep this exact moment, to come back to") { openStates(true) }
             rows += Row("Load state") { openStates(false) }
         }
-        rows += Row("Fast forward: ${if (menuFast) "on" else "off"}", "Or hold R2") { menuFast = !menuFast; sendButtons(); again() }
+        rows += Row("Fast forward: ${if (menuFast) "on" else "off"}", "Or hold Select and R2") { menuFast = !menuFast; sendButtons(); again() }
         rows += Row("Picture: ${screen.fit.label}") {
             screen.fit = Fit.entries[(screen.fit.ordinal + 1) % Fit.entries.size]
             prefs.edit().putString("fit", screen.fit.name).apply()
@@ -543,16 +560,70 @@ class MainActivity : Activity() {
             }
             toggle("Hold B at switch-on", "holdB", true, "Takes a GamePark multi-firmware past its boot selector")
         }
+        toggle("Carry on where you left off", "carry", true, "When you open a game again")
         toggle("Show speed", "speed", false)
         if (canRecompile) toggle("Recompiler", "recompiler", true, "Much faster. Turn it off only if something goes wrong") { Native.setRecompiler(prefs.getBoolean("recompiler", true)) }
+        rows += Row("Button shortcuts", "With Select held, the same on every console") {
+            panelBack = { openMenu(rows.size - 2) }
+            showPanel("Shortcuts", "Hold Select, and press:\n\nStart: this menu\nR1: save state\nL1: load state\nLeft or Right: change the slot for them\nR2 (hold): fast forward\nL2 (hold): rewind, on consoles with cartridges\n\nBack opens the menu too. The touch controls send everything to the game", listOf(Row("Back") { panelBack() }))
+        }
         rows += Row("Close Kilobyte Console") { finish() }
         val v = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""
         val about = listOf(card, (if (cart != null) console else if (gp2x != null) "GP2X" else if (usingOriginal) "GP32, GamePark firmware" else "GP32, GPem firmware"), "Last speed: " + speedText()).filter { it.isNotEmpty() }.joinToString("\n")
         showPanel("Kilobyte Console $v", about, rows, select)
     }
 
+    private fun stateName() = if (cart != null) "$card.$console" else if (gp2x != null) "$card.gp2x" else card
+    private fun canSave() = switchedOn && card.isNotEmpty() && (gp2x == null || Native.gp2xRunning())
+    private fun whyNot(r: Int) = if (r == -1) "That was saved with a GamePark firmware that isn't installed now" else if (r == -3) (if (cart != null) "That's from another version of this game" else "The program's own files aren't the ones it was saved with") else "That state is damaged, or from another version of Kilobyte Console"
+
+    /** Saves or loads the chosen slot, without the menu. */
+    private fun quickState(saving: Boolean) {
+        if (card.isEmpty() || (saving && !canSave())) { quickToast("There's nothing to save"); return }
+        val slot = prefs.getInt("slot", 1)
+        val f = folders.state(stateName(), slot)
+        if (!saving && !f.exists()) { quickToast("Slot $slot is empty"); return }
+        stateJob {
+            val r = if (saving) (if (Native.saveState(f.path)) 0 else -9) else Native.loadState(f.path);
+            {
+                if (r >= 0 && !saving) { usingOriginal = r == 1; told = false }
+                quickToast(if (r == -9) "Couldn't save: is the storage full?" else if (r < 0) whyNot(r) else if (saving) "Saved in slot $slot" else "Loaded slot $slot")
+            }
+        }
+    }
+
+    // Where a game was left is kept, to carry on from when it's next opened: once, so a crash can't bring back anything
+    // older than the game's own saves. In turn, on a thread of their own.
+    private val keeper = Executors.newSingleThreadExecutor()
+    private fun carries() = prefs.getBoolean("carry", true)
+    private fun keepPlace() {
+        if (!carries() || !canSave() || gp2x?.kind == Kind.MENU) return
+        val f = folders.left(stateName())
+        keeper.execute { Native.saveState(f.path) }
+    }
+    /** Waits for the last to be kept, which must be before another game goes in. Not for long. */
+    private fun placeKept() { keeper.submit {}.get() }
+    private fun forgetPlace() {
+        if (card.isEmpty()) return
+        val f = folders.left(stateName())
+        keeper.execute { f.delete() }
+    }
+    /** Once a game has been put in. Changes, if there are any, is a file of the game's own that must be older. */
+    private fun carryOn(changes: File? = null) {
+        val f = folders.left(stateName())
+        if (gp2x?.kind == Kind.MENU) return
+        stateJob {
+            val r = keeper.submit(Callable {
+                val got = if (carries() && f.exists() && (changes == null || changes.lastModified() <= f.lastModified())) Native.loadState(f.path) else -9
+                f.delete()
+                got
+            }).get();
+            { if (r >= 0) { usingOriginal = r == 1; toast("Carried on from where you left off. To start again, choose Reset in the menu") } }
+        }
+    }
+
     private fun openStates(saving: Boolean) {
-        val slots = (1..5).map { folders.state(if (cart != null) "$card.$console" else if (gp2x != null) "$card.gp2x" else card, it) }
+        val slots = (1..SLOTS).map { folders.state(stateName(), it) }
         val newest = slots.indices.filter { slots[it].exists() }.maxByOrNull { slots[it].lastModified() }
         val rows = slots.mapIndexed { i, f ->
             val used = if (f.exists()) DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(f.lastModified())) else "Empty"
@@ -563,7 +634,7 @@ class MainActivity : Activity() {
                     val r = Native.loadState(f.path);
                     {
                         if (r >= 0) { usingOriginal = r == 1; told = false; closePanel() }
-                        else panel.setNote(if (r == -1) "That was saved with a GamePark firmware that isn't installed now" else if (r == -3) (if (cart != null) "That's from another version of this game" else "The program's own files aren't the ones it was saved with") else "That state is damaged, or from another version of Kilobyte Console")
+                        else panel.setNote(whyNot(r))
                     }
                 }
             }
@@ -683,17 +754,55 @@ class MainActivity : Activity() {
 
     private fun sendButtons() {
         Native.setButtons(touchButtons or keyButtons or stickButtons)
-        Native.setFast(triggerFast || menuFast)
+        Native.setFast(heldFast || menuFast)
     }
 
     private fun releaseAll() {
         touchButtons = 0
         keyButtons = 0
         stickButtons = 0
-        triggerFast = false
+        heldFast = false
+        Native.setRewind(false)
+        shortcuts.clear()
+        hats.clear()
+        taken.clear()
         controls.liftGame()
         Native.setTouch(-1, 0)
         sendButtons()
+    }
+
+    private fun withSelect(code: Int) = when (code) {
+        KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_ENTER -> Shortcuts.With.START
+        KeyEvent.KEYCODE_BUTTON_R1 -> Shortcuts.With.R1
+        KeyEvent.KEYCODE_BUTTON_L1 -> Shortcuts.With.L1
+        KeyEvent.KEYCODE_BUTTON_R2 -> Shortcuts.With.R2
+        KeyEvent.KEYCODE_BUTTON_L2 -> Shortcuts.With.L2
+        KeyEvent.KEYCODE_DPAD_LEFT -> Shortcuts.With.LEFT
+        KeyEvent.KEYCODE_DPAD_RIGHT -> Shortcuts.With.RIGHT
+        else -> null
+    }
+
+    private fun shortcut(a: Shortcuts.Act, down: Boolean) {
+        if (busy && down) return
+        when (a) {
+            Shortcuts.Act.MENU -> openMenu()
+            Shortcuts.Act.SAVE -> quickState(true)
+            Shortcuts.Act.LOAD -> quickState(false)
+            Shortcuts.Act.SLOT_DOWN, Shortcuts.Act.SLOT_UP -> {
+                val slot = (prefs.getInt("slot", 1) + (if (a == Shortcuts.Act.SLOT_UP) 0 else SLOTS - 2)) % SLOTS + 1
+                prefs.edit().putInt("slot", slot).apply()
+                quickToast("Slot $slot" + if (card.isNotEmpty() && !folders.state(stateName(), slot).exists()) ", empty" else "")
+            }
+            Shortcuts.Act.FAST -> { heldFast = down; sendButtons() }
+            Shortcuts.Act.REWIND -> if (cart != null) Native.setRewind(down) else if (down) quickToast("The ${machine()} can't rewind: it has too much memory to keep")
+        }
+    }
+
+    private var lastToast: Toast? = null
+    /** For things that can be said again before the last one has gone. */
+    private fun quickToast(s: String) {
+        lastToast?.cancel()
+        lastToast = Toast.makeText(this, s, Toast.LENGTH_SHORT).also { it.show() }
     }
 
     private fun buttonFor(code: Int): Int {
@@ -728,23 +837,34 @@ class MainActivity : Activity() {
                 KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_PAGE_UP -> if (down) panel.move(-8)
                 KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_PAGE_DOWN -> if (down) panel.move(8)
                 KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BUTTON_START -> if (first && !busy) panel.choose()
-                KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BUTTON_L2 -> if (first && !busy) panel.back()
+                KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> if (first && !busy) panel.back()
                 else -> return super.dispatchKeyEvent(e)
             }
             return true
         }
         val b = buttonFor(e.keyCode)
+        if (b == Gp.SELECT) { usedPad(); if (first || !down) shortcuts.select(down); return true }
+        withSelect(e.keyCode)?.let { w -> if (shortcuts.press(w, down)) { usedPad(); return true } }
         if (b != 0) {
             usedPad()
+            if (first) shortcuts.other()
             keyButtons = if (down) keyButtons or b else keyButtons and b.inv()
             sendButtons()
             return true
         }
         when (e.keyCode) {
-            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BUTTON_L2, KeyEvent.KEYCODE_BUTTON_MODE, KeyEvent.KEYCODE_MENU -> if (first) openMenu()
-            KeyEvent.KEYCODE_BUTTON_R2, KeyEvent.KEYCODE_TAB -> { triggerFast = down; sendButtons() }
+            KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BUTTON_MODE, KeyEvent.KEYCODE_MENU -> if (first) openMenu()
+            // A keyboard's, as RetroArch has them
+            KeyEvent.KEYCODE_F1 -> if (first) openMenu()
+            KeyEvent.KEYCODE_F2 -> if (first) shortcut(Shortcuts.Act.SAVE, true)
+            KeyEvent.KEYCODE_F4 -> if (first) shortcut(Shortcuts.Act.LOAD, true)
+            KeyEvent.KEYCODE_F6 -> if (first) shortcut(Shortcuts.Act.SLOT_DOWN, true)
+            KeyEvent.KEYCODE_F7 -> if (first) shortcut(Shortcuts.Act.SLOT_UP, true)
+            KeyEvent.KEYCODE_R -> if (first || !down) shortcut(Shortcuts.Act.REWIND, down)
+            KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_TAB -> if (first || !down) shortcut(Shortcuts.Act.FAST, down)
             // The rest of a gamepad's buttons do nothing, rather than whatever Android falls back to.
-            KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_BUTTON_THUMBL, KeyEvent.KEYCODE_BUTTON_THUMBR -> {}
+            KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_BUTTON_THUMBL, KeyEvent.KEYCODE_BUTTON_THUMBR,
+            KeyEvent.KEYCODE_BUTTON_L2, KeyEvent.KEYCODE_BUTTON_R2 -> {}
             else -> return super.dispatchKeyEvent(e)
         }
         return true
@@ -761,8 +881,9 @@ class MainActivity : Activity() {
             if (y < -0.45f) b = b or Gp.UP
             if (y > 0.45f) b = b or Gp.DOWN
         }
-        read(MotionEvent.AXIS_X, MotionEvent.AXIS_Y)
         read(MotionEvent.AXIS_HAT_X, MotionEvent.AXIS_HAT_Y)
+        val hat = b
+        read(MotionEvent.AXIS_X, MotionEvent.AXIS_Y)
         if (panel.visibility == View.VISIBLE) {
             if (b != menuStick) {
                 menuStick = b
@@ -773,12 +894,22 @@ class MainActivity : Activity() {
         }
         menuStick = 0
         if (b != 0) usedPad()
+        // On many gamepads the D-pad and triggers are axes, not buttons
+        fun axis(w: Shortcuts.With, down: Boolean): Boolean {
+            if (down == (w in hats)) return down && w in taken
+            if (down) { hats += w; if (shortcuts.press(w, true)) taken += w } else { hats -= w; taken -= w; shortcuts.press(w, false) }
+            return w in taken
+        }
+        if (axis(Shortcuts.With.LEFT, hat and Gp.LEFT != 0)) b = b and Gp.LEFT.inv()
+        if (axis(Shortcuts.With.RIGHT, hat and Gp.RIGHT != 0)) b = b and Gp.RIGHT.inv()
+        axis(Shortcuts.With.R2, maxOf(e.getAxisValue(MotionEvent.AXIS_RTRIGGER), e.getAxisValue(MotionEvent.AXIS_GAS)) > 0.5f)
+        axis(Shortcuts.With.L2, maxOf(e.getAxisValue(MotionEvent.AXIS_LTRIGGER), e.getAxisValue(MotionEvent.AXIS_BRAKE)) > 0.5f)
+        if (b and stickButtons.inv() != 0) shortcuts.other()
         if (b != stickButtons) { stickButtons = b; sendButtons() }
-        val r2 = maxOf(e.getAxisValue(MotionEvent.AXIS_RTRIGGER), e.getAxisValue(MotionEvent.AXIS_GAS)) > 0.5f
-        if (r2 != axisFast) { axisFast = r2; triggerFast = r2; sendButtons() }
         return true
     }
-    private var axisFast = false
+    private val hats = mutableSetOf<Shortcuts.With>()  // held, of those that are axes
+    private val taken = mutableSetOf<Shortcuts.With>() // and that a shortcut took
 
     private fun menuMove() {
         if (menuStick and Gp.UP != 0) panel.move(-1)

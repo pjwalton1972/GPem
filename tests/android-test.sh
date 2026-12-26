@@ -179,16 +179,38 @@ PY
 adb push cart.zip /sdcard/KilobyteConsole/cart.zip
 adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/KilobyteConsole/supervision.sv -t application/octet-stream -n uk.kilobyte.console/.MainActivity; sleep 5
 adb exec-out screencap -p > shots/q-supervision.png
+# the shortcuts, all with Select held: none is one alone
+S=/sdcard/KilobyteConsole/states
+with() { adb shell input keycombination -t $2 KEYCODE_BUTTON_SELECT $1; sleep 2; }
+for k in L1 R1 L2 R2; do adb shell input keyevent KEYCODE_BUTTON_$k; done; sleep 1
+[ -z "$(adb shell ls $S | grep 'supervision.Watara')" ]
+adb exec-out screencap -p > shots/q1-none-alone.png
+with KEYCODE_BUTTON_R1 150
+adb shell ls $S | grep "supervision.Watara Supervision.1.state"
+with KEYCODE_DPAD_RIGHT 600
+with KEYCODE_BUTTON_R1 600
+adb exec-out screencap -p > shots/q2-slot-2.png
+adb shell ls $S | grep "supervision.Watara Supervision.2.state"
+with KEYCODE_BUTTON_L2 1500
+with KEYCODE_BUTTON_L1 150
+adb exec-out screencap -p > shots/q3-loaded.png
+with KEYCODE_DPAD_LEFT 150
+with KEYCODE_BUTTON_START 150
+adb exec-out screencap -p > shots/q4-menu.png
 adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/KilobyteConsole/cart.zip -t application/zip -n uk.kilobyte.console/.MainActivity; sleep 5
 adb exec-out screencap -p > shots/r-gamate.png
+adb shell ls $S | grep "supervision.Watara Supervision.left.state" # where it was left, for next time
 adb shell input keyevent KEYCODE_BACK; sleep 1
 adb exec-out screencap -p > shots/s-cart-menu.png
 down 6; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 3
 adb shell ls -l /sdcard/KilobyteConsole/states | grep "tester.Gamate.1.state"
+adb shell input keyevent KEYCODE_HOME; sleep 3
+adb shell ls $S | grep "tester.Gamate.left.state"
 adb shell wm size reset; adb shell wm density reset; sleep 3
 adb shell am force-stop uk.kilobyte.console
 adb shell am start -W -n uk.kilobyte.console/.MainActivity; sleep 5
-adb exec-out screencap -p > shots/t-gamate-landscape.png
+adb exec-out screencap -p > shots/t-gamate-carried-on.png
+[ -z "$(adb shell ls $S | grep 'tester.Gamate.left')" ]
 adb shell pidof uk.kilobyte.console
 adb logcat -d | grep -E "FATAL EXCEPTION|Fatal signal" && exit 1
 # the picture: blue at the top left corner of the gradient, and not a black screen

@@ -21,6 +21,8 @@ class Folders(private val context: Context) {
 
     private val states get() = File(root, "states")
     fun state(card: String, slot: Int) = File(states, "$card.$slot.state")
+    /** Where a game was left, to carry on from. */
+    fun left(card: String) = File(states, "$card.left.state")
 
     fun make() {
         // This was GPem at first, with a folder of that name: carry on with it.

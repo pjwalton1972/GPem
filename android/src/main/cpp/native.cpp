@@ -5,6 +5,7 @@
 #include "../../../../core/cardimage.h"
 #include "../../../../core/console.h"
 #include "../../../../core/radio.h"
+#include "../../../../core/rewind.h"
 #include "../../../../core/gp2x_files.h"
 #include "../../../../core/gp32.h"
 #include <aaudio/AAudio.h>
@@ -75,6 +76,7 @@ struct Engine {
     std::unique_ptr<Gp2x> x2;                 // the GP2X, while one of its programs is in
     Places x2Places;
     std::unique_ptr<Console> cart;            // any of the consoles that take cartridges, while one's in
+    Rewind past;                              // of the cartridge's play
     std::string instruments;                  // for the GP2X's music
     bool recompile = true;                    // where it can
     std::mutex machine;                       // guards gp, x2, cart, original and the paths
@@ -99,7 +101,8 @@ struct Engine {
     std::atomic<int> touch{-1}, tap{-1};      // on the GP2X's screen, x | y << 16; and where a new one began
     std::atomic<bool> touchable{false};
     std::atomic<int> holdFrames{0};
-    std::atomic<bool> fast{false}, audioLost{false};
+    bool canRewind = false;                   // the loop's own
+    std::atomic<bool> fast{false}, rewinding{false}, audioLost{false};
     std::atomic<float> frameMs{0}, fps{0};
     Ring ring;
     AAudioStream* stream = nullptr;
@@ -192,7 +195,8 @@ struct Engine {
                 }
             }
             if (audioLost.exchange(false)) { closeAudio(); openAudio(); }
-            if (!fast) {
+            const bool quick = fast && !(rewinding && canRewind);
+            if (!quick) {
                 if (stream) {
                     // The sound card is the clock: keep about 45 ms queued.
                     for (int i = 0; i < 100 && ring.queued() > Gp32::AUDIO_RATE * 45 / 1000; i++)
@@ -208,7 +212,15 @@ struct Engine {
                 std::lock_guard<std::mutex> l(machine);
                 u32 b = buttons;
                 if (holdFrames > 0) { holdFrames--; b |= Gp32::B; }
-                if (cart) { cart->setButtons(b); cart->runFrame(); }
+                if (cart && rewinding) {
+                    if (frames % 2 == 0) if (const std::vector<u8> was = past.back(); !was.empty()) cart->loadState(was);
+                    cart->audio().assign(Console::AUDIO_RATE / 60 * 2, 0); // no sound, but it keeps the time
+                }
+                else if (cart) {
+                    cart->setButtons(b);
+                    cart->runFrame();
+                    if (past.due()) past.add(cart->saveState());
+                }
                 else if (x2) {
                     const int began = tap.exchange(-1), at = began >= 0 ? began : touch.load(); // however quick, it's seen
                     x2->setTouch(at >= 0, at & 0xFFFF, at >> 16);
@@ -218,14 +230,15 @@ struct Engine {
                 else { gp->setButtons(b); gp->runFrame(); radio.exchange(*gp); }
                 if (x2 || cart) radio.leave();
                 auto& a = cart ? cart->audio() : x2 ? x2->audio() : gp->audio();
-                if (!fast || ring.queued() < 2000) ring.push(a.data(), u32(a.size() / 2));
+                canRewind = cart != nullptr;
+                if (!quick || ring.queued() < 2000) ring.push(a.data(), u32(a.size() / 2));
                 a.clear();
                 (x2 ? x2->trace : gp->trace).clear();
                 touchable = x2 && x2->usesTouch();
                 shown = picture();
             }
             spent += std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
-            if (!fast || frames % 4 == 0) present(shown);
+            if (!quick || frames % 4 == 0) present(shown);
             frames++;
             const double elapsed = std::chrono::duration<double>(Clock::now() - second).count();
             if (elapsed >= 1) {
@@ -335,6 +348,7 @@ JNI(jboolean, reset)(JNIEnv*, jobject, jint firmware, jint y, jint mo, jint d, j
     std::lock_guard<std::mutex> l(e.machine);
     e.x2.reset();
     e.cart.reset();
+    e.past.clear();
     const bool real = !e.original.empty() && (firmware == 2 || (firmware == 0 && e.gp->card().hasProtectedGame()));
     if (!real || !e.gp->loadFirmware(e.original)) e.gp->useOwnFirmware();
     e.real = real;
@@ -390,7 +404,7 @@ JNI(jstring, startCart)(JNIEnv* env, jobject, jstring path, jstring name) {
     std::unique_ptr<Console> c = t->make(std::move(d));
     e.save();
     Engine::Picture p;
-    { std::lock_guard<std::mutex> l(e.machine); e.cart = std::move(c); e.x2.reset(); p = e.picture(); }
+    { std::lock_guard<std::mutex> l(e.machine); e.cart = std::move(c); e.past.clear(); e.x2.reset(); p = e.picture(); }
     e.present(p);
     return env->NewStringUTF(t->name);
 }
@@ -573,6 +587,7 @@ JNI(void, setSurface)(JNIEnv* env, jobject, jobject surface) {
 
 JNI(void, setScale)(JNIEnv*, jobject, jint k) { engine().scale = std::max(1, std::min(10, int(k))); }
 JNI(void, setButtons)(JNIEnv*, jobject, jint b) { engine().buttons = u32(b); }
+JNI(void, setRewind)(JNIEnv*, jobject, jboolean on) { engine().rewinding = on; }
 JNI(void, setFast)(JNIEnv*, jobject, jboolean on) { engine().fast = on; }
 JNI(jboolean, save)(JNIEnv*, jobject) { return engine().save(); }
 JNI(jfloat, fps)(JNIEnv*, jobject) { return engine().fps; }

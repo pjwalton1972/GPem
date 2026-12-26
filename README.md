@@ -21,7 +21,13 @@ This began as GPem, a GP32 and GP2X emulator, and that's still what those two pa
 | L / R | A / S | Shoulders |
 | Start / Select | Enter / Backspace | Start / Back |
 
-F1 open file, F2 choose the GP32's firmware, F3 go back to the GP32, F4 the GP2X's menu, F5 reset, F6 save state, F7 load it, P pause, F11 full screen, H shows the keys, hold Tab to fast-forward.
+On a gamepad, shortcuts are always with Select held: R1 save state, L1 load it, Left and Right change the slot, R2 fast forward, L2 rewind
+(consoles with cartridges), Start the menu (on a computer, the list of keys). No button is a shortcut by itself. See `GUIDELINES.md` for what every console does the same way.
+
+On a keyboard: F1 open a file (the menu, on Android), F2 save state, F4 load it, F6 and F7 change the slot, R rewind, hold Tab to fast-forward. On a computer
+also: F3 go back to the GP32, F5 reset, F9 the GP2X's menu, F10 choose the GP32's firmware, P pause, F11 full screen, H shows the keys.
+
+Leaving a game keeps your place in it, for when you next open it. Reset starts it again.
 
 ## GP32
 
@@ -40,7 +46,7 @@ Changes to a card are saved to a copy in Kilobyte Console's own settings folder.
 
 ## GP2X
 
-Choose the GP2X in the menu (F4 on a computer, which asks for the folder your programs are in; Shift+F4 to change it). It starts
+Choose the GP2X in the menu (F9 on a computer, which asks for the folder your programs are in; Shift+F9 to change it). It starts
 at GMenu2X, with every GP2X program found, zipped or not, sorted into games, emulators, interpreters (game engines) and
 applications. Quitting a program goes back there. The links are yours to change: Select has the options, and what you delete
 stays deleted. Zips are read as they are, without unpacking.
@@ -85,7 +91,7 @@ On a Mac, if it won't open: System Settings, Privacy & Security, Open Anyway. On
 
 Every push to `main` builds `KilobyteConsole.apk` and puts it on the repo's `latest` release.
 Put your games (zips are fine) in a `KilobyteConsole` folder on the device, or anywhere else, and choose them in the app.
-Saves are kept in its `saves`, and save states (five for each game) in `states`. A `GPem` folder from before the change of name is renamed, with everything in it. Back or L2 opens the menu, R2 fast-forwards.
+Saves are kept in its `saves`, and save states (five for each game) in `states`. A `GPem` folder from before the change of name is renamed, with everything in it. Back opens the menu.
 
 ## Building
 
