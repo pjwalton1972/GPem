@@ -51,6 +51,10 @@ fun hideSystemUi(w: Window) {
 }
 
 const val SLOTS = 5
+private const val BUTTONS_ROW = 9
+/** The consoles' buttons, by name. */
+private val BUTTONS = listOf("A" to Gp.A, "B" to Gp.B, "X" to Gp.X, "Y" to Gp.Y, "L" to Gp.L, "R" to Gp.R, "Start" to Gp.START, "Select" to Gp.SELECT,
+    "Up" to Gp.UP, "Down" to Gp.DOWN, "Left" to Gp.LEFT, "Right" to Gp.RIGHT, "Stick, pressed" to Gp.STICK, "Volume up" to Gp.VOLUP, "Volume down" to Gp.VOLDOWN)
 
 class MainActivity : Activity() {
     private lateinit var prefs: SharedPreferences
@@ -587,6 +591,7 @@ class MainActivity : Activity() {
     private fun closePanel() {
         shows++
         panel.visibility = View.GONE
+        readLayout()
         updateRunning()
         tellSide()
     }
@@ -623,7 +628,7 @@ class MainActivity : Activity() {
             updateControls()
             again()
         }
-        toggle(if (gp2x != null) "Swap A with B, and X with Y" else "Swap A and B", own("swapAB"), prefs.getBoolean("swapAB", false), "If your controller has them the other way round")
+        rows += Row("Buttons", "What each of your gamepad's does on the ${machine()}") { chooseButtons() }
         toggle("Show speed", "speed", false)
         if (canRecompile) toggle("Recompiler", "recompiler", true, "Much faster. Turn it off only if something goes wrong") { Native.setRecompiler(prefs.getBoolean("recompiler", true)) }
         // What only this console has
@@ -951,7 +956,7 @@ class MainActivity : Activity() {
     }
 
     private fun sendButtons() {
-        Native.setButtons(touchButtons or keyButtons or stickButtons)
+        Native.setButtons((touchButtons or keyButtons or stickButtons or padHeld.fold(0) { all, p -> all or (layout[p] ?: 0) }) and has())
         Native.setFast(heldFast || menuFast)
     }
 
@@ -959,6 +964,7 @@ class MainActivity : Activity() {
         touchButtons = 0
         keyButtons = 0
         stickButtons = 0
+        padHeld.clear()
         heldFast = false
         Native.setRewind(false)
         shortcuts.clear()
@@ -1004,26 +1010,75 @@ class MainActivity : Activity() {
         lastToast = Toast.makeText(this, s, Toast.LENGTH_SHORT).also { it.show() }
     }
 
-    private fun buttonFor(code: Int): Int {
-        val swap = prefs.getBoolean(own("swapAB"), prefs.getBoolean("swapAB", false))
-        return when (code) {
-            KeyEvent.KEYCODE_DPAD_LEFT -> Gp.LEFT
-            KeyEvent.KEYCODE_DPAD_RIGHT -> Gp.RIGHT
-            KeyEvent.KEYCODE_DPAD_UP -> Gp.UP
-            KeyEvent.KEYCODE_DPAD_DOWN -> Gp.DOWN
-            KeyEvent.KEYCODE_BUTTON_A -> if (swap) Gp.B else Gp.A
-            KeyEvent.KEYCODE_BUTTON_B -> if (swap) Gp.A else Gp.B
-            KeyEvent.KEYCODE_X -> Gp.A
-            KeyEvent.KEYCODE_Z -> Gp.B
-            KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_C -> if (gp2x == null) 0 else if (swap) Gp.Y else Gp.X
-            KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_V -> if (gp2x == null) 0 else if (swap) Gp.X else Gp.Y
-            KeyEvent.KEYCODE_BUTTON_THUMBL -> if (gp2x == null) 0 else Gp.STICK
-            KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_A -> Gp.L
-            KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_S -> Gp.R
-            KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_ENTER -> Gp.START
-            KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_DEL -> Gp.SELECT
-            else -> 0
+    /** The gamepad's buttons, which can each be any of the console's. Its D-pad and stick are always the D-pad, and Select is always Select. */
+    private enum class Pad(val label: String, val code: Int) {
+        A("A", KeyEvent.KEYCODE_BUTTON_A), B("B", KeyEvent.KEYCODE_BUTTON_B), X("X", KeyEvent.KEYCODE_BUTTON_X), Y("Y", KeyEvent.KEYCODE_BUTTON_Y),
+        L1("L1", KeyEvent.KEYCODE_BUTTON_L1), R1("R1", KeyEvent.KEYCODE_BUTTON_R1), L2("L2", KeyEvent.KEYCODE_BUTTON_L2), R2("R2", KeyEvent.KEYCODE_BUTTON_R2),
+        L3("Left stick, pressed", KeyEvent.KEYCODE_BUTTON_THUMBL), R3("Right stick, pressed", KeyEvent.KEYCODE_BUTTON_THUMBR), START("Start", KeyEvent.KEYCODE_BUTTON_START)
+    }
+    private val padHeld = mutableSetOf<Pad>()
+    private var layout = mapOf<Pad, Int>() // what they do on this console, or in this game
+
+    private fun usual(): Map<Pad, Int> {
+        val swap = prefs.getBoolean(own("swapAB"), prefs.getBoolean("swapAB", false)) // a setting there was before these
+        val m = mapOf(Pad.A to (if (swap) Gp.B else Gp.A), Pad.B to (if (swap) Gp.A else Gp.B), Pad.X to (if (swap) Gp.Y else Gp.X), Pad.Y to (if (swap) Gp.X else Gp.Y),
+            Pad.L1 to Gp.L, Pad.R1 to Gp.R, Pad.L3 to Gp.STICK, Pad.START to Gp.START)
+        return m.filterValues { it and has() != 0 }
+    }
+    private fun has() = controls.has or if (system === Machine.GP2X) Gp.STICK or Gp.VOLUP or Gp.VOLDOWN else 0
+    private fun forGame() = "buttons in ${stateName()} ${system?.name}"
+    private fun justThisGame() = card.isNotEmpty() && gp2x?.kind != Kind.MENU && prefs.contains(forGame())
+    private fun readLayout() {
+        val kept = prefs.getString(if (justThisGame()) forGame() else own("buttons"), null)
+        layout = if (kept == null) usual() else kept.split(' ').filter { ':' in it }.mapNotNull { p -> Pad.entries.firstOrNull { it.name == p.substringBefore(':') }?.let { it to (p.substringAfter(':').toIntOrNull() ?: 0) } }.toMap()
+    }
+    private fun keepLayout() = prefs.edit().putString(if (justThisGame()) forGame() else own("buttons"), layout.entries.joinToString(" ") { "${it.key.name}:${it.value}" } + " ").apply()
+
+    private fun nameOf(bit: Int) = BUTTONS.firstOrNull { it.second == bit }?.first ?: "Nothing"
+    private fun chooseButtons(select: Int = 0) {
+        readLayout()
+        val rows = Pad.entries.map { p -> Row("${p.label}:  ${nameOf(layout[p] ?: 0)}") { chooseFor(p) } }.toMutableList()
+        if (card.isNotEmpty() && gp2x?.kind != Kind.MENU) rows += Row("Just for $card: ${if (justThisGame()) "on" else "off"}", "Its own layout, apart from the ${machine()}'s") {
+            if (justThisGame()) prefs.edit().remove(forGame()).apply()
+            else prefs.edit().putString(forGame(), "").apply().also { keepLayout() }
+            chooseButtons(panel.selection)
         }
+        rows += Row("Restore defaults") {
+            layout = usual()
+            if (justThisGame()) keepLayout() else prefs.edit().remove(own("buttons")).apply()
+            chooseButtons(panel.selection)
+        }
+        panelBack = { openMenu(BUTTONS_ROW) }
+        showPanel("Buttons: " + if (justThisGame()) card else machine(), "Yours, and what they do. With Select held they're the shortcuts, whatever they do here", rows, select)
+    }
+    private fun chooseFor(p: Pad) {
+        val now = layout[p] ?: 0
+        val all = listOf("Nothing" to 0) + BUTTONS.filter { it.second and has() != 0 }
+        panelBack = { chooseButtons(p.ordinal) }
+        showPanel("${p.label} is", "", all.map { (name, bit) -> Row((if (bit == now) "\u2713 " else "") + name) { layout = layout + (p to bit); keepLayout(); chooseButtons(p.ordinal) } }, all.indexOfFirst { it.second == now })
+    }
+
+    private fun keyFor(code: Int): Int = when (code) {
+        KeyEvent.KEYCODE_DPAD_LEFT -> Gp.LEFT
+        KeyEvent.KEYCODE_DPAD_RIGHT -> Gp.RIGHT
+        KeyEvent.KEYCODE_DPAD_UP -> Gp.UP
+        KeyEvent.KEYCODE_DPAD_DOWN -> Gp.DOWN
+        KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_DEL -> Gp.SELECT
+        // A keyboard's
+        KeyEvent.KEYCODE_X -> Gp.A
+        KeyEvent.KEYCODE_Z -> Gp.B
+        KeyEvent.KEYCODE_C -> Gp.X
+        KeyEvent.KEYCODE_V -> Gp.Y
+        KeyEvent.KEYCODE_A -> Gp.L
+        KeyEvent.KEYCODE_S -> Gp.R
+        KeyEvent.KEYCODE_ENTER -> Gp.START
+        else -> 0
+    }
+
+    private fun press(p: Pad, down: Boolean) {
+        usedPad()
+        if (down) { if (padHeld.add(p)) shortcuts.other() } else padHeld -= p
+        sendButtons()
     }
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
@@ -1042,9 +1097,10 @@ class MainActivity : Activity() {
             }
             return true
         }
-        val b = buttonFor(e.keyCode)
+        val b = keyFor(e.keyCode)
         if (b == Gp.SELECT) { usedPad(); if (first || !down) shortcuts.select(down); return true }
         withSelect(e.keyCode)?.let { w -> if (shortcuts.press(w, down)) { usedPad(); return true } }
+        Pad.entries.firstOrNull { it.code == e.keyCode }?.let { p -> if (first || !down) press(p, down); return true }
         if (b != 0) {
             usedPad()
             if (first) shortcuts.other()
@@ -1062,9 +1118,6 @@ class MainActivity : Activity() {
             KeyEvent.KEYCODE_F7 -> if (first) shortcut(Shortcuts.Act.SLOT_UP, true)
             KeyEvent.KEYCODE_R -> if (first || !down) shortcut(Shortcuts.Act.REWIND, down)
             KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_TAB -> if (first || !down) shortcut(Shortcuts.Act.FAST, down)
-            // The rest of a gamepad's buttons do nothing, rather than whatever Android falls back to.
-            KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_BUTTON_THUMBL, KeyEvent.KEYCODE_BUTTON_THUMBR,
-            KeyEvent.KEYCODE_BUTTON_L2, KeyEvent.KEYCODE_BUTTON_R2 -> {}
             else -> return super.dispatchKeyEvent(e)
         }
         return true
@@ -1097,7 +1150,9 @@ class MainActivity : Activity() {
         // On many gamepads the D-pad and triggers are axes, not buttons
         fun axis(w: Shortcuts.With, down: Boolean): Boolean {
             if (down == (w in hats)) return down && w in taken
-            if (down) { hats += w; if (shortcuts.press(w, true)) taken += w } else { hats -= w; taken -= w; shortcuts.press(w, false) }
+            val p = if (w == Shortcuts.With.R2) Pad.R2 else if (w == Shortcuts.With.L2) Pad.L2 else null
+            if (down) { hats += w; if (shortcuts.press(w, true)) taken += w else if (p != null) press(p, true) }
+            else { hats -= w; taken -= w; shortcuts.press(w, false); if (p != null) press(p, false) }
             return w in taken
         }
         if (axis(Shortcuts.With.LEFT, hat and Gp.LEFT != 0)) b = b and Gp.LEFT.inv()

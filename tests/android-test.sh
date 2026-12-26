@@ -247,6 +247,12 @@ adb exec-out screencap -p > shots/t1-gamate-started.png
 adb shell input keyevent KEYCODE_BACK; sleep 1
 down 3; adb shell input keyevent KEYCODE_BUTTON_A; sleep 5
 adb exec-out screencap -p > shots/t2-gamate-resumed.png
+# the gamepad's X made to be A: the last box is black while it's held
+adb shell input keyevent KEYCODE_BACK; sleep 1
+down 9; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; down 2; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1
+adb exec-out screencap -p > shots/t3-buttons.png
+adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1
+(sleep 1; adb exec-out screencap -p > shots/t4-x-is-a.png) & adb shell input keycombination -t 3000 KEYCODE_BUTTON_X KEYCODE_BUTTON_THUMBR; wait
 # a second screen comes: the game stays on the bigger, and the other has its slots, with a picture of one saved; its menu; swapped; and gone again
 adb shell settings put global overlay_display_devices 1240x1080/360; sleep 5
 other=$(adb shell dumpsys SurfaceFlinger --display-id | grep -i overlay | grep -o "[0-9]\{6,\}" | head -1)

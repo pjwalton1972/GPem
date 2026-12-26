@@ -17,7 +17,7 @@ What every console here does the same way. New ones follow these from the start.
    | Start | menu | F1 on Android |
 
    These are RetroPie's and RetroArch's, which people know already. Android's Back opens the menu too.
-2. **Buttons go by position**: the right-hand button on the console is the right-hand one here. They can be changed, for a console or for one game.
+2. **Buttons go by position**: the right-hand button on the console is the right-hand one here. They can be changed, for a console or for one game: Buttons, in the menu.
 3. **Switching consoles, and opening games, work exactly as in Kilobyte.** Choosing a console changes to it, with nothing in it, and shows its
    settings. No game or folder is asked for until Open game is chosen, which shows that console's games, in its own games folder. Resume goes back to
    its last game. If it needs a BIOS, its menu says exactly which.
@@ -44,5 +44,5 @@ What every console here does the same way. New ones follow these from the start.
 11. **Full speed on modest devices.** The Retroid Pocket Duo is the one to measure by.
 12. **No commercial games, firmware or ROMs here**, nor ways around their protection.
 
-Not there yet: changing the buttons (2), LCD effects and palettes (6), rewind on the GP32 and GP2X,
+Not there yet: LCD effects and palettes (6), rewind on the GP32 and GP2X,
 whose memory is too large to keep that often.
