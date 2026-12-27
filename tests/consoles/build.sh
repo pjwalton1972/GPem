@@ -17,6 +17,23 @@ for l in open("/tmp/megaduck.ihx"):
 for i in range(1, 4): d[i * 0x4000] = 0xA0 + i
 open("megaduck.duck", "wb").write(d)
 PY
+for c in 0 1; do
+  (echo "COLOUR = $c"; cat gameboy.s) > /tmp/gameboy.s
+  sdasgb -o /tmp/gameboy.rel /tmp/gameboy.s && sdldgb -n -i /tmp/gameboy.ihx /tmp/gameboy.rel && python3 - $c <<'PY'
+import sys
+c = int(sys.argv[1])
+d = bytearray(b"\xff" * 0x10000)
+for l in open("/tmp/gameboy.ihx"):
+    n, a = int(l[1:3], 16), int(l[3:7], 16)
+    if l[7:9] == "00": d[a:a + n] = bytes.fromhex(l[9:9 + 2 * n])
+for i in range(1, 4): d[i * 0x4000] = 0xA0 + i
+d[0x104:0x134] = bytes(48) # where the maker's name would be, which isn't ours to copy
+d[0x13A:0x14D] = bytes([0] * 9 + [0xC0 * c, 0, 0, 0, 0x1B, 1, 3, 1, 0x33, 0])
+d[0x14D] = -sum(d[0x134:0x14D]) - 25 & 255
+d[0x14E:0x150] = (sum(d) - d[0x14E] - d[0x14F] & 0xFFFF).to_bytes(2, "big")
+open("gameboy.gbc" if c else "gameboy.gb", "wb").write(d)
+PY
+done
 # and cc65's C, for the Lynx
 cl65 -t lynx -O -o lynx.lnx lynx.c && rm -f lynx.o
 # and NASM, for the WonderSwans

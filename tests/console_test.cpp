@@ -50,9 +50,9 @@ int main(int argc, char** argv) {
     check(consoleFor("x.bin", d) == t, "known by what's in it");
     c->setButtons(0);
     for (int i = 0; i < frames; i++) { c->audio().clear(); c->runFrame(); }
-    const bool gamate = std::strcmp(t->name, "Watara Supervision") != 0, duck = !std::strcmp(t->name, "Mega Duck"), lynx = !std::strcmp(t->name, "Atari Lynx"), swan = !std::strncmp(t->name, "WonderSwan", 10), pocket = !std::strncmp(t->name, "Neo Geo Pocket", 14), mini = !std::strcmp(t->name, "Pokemon Mini"), com = !std::strcmp(t->name, "Game.com"); // the Duck's is set out as the Gamate's is
+    const bool gamate = std::strcmp(t->name, "Watara Supervision") != 0, boy = !std::strncmp(t->name, "Game Boy", 8), duck = boy || !std::strcmp(t->name, "Mega Duck"), lynx = !std::strcmp(t->name, "Atari Lynx"), swan = !std::strncmp(t->name, "WonderSwan", 10), pocket = !std::strncmp(t->name, "Neo Geo Pocket", 14), mini = !std::strcmp(t->name, "Pokemon Mini"), com = !std::strcmp(t->name, "Game.com"); // the Duck's is set out as the Gamate's is
     const auto box = [&](int i, const Console* x = nullptr) { return (x ? x : c.get())->frame()[static_cast<size_t>((mini ? 12 : 16) * c->width() + i * (mini ? 8 : gamate ? 16 : 20) + 4)]; };
-    const u32 black = com ? 0x1B2A20 : mini ? 0x161E1A : lynx ? 0xFFFFFF : swan || (pocket && t->name[14]) ? 0 : pocket ? 0x111111 : gamate ? 0x12424C : 0x121212;
+    const u32 black = boy ? (t->name[8] ? 0 : 0x1F1F1F) : com ? 0x1B2A20 : mini ? 0x161E1A : lynx ? 0xFFFFFF : swan || (pocket && t->name[14]) ? 0 : pocket ? 0x111111 : gamate ? 0x12424C : 0x121212;
     for (int i = 0; i < 7; i++) check(box(i) == black, ("check " + std::to_string(i)).c_str());
     check(box(7) != black && !c->rumble(), "no button");
     // Four shades along the bottom
@@ -94,7 +94,7 @@ int main(int argc, char** argv) {
         check(box(7, to.get()) != black, "somewhere else");
     }
     // What's kept with the power off
-    if (swan || pocket || mini || com) {
+    if (swan || pocket || mini || com || boy) {
         const std::vector<u8> kept = c->memory();
         const size_t at = pocket ? 16 : com ? 0x1800 : 0; // after what says where it goes
         std::unique_ptr<Console> next = t->make(d);

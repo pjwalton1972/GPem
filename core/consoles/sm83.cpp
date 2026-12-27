@@ -70,6 +70,7 @@ void Sm83::step() {
     if (halted) {
         if (!bus_.interrupts()) { bus_.idle(); return; }
         halted = false;
+        if (bus_.slowToWake()) bus_.idle();
     }
     if (ime && bus_.interrupts()) {
         ime = false;

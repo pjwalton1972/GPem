@@ -15,6 +15,7 @@ public:
     virtual void idle() = 0;
     virtual u8 interrupts() = 0;        // those asked for and allowed, as bits; takes no time
     virtual void taken(int which) = 0;
+    virtual bool slowToWake() = 0;      // a HALT that's over takes a cycle more
     virtual void stopped() = 0;         // it ran a STOP
 };
 

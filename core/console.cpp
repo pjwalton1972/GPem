@@ -17,14 +17,17 @@ namespace gpem {
 
 const std::vector<ConsoleType>& consoleTypes() {
     static const char* const FLAT = "X Y1,R Y2,Y Y3,L Y4"; // a WonderSwan's, unless it's on its end
+    static const char* const COLOUR = "Game Boy Color";
     static const std::vector<ConsoleType> all = {
         {"Atari Lynx", "Atari, 1989", "Built in: Kilobyte Console has its own", "L Option 1,R Option 2,START Pause", ".lnx .lyx .o ", Lynx::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Lynx>(std::move(d)); }},
+        {"Game Boy", "Nintendo, 1989", "None needed: games start without it", "", ".gb ", Dmg::mineGameBoy, [](std::vector<u8> d) -> std::unique_ptr<Console> { const bool c = Dmg::onlyColour(d); return std::make_unique<Dmg>(std::move(d), c ? Dmg::COLOUR : Dmg::GAMEBOY); }},
         {"Gamate", "Bit Corporation, 1990", "Built in: Kilobyte Console has its own", "", ".gam ", Gamate::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Gamate>(std::move(d)); }},
         {"Watara Supervision", "Watara, 1992", "None: this console never had one", "", ".sv ", Supervision::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Supervision>(std::move(d)); }},
-        {"Mega Duck", "Creatronic, 1993", "None: this console never had one", "", ".duck .md1 .md2 ", Dmg::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Dmg>(std::move(d), true); }},
+        {"Mega Duck", "Creatronic, 1993", "None: this console never had one", "", ".duck .md1 .md2 ", Dmg::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Dmg>(std::move(d), Dmg::DUCK); }},
         {GameCom::NAME, "Tiger, 1997", "Built in: COMplete's open BIOS", "X C,Y D,START Pause,SELECT Menu,L Sound", ".tgc ", GameCom::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<GameCom>(std::move(d)); },
             "Tiger's own can be used too, if you have it: two .bin files, of 4 KB and 256 KB. Choose each with Open game", true},
         {"Neo Geo Pocket", "SNK, 1998", "Built in: Kilobyte Console has its own", "START Option", ".ngp ", NeoGeoPocket::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<NeoGeoPocket>(std::move(d), false); }},
+        {COLOUR, "Nintendo, 1998", "None needed: games start without it", "", ".gbc .cgb ", Dmg::mineColour, [](std::vector<u8> d) -> std::unique_ptr<Console> { const bool c = Dmg::mineColour(d); return std::make_unique<Dmg>(std::move(d), c ? Dmg::COLOUR : Dmg::GAMEBOY); }},
         {"WonderSwan", "Bandai, 1999", "None needed: games start without it", FLAT, ".ws ", WonderSwan::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<WonderSwan>(std::move(d), false); }},
         {"Neo Geo Pocket Color", "SNK, 1999", "Built in: Kilobyte Console has its own", "START Option", ".ngc .ngpc ", NeoGeoPocket::mineColour, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<NeoGeoPocket>(std::move(d), true); }},
         {"WonderSwan Color", "Bandai, 2000", "None needed: games start without it", FLAT, ".wsc ", WonderSwan::mineColour, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<WonderSwan>(std::move(d), true); }},
@@ -74,10 +77,15 @@ const ConsoleType* consoleFor(const std::string& name) {
 }
 const ConsoleType* consoleFor(const std::string& name, const std::vector<u8>& d, const std::string& likely) {
     if (d.empty()) return nullptr;
-    if (const ConsoleType* t = consoleFor(name)) return t;
+    if (const ConsoleType* t = consoleFor(name)) {
+        // Many of the Game Boy's are in colour on a Color, and the name doesn't say. They're for that, unless it's the Game Boy that was asked for
+        if (std::string(t->name) == "Game Boy" && Dmg::mineColour(d) && (likely != t->name || Dmg::onlyColour(d))) for (const ConsoleType& c : consoleTypes()) if (c.mine == Dmg::mineColour) return &c;
+        return t;
+    }
     if (extension(name) != ".bin") return nullptr;
     const ConsoleType* guess = nullptr;
     for (const ConsoleType& t : consoleTypes()) if (t.name == likely) { if (t.mine(d)) return &t; guess = &t; }
+    if (Dmg::mineColour(d)) for (const ConsoleType& t : consoleTypes()) if (t.mine == Dmg::mineColour) return &t;
     for (const ConsoleType& t : consoleTypes()) if (t.mine(d)) return &t;
     return guess;
 }

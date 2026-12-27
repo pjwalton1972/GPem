@@ -1,15 +1,17 @@
 # Kilobyte Console
 
-An emulator for lots of consoles, for Android, Windows, macOS and Linux, starting with the rarer handhelds:
+An emulator for lots of consoles, for Android, Windows, macOS and Linux, the rarer handhelds first, and some that aren't:
 
 | Console | | Files |
 |---|---|---|
 | Atari Lynx | 1989 | `.lnx`, `.lyx`, `.o` |
+| Nintendo Game Boy | 1989 | `.gb`, `.bin` |
 | Bit Corporation Gamate | 1990 | `.gam`, `.bin` |
 | Watara Supervision | 1992 | `.sv`, `.bin` |
 | Mega Duck, or Cougar Boy | 1993 | `.duck`, `.md1`, `.md2`, `.bin` |
 | Tiger Game.com | 1997 | `.tgc`, `.bin` |
 | SNK Neo Geo Pocket | 1998 | `.ngp` |
+| Nintendo Game Boy Color | 1998 | `.gbc`, `.cgb`, `.gb` |
 | Bandai WonderSwan | 1999 | `.ws` |
 | SNK Neo Geo Pocket Color | 1999 | `.ngc`, `.ngpc` |
 | Bandai WonderSwan Color | 2000 | `.wsc` |
@@ -155,6 +157,10 @@ built-in one, in the menu. Touch the picture for its touchscreen. C is X, D is Y
 when it's left alone, and any button turns it on again. Its link cable and modem aren't there, nor its second slot, and its clock starts from nothing each time.
 The Lynx's sprites are the same, dot for dot, as Handy's on tens of thousands of made-up ones. Games that are played with it on its side are turned upright.
 Its link cable isn't there, nor saving to a cartridge's memory (which only homebrew has). Its option buttons are L and R, and Pause is Start.
+The Game Boy and Game Boy Color pass all of Blargg's tests that were tried, for the processor, timing and sound; every one of Mooneye's for the Game Boys that they are; and both of Matt
+Currie's acid tests, dot for dot. Of Gambatte's four and a half thousand or so, which are about things that hardly any game depends on, they pass 70%. Those are programs made to test emulators: no games
+have been tried yet. A `.gb` that has colours starts as a Color's, unless you've chosen the Game Boy. Plain Game Boy games are in four greens, as on the first ones. Saves are kept as other emulators
+keep them, clock and all, and the clock goes on while you're away. Rumble cartridges shake your device. There's no link cable, infra-red, printer, camera or Super Game Boy, nor Kirby Tilt 'n' Tumble's tilting.
 The Mega Duck's processor, timing and sound pass all of Blargg's tests for the Game Boy, which it nearly is. The Supervision's link cable isn't there.
 
 ## Credits
@@ -167,6 +173,7 @@ times it uses. Its start-up ROM is FreeBIOS, which Team Pokemé put in the publi
 The Game.com follows Sharp's manual, Wilbert Pol and Robbbert's work for MAME (BSD-3-Clause), and what jonknibbs' COMplete and Jamie Blanks' MiSTer core have since found out.
 Its BIOS is COMplete's open one, by jonknibbs (MIT licence), with a voice made by Carnegie Mellon University's Flite: see `notices/licences/gamecom_bios.txt`.
 The Lynx follows Epyx and Atari's own documents, as Keith Wilkins' Handy (zlib licence) and MAME worked them out in practice.
+The Game Boys follow the Pan Docs and Lior Halphon's SameBoy (Expat licence), and the tests of Shay Green, Joonas Javanainen, Matt Currie and Sindre Aamås.
 What's known of the Supervision and Gamate comes from Kevin Horton, Peter Trauner, Groepaz and MAME's drivers for them;
 and of the Mega Duck, from GBDK-2020's authors and MAME.
 Register layout and pin wiring were checked against MAME's GP32 driver and SmartMedia device
