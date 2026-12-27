@@ -8,8 +8,28 @@ https://creativecommons.org/licenses/by/4.0/
 Changes: trimmed, made smaller, given a thin light edge and saved as WebP. The Neo Geo Pocket's is the
 Neo Geo Pocket Color's with its screen made grey.
 
-Those of the Gamate, Game.com, GP32 and GP2X aren't his. They're stand-ins drawn for Kilobyte Console,
-under its own licence.
+Four are from photographs on Wikimedia Commons. Changes to all four: cut out, straightened, made smaller,
+the screen made plain blue, given a thin light edge and saved as WebP; the GP32 and GP2X also lightened.
+As changed, each is still under the licence given with it here.
+
+Gamate: "Gamate (Console only).jpg" by Miguel Durán, museo8bits.com
+https://commons.wikimedia.org/wiki/File:Gamate_(Console_only).jpg
+Creative Commons Attribution-ShareAlike 2.5 Generic (CC BY-SA 2.5)
+https://creativecommons.org/licenses/by-sa/2.5/
+
+GP32: "GP32 black.png" by Neuroblaster
+https://commons.wikimedia.org/wiki/File:GP32_black.png
+Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+https://creativecommons.org/licenses/by-sa/4.0/
+
+GP2X: "GP2X taras.jpg" by Taras
+https://commons.wikimedia.org/wiki/File:GP2X_taras.jpg
+Creative Commons Attribution-ShareAlike 3.0 Unported (CC BY-SA 3.0)
+https://creativecommons.org/licenses/by-sa/3.0/
+
+Game.com: "Tiger-Game-Com-FL.jpg" by Evan-Amos
+https://commons.wikimedia.org/wiki/File:Tiger-Game-Com-FL.jpg
+Released into the public domain by him
 
 The icons are provided as they are, with no warranties: see the licence. The consoles' names and designs
 belong to their makers, who have nothing to do with Kilobyte Console.

@@ -838,7 +838,7 @@ class MainActivity : Activity() {
         }
         rows += Row("About", "Whose work is in this") {
             panelBack = { openMenu(rows.size - 2) }
-            showPanel("About", "Kilobyte Console\n\u00A9 2026 Pete Walton. Free software, under the GNU General Public License, version 3 or later. It comes with no warranty.\ngithub.com/pjwalton1972/KilobyteConsole\n\nMost pictures of consoles: Retro game console icons by KyleBing, CC BY 4.0, with changes.\ngithub.com/KyleBing/retro-game-console-icons\n\nThe rest of the credits are in the README there.", listOf(Row("Back") { panelBack() }))
+            showPanel("About", "Kilobyte Console\n\u00A9 2026 Pete Walton. Free software, under the GNU General Public License, version 3 or later. It comes with no warranty.\ngithub.com/pjwalton1972/KilobyteConsole\n\nMost pictures of consoles: Retro game console icons by KyleBing, CC BY 4.0, with changes.\ngithub.com/KyleBing/retro-game-console-icons\n\nFour from photographs on Wikimedia Commons, with changes: Gamate by Miguel Dur\u00E1n, CC BY-SA 2.5; GP32 by Neuroblaster, CC BY-SA 4.0; GP2X by Taras, CC BY-SA 3.0; Game.com by Evan-Amos, public domain.\n\nThe rest of the credits are in the README there.", listOf(Row("Back") { panelBack() }))
         }
         rows += Row("Close Kilobyte Console") { finish() }
         val v = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""

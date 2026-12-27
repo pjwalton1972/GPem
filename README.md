@@ -196,7 +196,7 @@ The Mega Duck's processor, timing and sound pass all of Blargg's tests for the G
 
 ## Credits
 
-The consoles' pictures are from KyleBing's [Retro game console icons](https://github.com/KyleBing/retro-game-console-icons) (CC BY 4.0), but for the Gamate's, Game.com's, GP32's and GP2X's: see `notices/licences/console_icons.txt`.
+The consoles' pictures are from KyleBing's [Retro game console icons](https://github.com/KyleBing/retro-game-console-icons) (CC BY 4.0), but for four from photographs on Wikimedia Commons: the Gamate by Miguel Durán (CC BY-SA 2.5), the GP32 by Neuroblaster (CC BY-SA 4.0), the GP2X by Taras (CC BY-SA 3.0) and the Game.com by Evan-Amos (public domain). All have been changed: see `notices/licences/console_icons.txt`.
 The WonderSwan follows the WStech document by Judge and Dox, MAME, Mednafen as libretro keeps it, the WSdev wiki, and the tests of Fredrik Ahlström, Robert Peip and asie.
 The Neo Geo Pocket follows MAME, Mednafen as libretro keeps it (which was NeoPop), and the measurements of real ones by Tixul and Napsterix, for NgpCraft. Its lettering is
 Daniel Hepper's, and Num Kadoma's Misaki Gothic for the kana.
