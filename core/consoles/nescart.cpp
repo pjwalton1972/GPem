@@ -131,7 +131,7 @@ void NesCart::map() {
             }
             const bool turned = !simple && r[8] & 0x40;
             const int end = static_cast<int>(prg_.size() / 0x2000);
-            prg8(0, turned ? end - 2 : r[6] & 0x3F); prg8(1, r[7] & 0x3F); prg8(2, turned ? r[6] & 0x3F : end - 2); prg8(3, end - 1);
+            prg8(0, turned ? end - 2 : r[6]); prg8(1, r[7]); prg8(2, turned ? r[6] : end - 2); prg8(3, end - 1);
             if (board_ == 4 || board_ == 119) mirror(r[9] & 1 ? FLAT : UPRIGHT);
             if (board_ == 154) mirror(r[9] & 0x40 ? SECOND : FIRST);
             if (board_ == 95) for (u32 i = 0; i < 4; i++) names_[i] = &vram_[(r[i >> 1] >> 5 & 1) * 0x400];
