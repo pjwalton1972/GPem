@@ -67,7 +67,7 @@ add_test(NAME gp2x-video COMMAND headless2x ${CMAKE_SOURCE_DIR}/tests/testrom2x 
 set_tests_properties(gp2x-video PROPERTIES PASS_REGULAR_EXPRESSION "running.*0 wrong, 0 failed, 4[89] pictures" ENVIRONMENT "GPEM_LIBS=${CMAKE_SOURCE_DIR}/gp2x/lib")
 add_executable(console_test tests/console_test.cpp)
 target_link_libraries(console_test gpem_core)
-foreach(cart coleco.col sg1000.sg megadrive.md pcengine.pce nes.nes sega.sms sega.gg supervision.sv gamate.gam megaduck.duck gameboy.gb gameboy.gbc lynx.lnx wonderswan.ws wonderswan.wsc neogeopocket.ngp neogeopocket.ngc pokemonmini.min gamecom.tgc)
+foreach(cart coleco.col supergame.col sg1000.sg megadrive.md pcengine.pce nes.nes sega.sms sega.gg supervision.sv gamate.gam megaduck.duck gameboy.gb gameboy.gbc lynx.lnx wonderswan.ws wonderswan.wsc neogeopocket.ngp neogeopocket.ngc pokemonmini.min gamecom.tgc)
   add_test(NAME ${cart} COMMAND console_test ${CMAKE_SOURCE_DIR}/tests/consoles/${cart})
 endforeach()
 add_executable(state2x_test tests/state2x_test.cpp)

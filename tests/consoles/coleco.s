@@ -130,8 +130,12 @@ start:  ld hl, #TIMING
         ld (0x6210), a
         ld a, (0x7E10)
         cp #0x5A
+        .if MODULE
+        jr nz, 20$
+        call module
+        .endif
         call z, box
-        inc e
+20$:    inc e
         ; 1: the picture's reads back
         push de
         ld hl, #colours
@@ -292,6 +296,68 @@ start:  ld hl, #TIMING
         call twelve
         pop de
         jr 8$
+
+        .if MODULE
+; The module's memory in each of its places, apart from what's there without it; and its sound chip's registers
+module: push de
+        ld hl, #0x7300          ; what it's to leave alone
+        ld (hl), #0x11
+        ld a, #1
+        out (0x53), a
+        ld (hl), #0x22
+        ld hl, #0x2000
+        ld (hl), #0x33
+        ld a, (0x7300)
+        cp #0x22
+        jr nz, 1$
+        ld a, (hl)
+        cp #0x33
+        jr nz, 1$
+        ld a, (0)               ; the BIOS, and then not
+        ld e, a
+        ld a, #0x0D
+        out (0x7F), a
+        ld a, #0x44
+        ld (0), a
+        ld a, (0)
+        ld d, a
+        ld a, #0x0F
+        out (0x7F), a
+        ld a, d
+        cp #0x44
+        jr nz, 1$
+        ld a, (0)
+        cp e
+        jr nz, 1$
+        xor a
+        out (0x53), a
+        ld a, (0x7300)
+        cp #0x11
+        jr nz, 1$
+        ld a, #1                ; only four bits of this one are there
+        out (0x50), a
+        ld a, #0xF0
+        out (0x51), a
+        in a, (0x52)
+        or a
+        jr nz, 1$
+        ld bc, #0x0051          ; and the note's from it
+        ld hl, #notes
+2$:     ld a, (hl)
+        cp #0xFF
+        jr z, 3$
+        out (0x50), a
+        inc hl
+        ld a, (hl)
+        out (0x51), a
+        inc hl
+        jr 2$
+3$:     ld a, #0x9F
+        out (0xFF), a
+1$:     pop de
+        ret
+notes:  .db 0, 127, 1, 0, 7, 0x3E, 8, 15, 0xFF
+        .endif
 
 held:   ld c, #0
         and #0x40
