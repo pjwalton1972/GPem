@@ -54,7 +54,7 @@ class SidePanel(context: Context, private val does: Does, controls: View) : Line
         for (v in views) addView(v, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(px(4), px(4), px(4), px(4)) })
     }
 
-    private val tabs = listOf(button("Consoles") { does.tab(CONSOLES) }, button("Game") { does.tab(GAME) }, button("Touch controls") { does.tab(TOUCH) })
+    private val tabs = listOf(button("Consoles") { does.tab(CONSOLES) }, button("Game") { does.tab(GAME) }, button("Touch controls") { does.tab(TOUCH) }).onEach { it.minimumHeight = px(42) }
     private val title = label(22f, AMBER)
     private val about = label(14f, SOFT)
     private val speed = label(12f, SOFT)
@@ -89,7 +89,7 @@ class SidePanel(context: Context, private val does: Does, controls: View) : Line
     init {
         orientation = VERTICAL
         setBackgroundColor(0xFF101828.toInt())
-        addView(row(*tabs.toTypedArray()).apply { setPadding(px(6), px(4), px(6), 0) })
+        addView(row(*tabs.toTypedArray()).apply { setPadding(px(6), 0, px(6), 0) })
         val all = LinearLayout(context).apply { orientation = VERTICAL; setPadding(px(10), 0, px(10), px(8)) }
         fun put(v: View, side: Int = 6, top: Int = 0) = all.addView(v, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { setMargins(px(side), px(top), px(side), 0) })
         put(title, 8, 8)

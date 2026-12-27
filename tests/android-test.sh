@@ -420,6 +420,7 @@ with KEYCODE_DPAD_UP 150
 both w1-shelf
 right 18; down 2; sleep 1
 both w2-shelf-megadrive
+adb shell input keyevent KEYCODE_BUTTON_SELECT; sleep 1; both w2b-shelf-all; adb shell input keyevent KEYCODE_BUTTON_SELECT; sleep 1
 adb shell input keyevent KEYCODE_BACK; sleep 1
 with KEYCODE_DPAD_DOWN 150; sleep 3
 both w3-swapped

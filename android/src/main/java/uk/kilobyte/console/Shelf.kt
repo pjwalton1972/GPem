@@ -116,6 +116,7 @@ class Shelf(context: Context, private val art: Art, private val does: Does) : Li
     private var entries = listOf<Entry>()
     private var selected = 0
     private var showAll = false
+    private var small = false // there's not much height
     /** Whether a gamepad is working it, rather than the game: then there's a bar on one of them, and what its buttons do. */
     var active = false
         set(v) { field = v; hint.visibility = if (v && pads) VISIBLE else GONE; refresh() }
@@ -139,6 +140,8 @@ class Shelf(context: Context, private val art: Art, private val does: Does) : Li
             }
             val e = entries[position]
             val pic = v.getChildAt(0) as ImageView
+            val wide = px(if (small) 54 else 72)
+            if (pic.layoutParams.width != wide) { pic.layoutParams.width = wide; pic.layoutParams.height = wide * 3 / 4; v.setPadding(px(8), px(if (small) 2 else 5), px(12), px(if (small) 2 else 5)); pic.requestLayout() }
             val words = v.getChildAt(1) as LinearLayout
             (words.getChildAt(0) as TextView).text = e.title
             (words.getChildAt(1) as TextView).apply { text = e.detail; visibility = if (e.detail.isEmpty()) GONE else VISIBLE }
@@ -208,7 +211,7 @@ class Shelf(context: Context, private val art: Art, private val does: Does) : Li
         setPadding(0, 0, 0, 0)
         val top = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
         top.addView(strip, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        top.addView(every, LayoutParams(px(52), px(60)))
+        top.addView(every, LayoutParams(px(52), px(54)))
         addView(top, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { setMargins(px(6), px(6), 0, 0) })
         words.addView(name)
         words.addView(about)
@@ -240,7 +243,19 @@ class Shelf(context: Context, private val art: Art, private val does: Does) : Li
     private fun fit(w: Int, h: Int) {
         val want = if (alone && w > h && w > 640 * dp) VISIBLE else GONE
         if (beside.visibility != want) post { beside.visibility = want }
-        val narrow = w < 540 * dp
+        val low = h in 1 until (460 * dp).toInt()
+        if (low != small) post {
+            small = low
+            name.textSize = if (low) 19f else 23f
+            about.maxLines = if (low) 1 else 2
+            head.setPadding(px(16), px(if (low) 2 else 8), px(12), px(if (low) 3 else 8))
+            for (b in listOf(find, settings)) { b.minHeight = px(if (low) 38 else 44); b.layoutParams.height = b.minHeight }
+            for (c in cells) { c.setPadding(px(9), px(if (low) 2 else 5), px(9), px(if (low) 3 else 6)); c.getChildAt(0).layoutParams.apply { width = px(if (low) 34 else 40); height = width } }
+            hint.setPadding(px(8), px(if (low) 2 else 5), px(8), px(if (low) 3 else 6))
+            requestLayout()
+            refresh()
+        }
+        val narrow = w < 540 * dp && !low
         if (narrow != (name.parent === above)) post {
             (name.parent as? ViewGroup)?.removeView(name)
             if (narrow) above.addView(name) else words.addView(name, 0)
