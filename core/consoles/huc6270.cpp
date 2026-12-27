@@ -131,8 +131,9 @@ void Huc6270::sprites(u16* out, u32 w) {
 }
 
 void Huc6270::draw() {
-    // What a television shows, of which most pictures fill the middle
-    const u32 from = std::min(top(), 24u) + (tall_ == 224 && deep() > 224 ? 1 : 0);
+    // The picture, with whatever's round it if it's short
+    const int spare = (static_cast<int>(tall_) - static_cast<int>(std::min(deep(), 262u))) / 2;
+    const u32 from = static_cast<u32>(std::max(0, static_cast<int>(top()) - spare));
     if (line_ < from || line_ - from >= TALLEST) return;
     const u32 y = line_ - from, w = std::min(((reg_[11] & 127u) + 1) * 8, WIDEST);
     u16* const out = &dots_[y * WIDEST];

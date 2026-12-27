@@ -161,8 +161,8 @@ built-in one, in the menu. Touch the picture for its touchscreen. C is X, D is Y
 when it's left alone, and any button turns it on again. Its link cable and modem aren't there, nor its second slot, and its clock starts from nothing each time.
 The Lynx's sprites are the same, dot for dot, as Handy's on tens of thousands of made-up ones. Games that are played with it on its side are turned upright.
 Its link cable isn't there, nor saving to a cartridge's memory (which only homebrew has). Its option buttons are L and R, and Pause is Start.
-The PC Engine's processor does just as all 640,000 of SingleStepTests' cases say, cycle for cycle, but for nine that turn on something the tests don't tell. Its picture has only been tried with small programs of our own and
-cc65's; no games have been tried yet, and effects that change the scroll partway down the picture may be a line out. Japan's and America's HuCards both start, and what's saved in the memory that the CD drive or Tennokoe Bank
+The PC Engine's processor does just as all 640,000 of SingleStepTests' cases say, cycle for cycle, but for nine that turn on something the tests don't tell. Neptuno Ataca, Beer Girl Stadium and yhzmr442's 3-D shooter play, and R. Galland's test cards
+look right; no commercial games have been tried yet. Japan's and America's HuCards both start, and what's saved in the memory that the CD drive or Tennokoe Bank
 added is kept. There are no CDs, SuperGrafx games, six-button pads or second player.
 The NES passes 130 of the 147 checks in AccuracyCoin, which is about as hard as they come, and all of Blargg's for its processor, picture, sound and interrupts. One about samples stopping the
 processor, and one of the MMC3's timing on the last line, it doesn't. Some sixty kinds of cartridge board are here, with saves, among them all of Nintendo's own that were widely used, and the extra sound of Konami's VRC6, Namco's, Sunsoft's and the MMC5; fourteen kinds,
