@@ -284,6 +284,21 @@ for g in sms gg nes pce md; do
   adb shell input keyevent KEYCODE_BACK; sleep 1
 done
 adb shell ls -l "/sdcard/KilobyteConsole/saves/Master\ System/sega.sav" "/sdcard/KilobyteConsole/saves/Game\ Gear/sega.sav" "/sdcard/KilobyteConsole/saves/NES/sega.sav" "/sdcard/KilobyteConsole/saves/PC\ Engine/sega.sav" "/sdcard/KilobyteConsole/saves/Mega\ Drive/sega.sav"
+# The touch controls: the Mega Drive's three buttons and six, and the PC Engine's two
+python3 -c "d=bytearray(open('tests/consoles/megadrive.md','rb').read()); d[0x191]=ord('6'); open('/tmp/six.md','wb').write(d)"
+adb push /tmp/six.md /sdcard/KilobyteConsole/six.md
+for g in sega.md six.md sega.pce; do
+  adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/KilobyteConsole/$g -t application/octet-stream -n uk.kilobyte.console/.MainActivity; sleep 4
+  adb shell input tap 540 1800; sleep 1 # which brings them up
+  adb exec-out screencap -p > shots/ri-touch-$g.png
+  adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1
+done
+adb shell settings put system user_rotation 1; adb shell settings put system accelerometer_rotation 0; sleep 2
+adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/KilobyteConsole/six.md -t application/octet-stream -n uk.kilobyte.console/.MainActivity; sleep 5
+adb shell input tap 1200 500; sleep 1
+adb exec-out screencap -p > shots/ri-touch-wide.png
+adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1
+adb shell settings put system user_rotation 0; sleep 2
 # Two players, on two gamepads that aren't there: the eighth box is the first's, and the ninth the second's.  Then with one unplugged
 cat > /tmp/pads.py <<'PY'
 import json, sys, time

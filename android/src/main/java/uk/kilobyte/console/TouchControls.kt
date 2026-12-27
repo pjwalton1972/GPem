@@ -95,15 +95,20 @@ class TouchControls(
         // As on the consoles: the GP2X has Y at the top, A left, B right and X at the bottom. The WonderSwan's second
         // four are there too, or A and B are, as gamepads that are marked as the consoles were have them.
         fun name(bit: Int, s: String) = names[bit]?.uppercase() ?: s
-        val face = if (four && names[Gp.X] != null) listOf(
+        // The Mega Drive's three are in a row, going up to the right, and a second row's above them if there are six
+        val rows = names[Gp.Y] == "A" && names[Gp.A] == "C"
+        val six = rows && four
+        fun row(vararg bits: Int, up: Float, d: Float) = bits.mapIndexed { i, b -> Key(name(b, ""), b, circle(r - u * (0.5f + 1.06f * (2 - i)), padY + u * (up - 0.3f * i), u * d), true) }
+        val face = if (rows) row(Gp.Y, Gp.B, Gp.A, up = if (six) 0.8f else 0.4f, d = if (six) 0.46f else 0.5f) + (if (six) row(Gp.L, Gp.X, Gp.R, up = -0.25f, d = 0.38f) else emptyList())
+        else if (four && names[Gp.X] != null) listOf(
             Key(name(Gp.X, "X"), Gp.X, circle(bx, padY - o, e), true), Key(name(Gp.B, "B"), Gp.B, circle(bx, padY + o, e), true),
             Key(name(Gp.Y, "Y"), Gp.Y, circle(bx - o, padY, e), true), Key(name(Gp.A, "A"), Gp.A, circle(bx + o, padY, e), true),
         ) else if (four) listOf(
             Key("Y", Gp.Y, circle(bx, padY - o, e), true), Key("X", Gp.X, circle(bx, padY + o, e), true),
             Key("A", Gp.A, circle(bx - o, padY, e), true), Key("B", Gp.B, circle(bx + o, padY, e), true),
         ) else listOf(
-            Key("B", Gp.B, circle(bx - u * 0.62f, padY + u * 0.5f, d), true),
-            Key("A", Gp.A, circle(bx + u * 0.62f, padY - u * 0.5f, d), true),
+            Key(name(Gp.B, "B"), Gp.B, circle(bx - u * 0.62f, padY + u * 0.5f, d), true),
+            Key(name(Gp.A, "A"), Gp.A, circle(bx + u * 0.62f, padY - u * 0.5f, d), true),
         )
         val pillW = u * 1.15f
         val pillH = u * 0.5f
@@ -116,7 +121,7 @@ class TouchControls(
             Key(names[Gp.R]?.uppercase() ?: "R", Gp.R, RectF(r - u * 1.7f, top, r, top + shoulderH), false),
             Key(names[Gp.SELECT]?.uppercase() ?: "SELECT", Gp.SELECT, RectF(selectX, py, selectX + pillW, py + pillH), false),
             Key(names[Gp.START]?.uppercase() ?: "START", Gp.START, RectF(startX, py, startX + pillW, py + pillH), false),
-        ).filter { has and it.bit != 0 } + face
+        ).filter { has and it.bit != 0 && !(six && (it.bit == Gp.L || it.bit == Gp.R)) } + face
         val s = 40 * dp
         if (portrait) menuBox.set(mid - s / 2, top, mid + s / 2, top + s)
         else menuBox.set(l + u * 1.7f + m, top, l + u * 1.7f + m + s, top + s)
