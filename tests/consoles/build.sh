@@ -34,6 +34,21 @@ d[0x14E:0x150] = (sum(d) - d[0x14E] - d[0x14F] & 0xFFFF).to_bytes(2, "big")
 open("gameboy.gbc" if c else "gameboy.gb", "wb").write(d)
 PY
 done
+for g in 0 1; do
+  (echo "GEAR = $g"; cat sega.s) > /tmp/sega.s
+  sdasz80 -o /tmp/sega.rel /tmp/sega.s && sdldz80 -n -i /tmp/sega.ihx /tmp/sega.rel && python3 - $g <<'PY'
+import sys
+g = int(sys.argv[1])
+d = bytearray(b"\xff" * 0x10000)
+for l in open("/tmp/sega.ihx"):
+    n, a = int(l[1:3], 16), int(l[3:7], 16)
+    if l[7:9] == "00": d[a:a + n] = bytes.fromhex(l[9:9 + 2 * n])
+for i in range(1, 4): d[i * 0x4000 + 0x3FEF] = 0xA0 + i
+s = sum(d[:0x7FF0]) + sum(d[0x8000:]) & 0xFFFF
+d[0x7FF0:0x8000] = b"TMR SEGA\0\0" + s.to_bytes(2, "little") + bytes([0, 0, 0, 0x7E if g else 0x4E])
+open("sega.gg" if g else "sega.sms", "wb").write(d)
+PY
+done
 # and cc65's C, for the Lynx
 cl65 -t lynx -O -o lynx.lnx lynx.c && rm -f lynx.o
 # and NASM, for the WonderSwans

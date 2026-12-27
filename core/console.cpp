@@ -7,6 +7,7 @@
 #include "consoles/lynx.h"
 #include "consoles/neogeopocket.h"
 #include "consoles/pokemonmini.h"
+#include "consoles/sega8.h"
 #include "consoles/supervision.h"
 #include "consoles/wonderswan.h"
 #include "state.h"
@@ -19,9 +20,11 @@ const std::vector<ConsoleType>& consoleTypes() {
     static const char* const FLAT = "X Y1,R Y2,Y Y3,L Y4"; // a WonderSwan's, unless it's on its end
     static const char* const COLOUR = "Game Boy Color";
     static const std::vector<ConsoleType> all = {
+        {"Master System", "Sega, 1986", "None needed: games start without it", "A 2,B 1,START Pause", ".sms ", Sega8::mineMaster, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Sega8>(std::move(d), Sega8::MASTER); }},
         {"Atari Lynx", "Atari, 1989", "Built in: Kilobyte Console has its own", "L Option 1,R Option 2,START Pause", ".lnx .lyx .o ", Lynx::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Lynx>(std::move(d)); }},
         {"Game Boy", "Nintendo, 1989", "None needed: games start without it", "", ".gb ", Dmg::mineGameBoy, [](std::vector<u8> d) -> std::unique_ptr<Console> { const bool c = Dmg::onlyColour(d); return std::make_unique<Dmg>(std::move(d), c ? Dmg::COLOUR : Dmg::GAMEBOY); }},
         {"Gamate", "Bit Corporation, 1990", "Built in: Kilobyte Console has its own", "", ".gam ", Gamate::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Gamate>(std::move(d)); }},
+        {"Game Gear", "Sega, 1990", "None needed: games start without it", "A 2,B 1", ".gg ", Sega8::mineGear, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Sega8>(std::move(d), Sega8::GEAR); }},
         {"Watara Supervision", "Watara, 1992", "None: this console never had one", "", ".sv ", Supervision::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Supervision>(std::move(d)); }},
         {"Mega Duck", "Creatronic, 1993", "None: this console never had one", "", ".duck .md1 .md2 ", Dmg::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Dmg>(std::move(d), Dmg::DUCK); }},
         {GameCom::NAME, "Tiger, 1997", "Built in: COMplete's open BIOS", "X C,Y D,START Pause,SELECT Menu,L Sound", ".tgc ", GameCom::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<GameCom>(std::move(d)); },

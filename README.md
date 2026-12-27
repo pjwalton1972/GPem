@@ -4,9 +4,11 @@ An emulator for lots of consoles, for Android, Windows, macOS and Linux, the rar
 
 | Console | | Files |
 |---|---|---|
+| Sega Master System | 1986 | `.sms`, `.bin` |
 | Atari Lynx | 1989 | `.lnx`, `.lyx`, `.o` |
 | Nintendo Game Boy | 1989 | `.gb`, `.bin` |
 | Bit Corporation Gamate | 1990 | `.gam`, `.bin` |
+| Sega Game Gear | 1990 | `.gg`, `.bin` |
 | Watara Supervision | 1992 | `.sv`, `.bin` |
 | Mega Duck, or Cougar Boy | 1993 | `.duck`, `.md1`, `.md2`, `.bin` |
 | Tiger Game.com | 1997 | `.tgc`, `.bin` |
@@ -157,6 +159,10 @@ built-in one, in the menu. Touch the picture for its touchscreen. C is X, D is Y
 when it's left alone, and any button turns it on again. Its link cable and modem aren't there, nor its second slot, and its clock starts from nothing each time.
 The Lynx's sprites are the same, dot for dot, as Handy's on tens of thousands of made-up ones. Games that are played with it on its side are turned upright.
 Its link cable isn't there, nor saving to a cartridge's memory (which only homebrew has). Its option buttons are L and R, and Pause is Start.
+The Master System and Game Gear pass all of FluBBa's VDPTest for the Master System, which checks the picture chip and its timing, to the dot, against the real thing; and what's been run
+of the ZEXALL processor test. No games have been tried yet. Sega's cartridges, Codemasters' and most Korean ones work, with saves, and Game Gear cartridges that are really Master System games
+are played as those. Codemasters' Master System games run at the European speed, as they were made for it; everything else runs at the American and Japanese one. There's no FM sound,
+light gun, paddle, 3-D glasses, link cable or second player, nor the few baseball games' own kind of save.
 The Game Boy and Game Boy Color pass all of Blargg's tests that were tried, for the processor, timing and sound; every one of Mooneye's for the Game Boys that they are; and both of Matt
 Currie's acid tests, dot for dot. Of Gambatte's four and a half thousand or so, which are about things that hardly any game depends on, they pass 70%. Two open-source
 games have been played on them too: Antonio Niño Díaz's µCity, saving and loading a city, and Tangram's Tobu Tobu Girl. No commercial games have been tried yet. A `.gb` that has colours starts as a Color's, unless you've chosen the Game Boy. Plain Game Boy games are in four greens, as on the first ones. Saves are kept as other emulators
@@ -173,6 +179,7 @@ times it uses. Its start-up ROM is FreeBIOS, which Team Pokemé put in the publi
 The Game.com follows Sharp's manual, Wilbert Pol and Robbbert's work for MAME (BSD-3-Clause), and what jonknibbs' COMplete and Jamie Blanks' MiSTer core have since found out.
 Its BIOS is COMplete's open one, by jonknibbs (MIT licence), with a voice made by Carnegie Mellon University's Flite: see `notices/licences/gamecom_bios.txt`.
 The Lynx follows Epyx and Atari's own documents, as Keith Wilkins' Handy (zlib licence) and MAME worked them out in practice.
+The Sega consoles follow Charles MacDonald's and SMS Power's notes, and FluBBa's VDPTest, whose measurements the timing is set by.
 The Game Boys follow the Pan Docs and Lior Halphon's SameBoy (Expat licence), and the tests of Shay Green, Joonas Javanainen, Matt Currie and Sindre Aamås.
 What's known of the Supervision and Gamate comes from Kevin Horton, Peter Trauner, Groepaz and MAME's drivers for them;
 and of the Mega Duck, from GBDK-2020's authors and MAME.
