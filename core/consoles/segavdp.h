@@ -73,7 +73,7 @@ public:
     void sides(u8 v) { sides_ = v; } // the Game Gear's: noise and three notes, on the left and right
     void tick(std::vector<int16_t>& out, class Mixer& mixer); // sixteen of the processor's cycles
     template <class S> void state(S& s) {
-        s(period_); s(volume_); s(count_); s(high_); s(noise_); s(shift_); s(latch_); s(sides_);
+        s(period_); s(volume_); s(count_); for (bool& h : high_) s(h); s(noise_); s(shift_); s(latch_); s(sides_);
         for (u16& p : period_) p &= 1023;
         for (u8& v : volume_) v &= 15;
         noise_ &= 7; latch_ &= 7;

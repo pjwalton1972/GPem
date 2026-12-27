@@ -4,6 +4,7 @@ An emulator for lots of consoles, for Android, Windows, macOS and Linux, the rar
 
 | Console | | Files |
 |---|---|---|
+| Nintendo NES, or Famicom | 1985 | `.nes`, `.bin` |
 | Sega Master System | 1986 | `.sms`, `.bin` |
 | Atari Lynx | 1989 | `.lnx`, `.lyx`, `.o` |
 | Nintendo Game Boy | 1989 | `.gb`, `.bin` |
@@ -159,8 +160,13 @@ built-in one, in the menu. Touch the picture for its touchscreen. C is X, D is Y
 when it's left alone, and any button turns it on again. Its link cable and modem aren't there, nor its second slot, and its clock starts from nothing each time.
 The Lynx's sprites are the same, dot for dot, as Handy's on tens of thousands of made-up ones. Games that are played with it on its side are turned upright.
 Its link cable isn't there, nor saving to a cartridge's memory (which only homebrew has). Its option buttons are L and R, and Pause is Start.
+The NES passes 130 of the 147 checks in AccuracyCoin, which is about as hard as they come, and all of Blargg's for its processor, picture, sound and interrupts but for two whose results vary from
+one console to another. Some sixty kinds of cartridge board are here, with saves, among them all of Nintendo's own that were widely used, and the extra sound of Konami's VRC6, Namco's, Sunsoft's and the MMC5; only
+the MMC1, MMC3 and a few others have been tried with anything but random data. BladeBuster, Streemerz and dozens of old demos run; no commercial games have been tried. European games run at the European speed if their file says that they
+are. The eight lines at the top and bottom that televisions hid aren't shown. There's no second player, light gun, disk system, VRC7 music, or saving in Bandai's games.
 The Master System and Game Gear pass all of FluBBa's VDPTest for the Master System, which checks the picture chip and its timing, to the dot, against the real thing; and all
-of the ZEXALL processor test. No games have been tried yet. Sega's cartridges, Codemasters' and most Korean ones work, with saves, and Game Gear cartridges that are really Master System games
+of the ZEXALL processor test. Three open-source games play well: Haroldo's
+Dragon Blaster, Grz-'s 2048, and Liam Hays's Tunnel for the Game Gear. No commercial games have been tried yet. Sega's cartridges, Codemasters' and most Korean ones work, with saves, and Game Gear cartridges that are really Master System games
 are played as those. Codemasters' Master System games run at the European speed, as they were made for it; everything else runs at the American and Japanese one. There's no FM sound,
 light gun, paddle, 3-D glasses, link cable or second player, nor the few baseball games' own kind of save.
 The Game Boy and Game Boy Color pass all of Blargg's tests that were tried, for the processor, timing and sound; every one of Mooneye's for the Game Boys that they are; and both of Matt
@@ -179,6 +185,7 @@ times it uses. Its start-up ROM is FreeBIOS, which Team Pokemé put in the publi
 The Game.com follows Sharp's manual, Wilbert Pol and Robbbert's work for MAME (BSD-3-Clause), and what jonknibbs' COMplete and Jamie Blanks' MiSTer core have since found out.
 Its BIOS is COMplete's open one, by jonknibbs (MIT licence), with a voice made by Carnegie Mellon University's Flite: see `notices/licences/gamecom_bios.txt`.
 The Lynx follows Epyx and Atari's own documents, as Keith Wilkins' Handy (zlib licence) and MAME worked them out in practice.
+The NES follows the NESdev wiki, and the tests of Shay Green, 100thCoin and others there.
 The Sega consoles follow Charles MacDonald's and SMS Power's notes, and FluBBa's VDPTest, whose measurements the timing is set by.
 The Game Boys follow the Pan Docs and Lior Halphon's SameBoy (Expat licence), and the tests of Shay Green, Joonas Javanainen, Matt Currie and Sindre Aamås.
 What's known of the Supervision and Gamate comes from Kevin Horton, Peter Trauner, Groepaz and MAME's drivers for them;

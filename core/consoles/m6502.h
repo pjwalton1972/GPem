@@ -37,7 +37,7 @@ public:
     void setOverflow() { P |= FV; }
     // RDY held the CPU for a cycle before its pending read: interrupt
     // sampling carries on meanwhile.
-    void stalled() { irqSeen = irqLine; nmiSeen = nmiPending; poll(); }
+    void stalled() { waited = true; irqSeen = irqLine; nmiSeen = nmiPending; poll(); }
 
     uint8_t A = 0, X = 0, Y = 0, S = 0xFD, P = 0x24;
     uint16_t PC = 0;
@@ -55,6 +55,8 @@ public:
     // 65C02 (Apple IIe enhanced / IIc): new instructions, no undocumented
     // opcodes (they're NOPs), fixed JMP (ind), D cleared by interrupts.
     bool cmos = false;
+    // The NES's has no decimal mode, though it has the flag.
+    bool decimal = true;
     // The Rockwell bit instructions (RMB/SMB/BBR/BBS); the 65SC12 (BBC Master) lacks them.
     bool rockwell = true;
     bool takeIrq = false, takeNmi = false;   // decided at the end of the last instruction
@@ -70,6 +72,7 @@ public:
 private:
     Bus6502* bus;
     int cycles = 0;
+    bool waited = false;                     // stalled, lately
     bool irqSeen = false, nmiSeen = false;   // line levels at the end of the previous cycle
     bool irqPoll = false, nmiPoll = false;   // what the current cycle sampled
 

@@ -35,7 +35,7 @@ void M6502::interrupt(bool brk, bool nmiSource) {
 
 void M6502::adc(uint8_t v) {
     int c = P & FC;
-    if (P & FD) {
+    if (P & FD && decimal) {
         int al = (A & 0x0F) + (v & 0x0F) + c;
         if (al > 9) al = ((al + 6) & 0x0F) + 0x10;
         int a = (A & 0xF0) + (v & 0xF0) + al;
@@ -64,7 +64,7 @@ void M6502::sbc(uint8_t v) {
     P &= ~(FV | FC);
     if ((A ^ v) & (A ^ res) & 0x80) P |= FV;
     if (r >= 0) P |= FC;
-    if (P & FD) {
+    if (P & FD && decimal) {
         int al = (A & 0x0F) - (v & 0x0F) + c - 1;
         if (al < 0) al = ((al - 6) & 0x0F) - 0x10;
         int a = (A & 0xF0) - (v & 0xF0) + al;
@@ -98,6 +98,7 @@ void M6502::branch(bool cond) {
     uint16_t n = PC + d;
     if ((n ^ PC) & 0xFF00) {
         rd((PC & 0xFF00) | (n & 0xFF));
+        irqPoll |= ip; nmiPoll |= np; // seen the first time is enough
     } else {
         irqPoll = ip; nmiPoll = np;
     }
@@ -106,8 +107,9 @@ void M6502::branch(bool cond) {
 
 void M6502::shStore(uint16_t base, uint8_t idx, uint8_t val) {
     uint16_t a = base + idx;
+    waited = false;
     rd((base & 0xFF00) | (a & 0xFF));
-    uint8_t v = val & ((base >> 8) + 1);
+    uint8_t v = waited ? val : val & ((base >> 8) + 1); // kept waiting, it forgets the address
     if ((a ^ base) & 0xFF00) a = (a & 0xFF) | (v << 8);
     wr(a, v);
 }
@@ -269,7 +271,7 @@ int M6502::step() {
     case 0x6B: {                                                                       // ARR
         A &= fetch();
         uint8_t c = P & FC;
-        if (P & FD) {
+        if (P & FD && decimal) {
             uint8_t t = A;
             A = (A >> 1) | (c << 7);
             setNZ(A);
@@ -284,7 +286,7 @@ int M6502::step() {
         break;
     }
     case 0x8B: A = (A | 0xEE) & X & fetch(); setNZ(A); break;                         // ANE
-    case 0xAB: A = X = (A | 0xEE) & fetch(); setNZ(A); break;                          // LXA
+    case 0xAB: A = X = (A | (decimal ? 0xEE : 0xFF)) & fetch(); setNZ(A); break;                          // LXA
     case 0xCB: { uint8_t v = fetch(), ax = A & X; P = (P & ~FC) | (ax >= v ? FC : 0);  // SBX
                  X = ax - v; setNZ(X); break; }
     case 0xEB: sbc(fetch()); break;
