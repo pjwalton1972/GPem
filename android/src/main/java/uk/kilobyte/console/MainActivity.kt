@@ -414,7 +414,7 @@ class MainActivity : Activity() {
     }
 
     private val shelved = object : Shelf.Does {
-        override fun turned(m: Machine?) { aim = m; fillShelf(false) }
+        override fun turned(m: Machine?) { aim = m; library.look(m); fillShelf(false) }
         override fun looking(e: Entry?) { if (::empty.isInitialized) empty.show(e?.game?.machine ?: shelf.machine, e?.game) }
         override fun settings(m: Machine) { if (busy) return; if (m === system && switchedOn) openMenu(1) else withNothing(m) { openMenu(1) } }
         override fun find(m: Machine) { if (busy) return; aim = m; if (m === Machine.GP2X) findGp2x() else browse(gamesFolder(m), home = { hidePanel() }) }

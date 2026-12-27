@@ -30,20 +30,24 @@ class Library(private val prefs: SharedPreferences, private val folders: Folders
     private val places = ConcurrentHashMap<String, String>() // where they were found, in words
     private val worker = Executors.newSingleThreadExecutor()
     private var looked = 0L
+    private val lately = HashMap<String, Long>()
     /** Told on the main thread that a console's games are known, or have changed. */
     var onFound: (Machine) -> Unit = {}
 
     fun games(m: Machine): List<Game>? = found[m.name]
     fun place(m: Machine) = places[m.name] ?: ""
 
-    /** Looks for all of them, those of this console first. Not again for a while, unless something's changed. */
+    /** Looks for this console's, each time it's turned to; and then every one's, though not again for a minute. */
     fun look(first: Machine?, now: Boolean = false) {
         val time = System.currentTimeMillis()
-        if (!now && time - looked < 60_000) return
-        looked = time
+        val all = now || time - looked > 60_000
+        val soon = !now && first != null && time - (lately[first.name] ?: 0) < 3_000
+        if (first != null) lately[first.name] = time
+        if (!all && (first == null || soon)) return
+        if (all) looked = time
         worker.execute {
             val tops = tops()
-            for (m in listOfNotNull(first) + Machine.all.filter { it !== first }) {
+            for (m in listOfNotNull(first) + if (all) Machine.all.filter { it !== first } else emptyList()) {
                 val games = runCatching { find(m, tops) }.getOrDefault(emptyList())
                 val had = found.put(m.name, games)
                 if (had == null || had.map { it.key } != games.map { it.key }) handler.post { onFound(m) }
