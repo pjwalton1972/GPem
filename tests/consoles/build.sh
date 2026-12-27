@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pete Walton
-# Needs cc65, SDCC and NASM.
+# Needs cc65, SDCC, NASM and GNU's binutils for the 68000.
 set -e
 cd "$(dirname "$0")"
 for t in supervision:sv gamate:gam nes:nes pcengine:pce; do
@@ -58,6 +58,7 @@ for n in ("wonderswan.ws", "wonderswan.wsc"):
     d[-2:] = (sum(d[:-2]) & 0xFFFF).to_bytes(2, "little")
     open(n, "wb").write(d)
 PY
+m68k-linux-gnu-as -m68000 -o /tmp/megadrive.o megadrive.s && m68k-linux-gnu-ld -Ttext 0 -e 0 --oformat binary -o megadrive.md /tmp/megadrive.o
 # The Neo Geo Pockets' and Pokemon Mini's and Game.com's have their own
 python3 neogeopocket.py
 python3 pokemonmini.py

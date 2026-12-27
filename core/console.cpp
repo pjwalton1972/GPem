@@ -5,6 +5,7 @@
 #include "consoles/gamate.h"
 #include "consoles/gamecom.h"
 #include "consoles/lynx.h"
+#include "consoles/megadrive.h"
 #include "consoles/neogeopocket.h"
 #include "consoles/nes.h"
 #include "consoles/pcengine.h"
@@ -25,6 +26,7 @@ const std::vector<ConsoleType>& consoleTypes() {
         {"NES", "Nintendo, 1985", "None: this console never had one", "", ".nes ", Nes::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Nes>(std::move(d)); }},
         {"Master System", "Sega, 1986", "None needed: games start without it", "A 2,B 1,START Pause", ".sms ", Sega8::mineMaster, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Sega8>(std::move(d), Sega8::MASTER); }},
         {"PC Engine", "NEC, 1987", "None: only its CD drive has one", "A I,B II,START Run", ".pce ", PcEngine::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<PcEngine>(std::move(d)); }},
+        {"Mega Drive", "Sega, 1988", "None needed: games start without it", "SELECT Mode", ".md .gen .smd ", MegaDrive::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<MegaDrive>(std::move(d)); }},
         {"Atari Lynx", "Atari, 1989", "Built in: Kilobyte Console has its own", "L Option 1,R Option 2,START Pause", ".lnx .lyx .o ", Lynx::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Lynx>(std::move(d)); }},
         {"Game Boy", "Nintendo, 1989", "None needed: games start without it", "", ".gb ", Dmg::mineGameBoy, [](std::vector<u8> d) -> std::unique_ptr<Console> { const bool c = Dmg::onlyColour(d); return std::make_unique<Dmg>(std::move(d), c ? Dmg::COLOUR : Dmg::GAMEBOY); }},
         {"Gamate", "Bit Corporation, 1990", "Built in: Kilobyte Console has its own", "", ".gam ", Gamate::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Gamate>(std::move(d)); }},
@@ -79,6 +81,7 @@ static std::string extension(const std::string& name) {
 }
 const ConsoleType* consoleFor(const std::string& name) {
     const std::string e = extension(name);
+    if (e == ".md") for (const char* note : {"README.md", "readme.md", "Readme.md", "CHANGELOG.md", "LICENSE.md"}) if (const size_t n = std::strlen(note); name.size() >= n && !name.compare(name.size() - n, n, note)) return nullptr; // that's for people to read
     if (e.size() > 1) for (const ConsoleType& t : consoleTypes()) if (std::string(t.extensions).find(e + " ") != std::string::npos) return &t;
     return nullptr;
 }

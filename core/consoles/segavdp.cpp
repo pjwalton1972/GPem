@@ -245,6 +245,12 @@ void SegaSound::write(u8 v) {
 }
 
 void SegaSound::tick(std::vector<int16_t>& out, Mixer& mixer) {
+    int side[2];
+    tick(side);
+    mixer.add(side[0], side[1], out);
+}
+
+void SegaSound::tick(int (&side)[2]) {
     static const int LEVEL[16] = {7000, 5560, 4417, 3508, 2787, 2214, 1758, 1397, 1109, 881, 700, 556, 442, 351, 279, 0}; // 2 dB apart
     int now[4];
     for (int i = 0; i < 3; i++) {
@@ -258,9 +264,8 @@ void SegaSound::tick(std::vector<int16_t>& out, Mixer& mixer) {
         if ((high_[3] = !high_[3])) shift_ = static_cast<u16>(shift_ >> 1 | ((noise_ & 4 ? shift_ ^ shift_ >> 3 : shift_) & 1) << 15);
     }
     now[3] = shift_ & 1 ? LEVEL[volume_[3]] : 0;
-    int side[2] = {};
+    side[0] = side[1] = 0;
     for (int i = 0; i < 4; i++) { if (sides_ & 0x10 << i) side[0] += now[i]; if (sides_ & 1 << i) side[1] += now[i]; }
-    mixer.add(side[0], side[1], out);
 }
 
 } // namespace gpem

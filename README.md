@@ -7,6 +7,7 @@ An emulator for lots of consoles, for Android, Windows, macOS and Linux, the rar
 | Nintendo NES, or Famicom | 1985 | `.nes`, `.bin` |
 | Sega Master System | 1986 | `.sms`, `.bin` |
 | NEC PC Engine, or TurboGrafx-16 | 1987 | `.pce`, `.bin` |
+| Sega Mega Drive, or Genesis | 1988 | `.md`, `.gen`, `.smd`, `.bin` |
 | Atari Lynx | 1989 | `.lnx`, `.lyx`, `.o` |
 | Nintendo Game Boy | 1989 | `.gb`, `.bin` |
 | Bit Corporation Gamate | 1990 | `.gam`, `.bin` |
@@ -120,8 +121,8 @@ the bigger one, and the other has its save slots with pictures, the menu and the
 ## Layout
 
 - `core/console.*` what every console that takes cartridges looks like to the apps, and the list of them. Adding one is a class in
-  `core/consoles/` and a line in that list. `core/consoles/m6502.*` is Kilobyte's 6502 and 65C02, and `z80.*` its Z80.
-  `tests/consoles/` has test cartridges of our own (`build.sh`, with cc65, SDCC, NASM and Python), which `console_test` checks.
+  `core/consoles/` and a line in that list. `core/consoles/m6502.*` is Kilobyte's 6502 and 65C02, `z80.*` its Z80 and `m68000.*` its 68000.
+  `tests/consoles/` has test cartridges of our own (`build.sh`, with cc65, SDCC, NASM, GNU's binutils for the 68000, and Python), which `console_test` checks.
 - `core/arm9.*` ARM920T/ARM940T CPU, MMU and MPU. No globals, so the GP2X can use two.
 - `core/linux.*` the GP2X's Linux; `core/shell.cpp` its shell and small commands; `core/terminal.cpp` typing at it, and terminals; `core/video.*` video decoding and scaling; `core/cramfs.*` disc images; `core/zip.*` zips;
   `core/gp2x_menu.cpp` what goes in the menu, and where.
@@ -161,6 +162,10 @@ built-in one, in the menu. Touch the picture for its touchscreen. C is X, D is Y
 when it's left alone, and any button turns it on again. Its link cable and modem aren't there, nor its second slot, and its clock starts from nothing each time.
 The Lynx's sprites are the same, dot for dot, as Handy's on tens of thousands of made-up ones. Games that are played with it on its side are turned upright.
 Its link cable isn't there, nor saving to a cartridge's memory (which only homebrew has). Its option buttons are L and R, and Pause is Start.
+The Mega Drive is new, and has only been tried with our own test cartridge so far. Its 68000 is Kilobyte's, which has been checked against SingleStepTests' 68000 suite there.
+Cartridges with a battery keep their saves, and those of more than 4 MB work. A six-button pad is plugged in for games whose header asks for one, and one with three for the rest:
+Y, B and A are its A, B and C, L, X and R its X, Y and Z, and Select is Mode. Games that are only for Europe run at the European speed. There's no second player, CDs, 32X or
+light gun, nor the kind of save that some sports games and a few others had, in a serial chip; and Master System games are for the Master System here.
 The PC Engine's processor does just as all 640,000 of SingleStepTests' cases say, cycle for cycle, but for nine that turn on something the tests don't tell. Neptuno Ataca, Beer Girl Stadium and yhzmr442's 3-D shooter play, and R. Galland's test cards
 look right; no commercial games have been tried yet. Japan's and America's HuCards both start, and what's saved in the memory that the CD drive or Tennokoe Bank
 added is kept. There are no CDs, SuperGrafx games, six-button pads or second player.
@@ -191,7 +196,8 @@ Its BIOS is COMplete's open one, by jonknibbs (MIT licence), with a voice made b
 The Lynx follows Epyx and Atari's own documents, as Keith Wilkins' Handy (zlib licence) and MAME worked them out in practice.
 The PC Engine follows Hudson's manuals, as others have put them online, and Charles MacDonald's notes; its processor's tests are SingleStepTests', from Sour's Mesen.
 The NES follows the NESdev wiki, and the tests of Shay Green, 100thCoin and others there.
-The Sega consoles follow Charles MacDonald's and SMS Power's notes, and FluBBa's VDPTest, whose measurements the timing is set by.
+The Mega Drive follows Sega's own manual, and what Charles MacDonald, Nemesis, Kabuto, Sauraen and Nuke.YKT found out about its chips from real ones.
+The Master System and Game Gear follow Charles MacDonald's and SMS Power's notes, and FluBBa's VDPTest, whose measurements the timing is set by.
 The Game Boys follow the Pan Docs and Lior Halphon's SameBoy (Expat licence), and the tests of Shay Green, Joonas Javanainen, Matt Currie and Sindre Aamås.
 What's known of the Supervision and Gamate comes from Kevin Horton, Peter Trauner, Groepaz and MAME's drivers for them;
 and of the Mega Duck, from GBDK-2020's authors and MAME.
