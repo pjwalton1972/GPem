@@ -158,8 +158,8 @@ when it's left alone, and any button turns it on again. Its link cable and modem
 The Lynx's sprites are the same, dot for dot, as Handy's on tens of thousands of made-up ones. Games that are played with it on its side are turned upright.
 Its link cable isn't there, nor saving to a cartridge's memory (which only homebrew has). Its option buttons are L and R, and Pause is Start.
 The Game Boy and Game Boy Color pass all of Blargg's tests that were tried, for the processor, timing and sound; every one of Mooneye's for the Game Boys that they are; and both of Matt
-Currie's acid tests, dot for dot. Of Gambatte's four and a half thousand or so, which are about things that hardly any game depends on, they pass 70%. Those are programs made to test emulators: no games
-have been tried yet. A `.gb` that has colours starts as a Color's, unless you've chosen the Game Boy. Plain Game Boy games are in four greens, as on the first ones. Saves are kept as other emulators
+Currie's acid tests, dot for dot. Of Gambatte's four and a half thousand or so, which are about things that hardly any game depends on, they pass 70%. Two open-source
+games have been played on them too: Antonio Niño Díaz's µCity, saving and loading a city, and Tangram's Tobu Tobu Girl. No commercial games have been tried yet. A `.gb` that has colours starts as a Color's, unless you've chosen the Game Boy. Plain Game Boy games are in four greens, as on the first ones. Saves are kept as other emulators
 keep them, clock and all, and the clock goes on while you're away. Rumble cartridges shake your device. There's no link cable, infra-red, printer, camera or Super Game Boy, nor Kirby Tilt 'n' Tumble's tilting.
 The Mega Duck's processor, timing and sound pass all of Blargg's tests for the Game Boy, which it nearly is. The Supervision's link cable isn't there.
 
