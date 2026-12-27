@@ -155,9 +155,11 @@ void PcEngine::write(u32 a, u8 v) {
 
 u8 PcEngine::pad() const {
     if (select_ & 2) return 0;
+    // Two are plugged into a Multitap, which goes on to the next each time that the first of these lines rises
+    const u32 which = two_ ? select_ >> 4 : 0, held = which == 0 ? buttons_ : which == 1 ? buttons2_ : 0;
     static const u32 way[4] = {UP, RIGHT, DOWN, LEFT}, button[4] = {A, B, SELECT, START};
     u8 v = 15;
-    for (int i = 0; i < 4; i++) if (buttons_ & (select_ & 1 ? way : button)[i]) v &= static_cast<u8>(~(1 << i));
+    for (int i = 0; i < 4; i++) if (held & (select_ & 1 ? way : button)[i]) v &= static_cast<u8>(~(1 << i));
     return v;
 }
 
@@ -187,7 +189,14 @@ void PcEngine::portWrite(u32 a, u8 v) {
             if (!(a & 1)) reload_ = v & 0x7F;
             else { if (v & 1 && !timing_) { count_ = reload_; timed_ = clock_; } timing_ = v & 1; }
             return;
-        case 4: bus_ = v; select_ = v & 3; return;
+        case 4: {
+            bus_ = v;
+            u8 which = select_ >> 4;
+            if (v & 1 && v & 2 && !(select_ & 2)) which = 0;
+            else if (v & 1 && !(select_ & 1) && which < 5) which++;
+            select_ = static_cast<u8>((v & 3) | which << 4);
+            return;
+        }
         case 5:
             bus_ = v;
             if ((a & 3) == 2) off_ = v & 7;

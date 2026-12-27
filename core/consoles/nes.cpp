@@ -57,7 +57,7 @@ void Nes::hold() {
     static const u32 order[8] = {A, B, SELECT, START, UP, DOWN, LEFT, RIGHT};
     pad_[0] = pad_[1] = 0;
     padAt_[0] = padAt_[1] = 0;
-    for (int i = 0; i < 8; i++) if (buttons_ & order[i]) pad_[0] |= static_cast<u8>(1 << i);
+    for (int i = 0; i < 8; i++) { if (buttons_ & order[i]) pad_[0] |= static_cast<u8>(1 << i); if (buttons2_ & order[i]) pad_[1] |= static_cast<u8>(1 << i); }
 }
 
 u8 Nes::access(u16 a) {

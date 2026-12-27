@@ -208,6 +208,14 @@ start:  xor a
         jr nz, 9$
         inc c
 9$:     call boxc
+        in a, (0xDD)    ; and the second player's, in the ninth
+        and #8
+        ld c, #0
+        jr nz, 10$
+        inc c
+10$:    inc e
+        call boxc
+        dec e
         jr 8$
 
 at:     ld a, l         ; where to in the picture, or a register

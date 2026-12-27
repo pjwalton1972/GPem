@@ -30,6 +30,7 @@ public:
     static bool mine(const std::vector<u8>& d);
     void reset() override;
     void runFrame() override;
+    int players() const override { return 2; }
     std::vector<u8> memory() const override { return used_ ? std::vector<u8>(kept_, kept_ + sizeof kept_) : std::vector<u8>(); }
     void setMemory(const std::vector<u8>& d) override;
 
@@ -61,7 +62,7 @@ private:
     u64 clock_ = 0, frames_ = 0, heard_ = 0, timed_ = 0;
     u8 off_ = 0, reload_ = 0, count_ = 0, asked_ = 0, latch_ = 0, bus_ = 0xFF, page_ = 0;
     bool timing_ = false;
-    u8 select_ = 0;
+    u8 select_ = 0;                // the pads' two lines; and which one's next, above them
 };
 
 } // namespace gpem

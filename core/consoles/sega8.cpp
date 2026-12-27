@@ -126,6 +126,8 @@ void Sega8::catchUp(u32 more) {
 u8 Sega8::pads(u32 which) const {
     if (which) {
         u8 v = 0xFF;
+        static const u32 rest[4] = {LEFT, RIGHT, B, A};
+        if (!gear_) for (int i = 0; i < 4; i++) if (buttons2_ & rest[i]) v &= static_cast<u8>(~(1 << i));
         if (!japan_ && !gear_) { // what's put out on a pin can be read back; which is how they know where they are
             if (!(joy_ & 4) && !(joy_ & 0x40)) v &= 0xF7;
             if (!(joy_ & 2) && !(joy_ & 0x20)) v &= 0xBF;
@@ -136,6 +138,7 @@ u8 Sega8::pads(u32 which) const {
     u8 v = 0xFF;
     static const u32 order[6] = {UP, DOWN, LEFT, RIGHT, B, A};
     for (int i = 0; i < 6; i++) if (buttons_ & order[i]) v &= static_cast<u8>(~(1 << i));
+    if (!gear_) v &= static_cast<u8>(~((buttons2_ & UP ? 0x40 : 0) | (buttons2_ & DOWN ? 0x80 : 0)));
     if (!japan_ && !gear_ && !(joy_ & 1)) v = static_cast<u8>((v & ~0x20) | (joy_ & 0x10) << 1);
     return v;
 }

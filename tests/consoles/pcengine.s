@@ -237,6 +237,17 @@ again:  jsr wait
         eor #1
         and #1
         jsr some
+        lda #1                  ; and the second player's, in the ninth
+        sta $1000
+        stz $1000
+        pha
+        pla
+        lda $1000
+        eor #1
+        and #1
+        inc which
+        jsr some
+        dec which
         bra again
 
 wait:   lda frames

@@ -185,8 +185,8 @@ void MegaDrive::pictureWrite(u32 a, u16 v) {
 u8 MegaDrive::port(u32 a) {
     switch (a >> 1) {
         case 0: return static_cast<u8>((overseas_ ? 0x80 : 0) | (vdp_.pal ? 0x40 : 0) | 0x20);
-        case 1: return pad();
-        case 2: case 3: return static_cast<u8>((data_[(a >> 1) - 1] & (control_[(a >> 1) - 1] | 0x80)) | (0x7F & ~control_[(a >> 1) - 1]));
+        case 1: case 2: return pad((a >> 1) - 1);
+        case 3: return static_cast<u8>((data_[2] & (control_[2] | 0x80)) | (0x7F & ~control_[2]));
         case 4: case 5: case 6: return control_[(a >> 1) - 4];
         case 7: case 10: case 13: return 0xFF;
         default: return 0;
@@ -194,32 +194,39 @@ u8 MegaDrive::port(u32 a) {
 }
 
 // Two halves, by a line that the game turns up and down; and one with six buttons shows the rest when that's been done three times
-u8 MegaDrive::pad() {
+u8 MegaDrive::pad(u32 n) {
+    const u8 fixed = data_[n] & (control_[n] | 0x80);
+    if (n && !two_) return static_cast<u8>(fixed | (0x7F & ~control_[n]));
     if (now() - padAt_ > 80000) padStep_ = 0;
-    const bool up = control_[0] & 0x40 ? data_[0] & 0x40 : true;
-    const auto on = [&](u32 b, int bit) { return buttons_ & b ? 0 : 1 << bit; };
+    const int step = padStep_ >> n * 4 & 15;
+    const u32 held = n ? buttons2_ : buttons_;
+    const bool up = control_[n] & 0x40 ? data_[n] & 0x40 : true;
+    const auto on = [&](u32 b, int bit) { return held & b ? 0 : 1 << bit; };
     int v;
     if (up) {
         v = on(B, 4) | on(A, 5) | 0x40;
-        v |= six_ && padStep_ == 3 ? on(R, 0) | on(X, 1) | on(L, 2) | on(SELECT, 3) : on(UP, 0) | on(DOWN, 1) | on(LEFT, 2) | on(RIGHT, 3);
+        v |= six_ && step == 3 ? on(R, 0) | on(X, 1) | on(L, 2) | on(SELECT, 3) : on(UP, 0) | on(DOWN, 1) | on(LEFT, 2) | on(RIGHT, 3);
     } else {
         v = on(Y, 4) | on(START, 5);
-        if (!six_ || padStep_ < 3) v |= on(UP, 0) | on(DOWN, 1);
-        else if (padStep_ == 4) v |= 15;
+        if (!six_ || step < 3) v |= on(UP, 0) | on(DOWN, 1);
+        else if (step == 4) v |= 15;
     }
-    return static_cast<u8>((data_[0] & (control_[0] | 0x80)) | (v & ~control_[0] & 0x7F));
+    return static_cast<u8>(fixed | (v & ~control_[n] & 0x7F));
 }
 
 void MegaDrive::portWrite(u32 a, u8 v) {
     const u32 i = a >> 1;
     if (i < 1 || i > 6) return;
-    const auto line = [&] { return control_[0] & 0x40 ? (data_[0] & 0x40) != 0 : true; };
+    const u32 n = (i - 1) % 3;
+    const auto line = [&] { return control_[n] & 0x40 ? (data_[n] & 0x40) != 0 : true; };
     const bool had = line();
-    if (i < 4) data_[i - 1] = v; else control_[i - 4] = v;
-    if (had == line()) return;
+    if (i < 4) data_[n] = v; else control_[n] = v;
+    if (n > 1 || had == line()) return;
     if (now() - padAt_ > 80000) padStep_ = 0;
     padAt_ = now();
-    if (had) padStep_ = static_cast<u8>(padStep_ >= 4 ? 1 : padStep_ + 1); // down
+    if (!had) return;
+    const int step = padStep_ >> n * 4 & 15; // down
+    padStep_ = static_cast<u8>((padStep_ & ~(15 << n * 4)) | (step >= 4 ? 1 : step + 1) << n * 4);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -324,7 +331,7 @@ void MegaDrive::load(StateReader& s) {
     s.must(vdp_.wake() + near > clock_ && vdp_.wake() < clock_ + near && z80_.im < 3);
     if (!s.must(((width_ == 256 || width_ == 320) && (height_ == 224 || height_ == 240)) || ((width_ == 512 || width_ == 640) && (height_ == 448 || height_ == 480)))) { width_ = 320; height_ = 224; }
     if (kept_.empty()) keeping_ = used_ = false;
-    fmBeat_ %= 1008; padStep_ %= 5; level_ &= 7; bankZ_ &= 0x1FF;
+    fmBeat_ %= 1008; if ((padStep_ & 15) > 4 || padStep_ >> 4 > 4) padStep_ = 0; level_ &= 7; bankZ_ &= 0x1FF;
     for (u8& b : bank_) b &= 63;
     for (int& i : fmSide_) if (i > 2000 || i < -2000) i = 0;
     frame_.resize(static_cast<size_t>(width_) * static_cast<size_t>(height_));

@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
+import android.hardware.input.InputManager
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -187,6 +188,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        getSystemService(InputManager::class.java)?.unregisterInputDeviceListener(padWatch)
         second?.dismiss()
         second = null
         super.onDestroy()
@@ -281,6 +283,8 @@ class MainActivity : Activity() {
 
     private fun start() {
         started = true
+        getSystemService(InputManager::class.java)?.registerInputDeviceListener(padWatch, handler)
+        countPads()
         folders.make()
         Native.loadEeprom(folders.eeprom.path)
         haveOriginal = folders.firmware.exists() && Native.loadFirmware(folders.firmware.path)
@@ -677,6 +681,19 @@ class MainActivity : Activity() {
             again()
         }
         rows += Row("Buttons", "What each of your gamepad's does on the ${machine()}") { chooseButtons() }
+        if (Native.players() > 1) rows += Row("Players: ${if (pair) "two" else "one"}", if (!pair) (if (pads.isEmpty()) "Two needs a gamepad" else "Every gamepad plays") else (when (pads.size) {
+            0 -> "It needs a gamepad"
+            1 -> "The gamepad is the first, and the touch controls are the second"
+            else -> "The gamepad you chose this with is the first, and any other is the second"
+        }) + ". Some games only look when they start, so reset if it doesn't notice") {
+            pair = !pair
+            padOne = lastPad
+            canPair = true
+            letGo2()
+            updateControls()
+            sendButtons()
+            again()
+        }
         if (Native.rumble() >= 0) toggle("Vibration", "rumble", true, "The ${machine()} has a motor that shakes it")
         toggle("Show speed", "speed", false)
         if (canRecompile) toggle("Recompiler", "recompiler", true, "Much faster. Turn it off only if something goes wrong") { Native.setRecompiler(prefs.getBoolean("recompiler", true)) }
@@ -1003,7 +1020,7 @@ class MainActivity : Activity() {
 
     private fun updateControls() {
         side.show(sideControls)
-        controls.shown = second != null || when (prefs.getString("touch", "auto")) { "on" -> true; "off" -> false; else -> !padSeen }
+        controls.shown = second != null || touchIsTwo() || when (prefs.getString("touch", "auto")) { "on" -> true; "off" -> false; else -> !padSeen }
         screen.room = second == null && controls.shown
     }
 
@@ -1015,7 +1032,10 @@ class MainActivity : Activity() {
     }
 
     private fun sendButtons() {
-        Native.setButtons((touchButtons or keyButtons or stickButtons or padHeld.fold(0) { all, p -> all or (layout[p] ?: 0) }) and has())
+        fun of(held: Set<Pad>) = held.fold(0) { all, p -> all or (layout[p] ?: 0) }
+        val one = keyButtons or stickButtons or of(padHeld)
+        Native.setButtons((if (touchIsTwo()) one else one or touchButtons) and has())
+        Native.setSecond(pair && canPair && pads.isNotEmpty(), (if (touchIsTwo()) touchButtons else keyButtons2 or stickButtons2 or of(padHeld2)) and has())
         Native.setFast(heldFast || menuFast)
     }
 
@@ -1024,6 +1044,7 @@ class MainActivity : Activity() {
         keyButtons = 0
         stickButtons = 0
         padHeld.clear()
+        letGo2()
         heldFast = false
         Native.setRewind(false)
         shortcuts.clear()
@@ -1032,6 +1053,53 @@ class MainActivity : Activity() {
         controls.liftGame()
         Native.setTouch(-1, 0)
         sendButtons()
+    }
+
+    // Two players.  The first has the gamepad that it was turned on with, or was the first to be used since; and any others are the
+    // second's.  With only one, the second has the touch controls.  Android numbers its gamepads from 1; keyboards and the like have 0
+    private var pair = false
+    private var canPair = false  // on this console
+    private var pads = setOf<Int>()
+    private var padOne = 0
+    private var lastPad = 0
+    private var keyButtons2 = 0
+    private var stickButtons2 = 0
+    private val padHeld2 = mutableSetOf<Pad>()
+    private fun letGo2() { keyButtons2 = 0; stickButtons2 = 0; padHeld2.clear() }
+    private fun touchIsTwo() = pair && canPair && pads.size == 1
+    private fun isTwo(device: InputDevice?): Boolean {
+        val n = device?.controllerNumber ?: 0
+        if (n == 0) return false
+        lastPad = n
+        if (!pair || !canPair) return false
+        if (padOne !in pads) padOne = n
+        return n != padOne
+    }
+    private val padWatch = object : InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(id: Int) = countPads()
+        override fun onInputDeviceRemoved(id: Int) = countPads()
+        override fun onInputDeviceChanged(id: Int) = countPads()
+    }
+    private fun countPads() {
+        val now = InputDevice.getDeviceIds().map { InputDevice.getDevice(it)?.controllerNumber ?: 0 }.filter { it > 0 }.toSet()
+        if (now == pads) return
+        pads = now
+        letGo2()
+        if (started) { updateControls(); sendButtons() }
+    }
+    private fun keyOfTwo(e: KeyEvent): Boolean {
+        val down = e.action == KeyEvent.ACTION_DOWN
+        val p = Pad.entries.firstOrNull { it.code == e.keyCode }
+        val b = when (e.keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_BUTTON_SELECT -> keyFor(e.keyCode)
+            else -> 0
+        }
+        if (p != null) { if (down) padHeld2 += p else padHeld2 -= p }
+        else if (b != 0) keyButtons2 = if (down) keyButtons2 or b else keyButtons2 and b.inv()
+        else return false
+        usedPad()
+        sendButtons()
+        return true
     }
 
     private fun withSelect(code: Int) = when (code) {
@@ -1088,6 +1156,9 @@ class MainActivity : Activity() {
     private fun forGame() = "buttons in ${stateName()} ${system?.name}"
     private fun justThisGame() = card.isNotEmpty() && gp2x?.kind != Kind.MENU && prefs.contains(forGame())
     private fun readLayout() {
+        val could = canPair
+        canPair = Native.players() > 1
+        if (could != canPair) { letGo2(); updateControls() }
         val kept = prefs.getString(if (justThisGame()) forGame() else own("buttons"), null)
         layout = if (kept == null) usual() else kept.split(' ').filter { ':' in it }.mapNotNull { p -> Pad.entries.firstOrNull { it.name == p.substringBefore(':') }?.let { it to (p.substringAfter(':').toIntOrNull() ?: 0) } }.toMap()
     }
@@ -1144,6 +1215,7 @@ class MainActivity : Activity() {
         val down = e.action == KeyEvent.ACTION_DOWN
         val first = down && e.repeatCount == 0
         if (panel.visibility == View.VISIBLE) {
+            isTwo(e.device)
             when (e.keyCode) {
                 KeyEvent.KEYCODE_DPAD_UP -> if (down) panel.move(-1)
                 KeyEvent.KEYCODE_DPAD_DOWN -> if (down) panel.move(1)
@@ -1156,6 +1228,7 @@ class MainActivity : Activity() {
             }
             return true
         }
+        if (isTwo(e.device) && keyOfTwo(e)) return true
         val b = keyFor(e.keyCode)
         if (b == Gp.SELECT) { usedPad(); if (first || !down) shortcuts.select(down); return true }
         withSelect(e.keyCode)?.let { w -> if (shortcuts.press(w, down)) { usedPad(); return true } }
@@ -1196,6 +1269,7 @@ class MainActivity : Activity() {
         read(MotionEvent.AXIS_HAT_X, MotionEvent.AXIS_HAT_Y)
         val hat = b
         read(MotionEvent.AXIS_X, MotionEvent.AXIS_Y)
+        val two = isTwo(e.device)
         if (panel.visibility == View.VISIBLE) {
             if (b != menuStick) {
                 menuStick = b
@@ -1206,6 +1280,15 @@ class MainActivity : Activity() {
         }
         menuStick = 0
         if (b != 0) usedPad()
+        val right = maxOf(e.getAxisValue(MotionEvent.AXIS_RTRIGGER), e.getAxisValue(MotionEvent.AXIS_GAS)) > 0.5f
+        val left = maxOf(e.getAxisValue(MotionEvent.AXIS_LTRIGGER), e.getAxisValue(MotionEvent.AXIS_BRAKE)) > 0.5f
+        if (two) {
+            stickButtons2 = b
+            if (right) padHeld2 += Pad.R2 else padHeld2 -= Pad.R2
+            if (left) padHeld2 += Pad.L2 else padHeld2 -= Pad.L2
+            sendButtons()
+            return true
+        }
         // On many gamepads the D-pad and triggers are axes, not buttons
         fun axis(w: Shortcuts.With, down: Boolean): Boolean {
             if (down == (w in hats)) return down && w in taken
@@ -1216,8 +1299,8 @@ class MainActivity : Activity() {
         }
         if (axis(Shortcuts.With.LEFT, hat and Gp.LEFT != 0)) b = b and Gp.LEFT.inv()
         if (axis(Shortcuts.With.RIGHT, hat and Gp.RIGHT != 0)) b = b and Gp.RIGHT.inv()
-        axis(Shortcuts.With.R2, maxOf(e.getAxisValue(MotionEvent.AXIS_RTRIGGER), e.getAxisValue(MotionEvent.AXIS_GAS)) > 0.5f)
-        axis(Shortcuts.With.L2, maxOf(e.getAxisValue(MotionEvent.AXIS_LTRIGGER), e.getAxisValue(MotionEvent.AXIS_BRAKE)) > 0.5f)
+        axis(Shortcuts.With.R2, right)
+        axis(Shortcuts.With.L2, left)
         if (b and stickButtons.inv() != 0) shortcuts.other()
         if (b != stickButtons) { stickButtons = b; sendButtons() }
         return true

@@ -284,6 +284,34 @@ for g in sms gg nes pce md; do
   adb shell input keyevent KEYCODE_BACK; sleep 1
 done
 adb shell ls -l "/sdcard/KilobyteConsole/saves/Master\ System/sega.sav" "/sdcard/KilobyteConsole/saves/Game\ Gear/sega.sav" "/sdcard/KilobyteConsole/saves/NES/sega.sav" "/sdcard/KilobyteConsole/saves/PC\ Engine/sega.sav" "/sdcard/KilobyteConsole/saves/Mega\ Drive/sega.sav"
+# Two players, on two gamepads that aren't there: the eighth box is the first's, and the ninth the second's.  Then with one unplugged
+cat > /tmp/pads.py <<'PY'
+import json, sys, time
+def out(**k): print(json.dumps(k), flush=True)
+shape = [5, 1, 9, 5, 0xA1, 1, 5, 9, 0x19, 1, 0x29, 16, 0x15, 0, 0x25, 1, 0x75, 1, 0x95, 16, 0x81, 2, 5, 1, 9, 0x30, 9, 0x31, 0x15, 0x81, 0x25, 0x7F, 0x75, 8, 0x95, 2, 0x81, 2, 0xC0]
+def plug(n): out(id=n, command="register", name="Pretend pad %d" % n, vid=0x1209, pid=n, descriptor=shape); time.sleep(4)
+def press(n, *buttons): v = sum(1 << b - 1 for b in buttons); out(id=n, command="report", report=[v & 255, v >> 8, 0, 0]); time.sleep(.3)
+def tap(n, *b): press(n, *b); press(n)
+A = 1
+plug(1)
+time.sleep(1); tap(1, A)        # the menu's row is chosen by whoever's running this, and it's then that pad 1 is the first
+time.sleep(6)
+plug(2)
+time.sleep(1); press(1, A); time.sleep(3); press(1); press(2, A); time.sleep(3); press(2)
+time.sleep(4)
+PY
+adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/KilobyteConsole/sega.md -t application/octet-stream -n uk.kilobyte.console/.MainActivity; sleep 5
+adb shell input keyevent KEYCODE_BACK; sleep 1
+down 10 # Players
+adb exec-out screencap -p > shots/ri-players.png
+(python3 /tmp/pads.py | adb shell hid -) > shots/pads.txt 2>&1 &
+sleep 7; adb exec-out screencap -p > shots/ri-players-two.png
+adb shell dumpsys input | grep -A3 "Pretend pad" | head -20 | tee -a shots/pads.txt
+adb shell input keyevent KEYCODE_BACK; sleep 2; adb exec-out screencap -p > shots/ri-touch-is-two.png
+for i in 1 2 3 4 5 6 7 8 9 a b c; do sleep .7; adb exec-out screencap -p > shots/ri-pads-$i.png; done
+wait; sleep 1
+adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1
+adb shell pidof uk.kilobyte.console
 # and the WonderSwan on its end, where the picture and the controls turn
 python3 -c "d=bytearray(open('tests/consoles/wonderswan.ws','rb').read()); d[-4]|=1; open('/tmp/tall.ws','wb').write(d)"
 adb push /tmp/tall.ws /sdcard/KilobyteConsole/tall.ws

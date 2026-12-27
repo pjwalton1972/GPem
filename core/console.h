@@ -31,6 +31,9 @@ public:
     const std::vector<u32>& frame() const { return frame_; } // 0xRRGGBB, width x height
     std::vector<int16_t>& audio() { return audio_; }          // interleaved stereo; caller clears
     void setButtons(u32 pressed) { buttons_ = pressed; }
+    // Some can have a second player. Without one there's nothing plugged in: some games only look when they start
+    virtual int players() const { return 1; }
+    void setSecond(bool there, u32 pressed) { two_ = there; buttons2_ = there ? pressed : 0; }
     virtual u32 has() const { return LEFT | RIGHT | UP | DOWN | A | B | START | SELECT; } // which buttons
 
     // If it's got a motor to shake with, and if that was on in the last frame
@@ -61,7 +64,8 @@ protected:
     std::vector<u32> frame_;
     std::vector<int16_t> audio_;
     std::vector<u8> rom_;
-    u32 buttons_ = 0;
+    u32 buttons_ = 0, buttons2_ = 0;
+    bool two_ = false;
     int touchX_ = -1, touchY_ = -1;
 
 private:

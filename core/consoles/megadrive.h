@@ -18,6 +18,7 @@ public:
     static bool mine(const std::vector<u8>& d);
     void reset() override;
     void runFrame() override;
+    int players() const override { return 2; }
     u32 has() const override { return LEFT | RIGHT | UP | DOWN | A | B | Y | START | (six_ ? X | L | R | SELECT : 0); }
     std::string names() const override { return six_ ? "Y A,B B,A C,L X,X Y,R Z,SELECT Mode" : "Y A,B B,A C"; }
     std::vector<u8> memory() const override;
@@ -42,7 +43,7 @@ private:
     void wait(u64 until) { if (const u64 n = now(); until > n) clock_ += until - n; }
     u8 port(u32 a);
     void portWrite(u32 a, u8 v);
-    u8 pad();
+    u8 pad(u32 n);
     u16 picture(u32 a);
     void pictureWrite(u32 a, u16 v);
     void board(u32 a, u8 v);
@@ -72,7 +73,7 @@ private:
     int fmSide_[2] = {};
     bool held_ = true, asked_ = false;   // the Z80: in reset, and off its bus
     u16 bankZ_ = 0;
-    u8 data_[3] = {}, control_[3] = {}, padStep_ = 0;
+    u8 data_[3] = {}, control_[3] = {}, padStep_ = 0; // steps: four bits each
     int level_ = 0;                      // of interrupt, as it was an instruction ago
 };
 

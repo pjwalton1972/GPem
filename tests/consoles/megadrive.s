@@ -237,6 +237,8 @@ start:  move.w  #0x2700, %sr
         | and the pad, for ever
         move.b  #0x40, 0xA10009
         move.b  #0x40, 0xA10003
+        move.b  #0x40, 0xA1000B
+        move.b  #0x40, 0xA10005
         move.w  #0x2300, %sr
 2:      move.w  frames, %d0
 1:      cmp.w   frames, %d0
@@ -246,6 +248,13 @@ start:  move.w  #0x2700, %sr
         bne     1f
         moveq   #1, %d4
 1:      bsr     fill
+        moveq   #0, %d4                 | and the second player's, in the ninth
+        btst    #5, 0xA10005
+        bne     1f
+        moveq   #1, %d4
+1:      addq.w  #1, which
+        bsr     fill
+        subq.w  #1, which
         bra     2b
 
 poke:   btst    #7, (%a1)

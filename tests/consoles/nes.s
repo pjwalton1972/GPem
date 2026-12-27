@@ -214,6 +214,11 @@ again:  jsr wait
         lda $4016
         and #1
         jsr some
+        lda $4017           ; and the second player's, in the ninth
+        and #1
+        inc which
+        jsr some
+        dec which
         jmp again
 
 wait:   lda frames          ; for the picture to be over

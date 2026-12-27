@@ -81,6 +81,15 @@ int main(int argc, char** argv) {
     for (Console* x : {c.get(), again.get()}) { x->setButtons(Console::A); for (int i = 0; i < 30; i++) x->runFrame(); }
     check(box(7) == black && c->rumble() == mini, "the A button");
     check(again->saveState() == c->saveState() && again->audio() == c->audio() && again->frame() == c->frame(), "carries on the same");
+    check(c->players() == (master ? 2 : 1), "how many can play");
+    if (master) {
+        std::unique_ptr<Console> pair = t->make(d);
+        const auto held = [&](u32 one, bool there, u32 two) { pair->setButtons(one); pair->setSecond(there, two); for (int i = 0; i < 10; i++) pair->runFrame(); return (box(7, pair.get()) == black ? 1 : 0) | (box(8, pair.get()) == black ? 2 : 0); };
+        pair->setSecond(true, 0);
+        for (int i = 0; i < frames; i++) pair->runFrame();
+        check(held(0, true, 0) == 0 && held(Console::A, true, 0) == 1 && held(0, true, Console::A) == 2 && held(Console::A, true, Console::A) == 3 && held(0, true, Console::LEFT | Console::UP) == 0, "two players");
+        if (!engine) check(held(Console::A, false, Console::A) == 1, "and one"); // its games see the first again, with no Multitap
+    }
     check(c->touched() == com, "a touchscreen");
     if (com) {
         std::unique_ptr<Console> to = t->make(d);

@@ -16,6 +16,7 @@ public:
     static bool mine(const std::vector<u8>& d) { return NesCart::known(d); }
     void reset() override;
     void runFrame() override;
+    int players() const override { return 2; }
     std::vector<u8> memory() const override { return cart_.memory(); }
     void setMemory(const std::vector<u8>& d) override { cart_.setMemory(d); }
     u8 look(u16 a) { return a < 0x2000 ? ram_[a & 0x7FF] : cart_.read(a, 0); } // for tests

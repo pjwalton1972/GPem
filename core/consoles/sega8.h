@@ -16,6 +16,7 @@ public:
     static bool mineGear(const std::vector<u8>& d);
     void reset() override;
     void runFrame() override;
+    int players() const override { return kind_ == MASTER ? 2 : 1; }
     u32 has() const override { return LEFT | RIGHT | UP | DOWN | A | B | START; }
     std::vector<u8> memory() const override;
     void setMemory(const std::vector<u8>& d) override;

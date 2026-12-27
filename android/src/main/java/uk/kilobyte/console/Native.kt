@@ -59,6 +59,9 @@ object Native {
     external fun setSurface(surface: Surface?)
     external fun setScale(k: Int)
     external fun setButtons(buttons: Int)
+    /** How many can play on what's in it. */
+    external fun players(): Int
+    external fun setSecond(there: Boolean, buttons: Int)
     /** The console's touchscreen, in its pixels; x is -1 when nothing's touching it. */
     external fun setTouch(x: Int, y: Int)
     /** Whether there's one, or whether the GP2X program running reads it. */

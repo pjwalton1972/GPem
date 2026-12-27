@@ -111,6 +111,7 @@ It works as Kilobyte does. Console, in the menu, changes to another one and show
 console's games and no others: find the folder they're in, and press X (or the button) to make it that console's games folder. Resume goes back to its
 last game, where you left it. With two screens, the game is on
 the bigger one, and the other has its save slots with pictures, the menu and the touch controls. A game opened from another app, or a file manager, goes to its console by itself. Everything is kept in a `KilobyteConsole` folder. Saves are kept in its `saves`, and save states (five for each game) in `states`. A `GPem` folder from before the change of name is renamed, with everything in it. Back opens the menu.
+Players, in the menu, has two on the NES, Master System, PC Engine and Mega Drive: the gamepad that you choose it with is the first, and any other is the second. With only one gamepad, the touch controls are the second.
 
 ## Building
 
@@ -165,20 +166,20 @@ Its link cable isn't there, nor saving to a cartridge's memory (which only homeb
 The Mega Drive runs our own test cartridge, all of the samples that come with Stephane Dallongeville's SGDK (one of which needed two mistakes of its own put right), and Nightwolf-47's
 KłełeAtoms, which plays well. No commercial games have been tried yet. Its 68000 is Kilobyte's, which has been checked against SingleStepTests' 68000 suite there.
 Cartridges with a battery keep their saves, and those of more than 4 MB work. A six-button pad is plugged in for games whose header asks for one, and one with three for the rest:
-Y, B and A are its A, B and C, L, X and R its X, Y and Z, and Select is Mode. Games that are only for Europe run at the European speed. There's no second player, CDs, 32X or
+Y, B and A are its A, B and C, L, X and R its X, Y and Z, and Select is Mode. Games that are only for Europe run at the European speed. There are no CDs, 32X or
 light gun, nor the kind of save that some sports games and a few others had, in a serial chip; and Master System games are for the Master System here.
 The PC Engine's processor does just as all 640,000 of SingleStepTests' cases say, cycle for cycle, but for nine that turn on something the tests don't tell. Neptuno Ataca, Beer Girl Stadium and yhzmr442's 3-D shooter play, and R. Galland's test cards
 look right; no commercial games have been tried yet. Japan's and America's HuCards both start, and what's saved in the memory that the CD drive or Tennokoe Bank
-added is kept. There are no CDs, SuperGrafx games, six-button pads or second player.
+added is kept. A second player's pad is plugged in with NEC's Multitap. There are no CDs, SuperGrafx games or six-button pads.
 The NES passes 130 of the 147 checks in AccuracyCoin, which is about as hard as they come, and all of Blargg's for its processor, picture, sound and interrupts. One about samples stopping the
 processor, and one of the MMC3's timing on the last line, it doesn't. Some sixty kinds of cartridge board are here, with saves, among them all of Nintendo's own that were widely used, and the extra sound of Konami's VRC6, Namco's, Sunsoft's and the MMC5; fourteen kinds,
 those of most games, pass Holy Mapperel's tests of them; the rest have mostly been tried with nothing but random data. BladeBuster, Streemerz and dozens of old demos run; no commercial games have been tried. European games run at the European speed if their file says that they
-are. The eight lines at the top and bottom that televisions hid aren't shown. There's no second player, light gun, disk system, VRC7 music, or saving in Bandai's games.
+are. The eight lines at the top and bottom that televisions hid aren't shown. There's no light gun, disk system, VRC7 music, or saving in Bandai's games.
 The Master System and Game Gear pass all of FluBBa's VDPTest for the Master System, which checks the picture chip and its timing, to the dot, against the real thing; and all
 of the ZEXALL processor test. Three open-source games play well: Haroldo's
 Dragon Blaster, Grz-'s 2048, and Liam Hays's Tunnel for the Game Gear. No commercial games have been tried yet. Sega's cartridges, Codemasters' and most Korean ones work, with saves, and Game Gear cartridges that are really Master System games
 are played as those. Codemasters' Master System games run at the European speed, as they were made for it; everything else runs at the American and Japanese one. There's no FM sound,
-light gun, paddle, 3-D glasses, link cable or second player, nor the few baseball games' own kind of save.
+light gun, paddle, 3-D glasses or link cable, nor the few baseball games' own kind of save.
 The Game Boy and Game Boy Color pass all of Blargg's tests that were tried, for the processor, timing and sound; every one of Mooneye's for the Game Boys that they are; and both of Matt
 Currie's acid tests, dot for dot. Of Gambatte's four and a half thousand or so, which are about things that hardly any game depends on, they pass 70%. Two open-source
 games have been played on them too: Antonio Niño Díaz's µCity, saving and loading a city, and Tangram's Tobu Tobu Girl. No commercial games have been tried yet. A `.gb` that has colours starts as a Color's, unless you've chosen the Game Boy. Plain Game Boy games are in four greens, as on the first ones. Saves are kept as other emulators
