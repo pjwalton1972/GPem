@@ -162,7 +162,8 @@ built-in one, in the menu. Touch the picture for its touchscreen. C is X, D is Y
 when it's left alone, and any button turns it on again. Its link cable and modem aren't there, nor its second slot, and its clock starts from nothing each time.
 The Lynx's sprites are the same, dot for dot, as Handy's on tens of thousands of made-up ones. Games that are played with it on its side are turned upright.
 Its link cable isn't there, nor saving to a cartridge's memory (which only homebrew has). Its option buttons are L and R, and Pause is Start.
-The Mega Drive is new, and has only been tried with our own test cartridge so far. Its 68000 is Kilobyte's, which has been checked against SingleStepTests' 68000 suite there.
+The Mega Drive runs our own test cartridge, all of the samples that come with Stephane Dallongeville's SGDK (one of which needed two mistakes of its own put right), and Nightwolf-47's
+KłełeAtoms, which plays well. No commercial games have been tried yet. Its 68000 is Kilobyte's, which has been checked against SingleStepTests' 68000 suite there.
 Cartridges with a battery keep their saves, and those of more than 4 MB work. A six-button pad is plugged in for games whose header asks for one, and one with three for the rest:
 Y, B and A are its A, B and C, L, X and R its X, Y and Z, and Select is Mode. Games that are only for Europe run at the European speed. There's no second player, CDs, 32X or
 light gun, nor the kind of save that some sports games and a few others had, in a serial chip; and Master System games are for the Master System here.
