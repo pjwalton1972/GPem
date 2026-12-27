@@ -102,7 +102,7 @@ struct Engine {
     std::atomic<int> scale{1};
 
     std::atomic<u32> buttons{0};
-    std::atomic<u64> second{0}; // the second player's, and above them whether there's one
+    std::atomic<u64> playerTwo{0}; // the second player's, and above them whether there's one
     std::atomic<int> touch{-1}, tap{-1};      // on the console's screen, x | y << 16; and where a new one began
     std::atomic<bool> touchable{false};
     std::atomic<int> holdFrames{0};
@@ -230,7 +230,7 @@ struct Engine {
                     if (tapFor > 0) tapFor--;
                     cart->setTouch(at < 0 ? -1 : at & 0xFFFF, at < 0 ? -1 : at >> 16);
                     cart->setButtons(b);
-                    const u64 other = second;
+                    const u64 other = playerTwo;
                     cart->setSecond(other >> 32, u32(other));
                     cart->runFrame();
                     if (past.due()) past.add(cart->saveState());
@@ -678,7 +678,7 @@ JNI(void, setSurface)(JNIEnv* env, jobject, jobject surface) {
 
 JNI(void, setScale)(JNIEnv*, jobject, jint k) { engine().scale = std::max(1, std::min(10, int(k))); }
 JNI(void, setButtons)(JNIEnv*, jobject, jint b) { engine().buttons = u32(b); }
-JNI(void, setSecond)(JNIEnv*, jobject, jboolean there, jint b) { engine().second = u64(there ? 1 : 0) << 32 | u32(b); }
+JNI(void, setSecond)(JNIEnv*, jobject, jboolean there, jint b) { engine().playerTwo = u64(there ? 1 : 0) << 32 | u32(b); }
 JNI(jint, players)(JNIEnv*, jobject) {
     Engine& e = engine();
     std::lock_guard<std::mutex> l(e.machine);
