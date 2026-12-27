@@ -33,13 +33,13 @@ class Folders(private val context: Context) {
     fun lastLook(g: Game) = lastLook(nameOf(g.machine, g.base))
     /** What a game's states are called. */
     fun nameOf(m: Machine, base: String) = if (m.cartridges) "$base.${m.name}" else if (m === Machine.GP2X) "$base.gp2x" else base
-    fun keepLook(name: String) {
-        runCatching {
-            val p = Native.picture()
-            val b = Bitmap.createBitmap(p, 2, p[0], p[0], p[1], Bitmap.Config.ARGB_8888)
-            lastLook(name).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        }
-    }
+    fun keepLook(name: String) { keepScreen(lastLook(name)) }
+    /** Keeps what's on the screen as a picture. Returns whether it could. */
+    fun keepScreen(to: File) = runCatching {
+        val p = Native.picture()
+        val b = Bitmap.createBitmap(p, 2, p[0], p[0], p[1], Bitmap.Config.ARGB_8888)
+        to.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }.getOrDefault(false)
 
     /** The picture that goes with a state. */
     fun pictureOf(state: File) = File(state.path.removeSuffix(".state") + ".png")
@@ -55,11 +55,7 @@ class Folders(private val context: Context) {
     }
     /** Saves what's on the screen with a state. It isn't a failure if it can't. */
     fun savePicture(state: File) {
-        runCatching {
-            val p = Native.picture()
-            val b = Bitmap.createBitmap(p, 2, p[0], p[0], p[1], Bitmap.Config.ARGB_8888)
-            pictureOf(state).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        }
+        keepScreen(pictureOf(state))
     }
 
     fun make() {

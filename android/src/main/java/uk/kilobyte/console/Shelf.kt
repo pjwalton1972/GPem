@@ -33,12 +33,12 @@ class Entry(val title: String, val detail: String, val game: Game? = null, val l
 
 private const val AMBER = 0xFFFFB43A.toInt()
 private const val SOFT = 0xFFAEB9D0.toInt()
-private const val DARK = 0xFF101828.toInt()
+const val DARK = 0xFF101828.toInt()
 private const val PLAIN = 0xFF1E2A44.toInt()
 private const val BRIGHT = 0xFF2F4A86.toInt()
 
 /** A colour, some of the way to another. */
-private fun mix(a: Int, b: Int, t: Float) = Color.rgb(
+fun mix(a: Int, b: Int, t: Float) = Color.rgb(
     (Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt(), (Color.green(a) + (Color.green(b) - Color.green(a)) * t).toInt(), (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt())
 
 /**

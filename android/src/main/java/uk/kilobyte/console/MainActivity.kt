@@ -832,18 +832,73 @@ class MainActivity : Activity() {
             }
             toggle("Hold B at switch-on", "holdB", true, "Takes a GamePark multi-firmware past its boot selector")
         }
+        val pictures = rows.size
+        rows += Row("Game pictures", "Get them for your ${machine()} games, or use what's on the screen") { openPictures { openMenu(pictures) } }
         rows += Row("Button shortcuts", "With Select held, the same on every console") {
             panelBack = { openMenu(rows.size - 3) }
             showPanel("Shortcuts", "Hold Select, and press:\n\nStart: this menu\nR1: save state\nL1: load state\nLeft or Right: change the slot for them\nR2 (hold): fast forward\nL2 (hold): rewind, on consoles with cartridges\nUp: the consoles and their games\nDown: swap screens, if there are two\n\nBack opens the menu too. The touch controls send everything to the game: with those, swipe across the picture for the consoles", listOf(Row("Back") { panelBack() }))
         }
         rows += Row("About", "Whose work is in this") {
             panelBack = { openMenu(rows.size - 2) }
-            showPanel("About", "Kilobyte Console\n\u00A9 2026 Pete Walton. Free software, under the GNU General Public License, version 3 or later. It comes with no warranty.\ngithub.com/pjwalton1972/KilobyteConsole\n\nMost pictures of consoles: Retro game console icons by KyleBing, CC BY 4.0, with changes.\ngithub.com/KyleBing/retro-game-console-icons\n\nFour from photographs on Wikimedia Commons, with changes: Gamate by Miguel Dur\u00E1n, CC BY-SA 2.5; GP32 by Neuroblaster, CC BY-SA 4.0; GP2X by Taras, CC BY-SA 3.0; Game.com by Evan-Amos, public domain.\n\nThe rest of the credits are in the README there.", listOf(Row("Back") { panelBack() }))
+            showPanel("About", "Kilobyte Console\n\u00A9 2026 Pete Walton. Free software, under the GNU General Public License, version 3 or later. It comes with no warranty.\ngithub.com/pjwalton1972/KilobyteConsole\n\nMost pictures of consoles: Retro game console icons by KyleBing, CC BY 4.0, with changes.\ngithub.com/KyleBing/retro-game-console-icons\n\nFour from photographs on Wikimedia Commons, with changes: Gamate by Miguel Dur\u00E1n, CC BY-SA 2.5; GP32 by Neuroblaster, CC BY-SA 4.0; GP2X by Taras, CC BY-SA 3.0; Game.com by Evan-Amos, public domain.\n\nPictures of games that it gets are from the libretro-thumbnails project and those who have added to it, made smaller. The art itself is the work of each game's developers and publishers.\ngithub.com/libretro-thumbnails\n\nThe rest of the credits are in the README there.", listOf(Row("Back") { panelBack() }))
         }
         rows += Row("Close Kilobyte Console") { finish() }
         val v = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""
         val about = listOf(card, machine() + (if (system !== Machine.GP32) "" else if (usingOriginal) ", GamePark firmware" else ", GPem firmware"), "Last speed: " + speedText()).filter { it.isNotEmpty() }.joinToString("\n")
         showPanel("Kilobyte Console $v", about, rows, select)
+    }
+
+    /** The pictures the shelf has of this console's games. */
+    private fun openPictures(note: String = "", out: () -> Unit) {
+        val m = system ?: return
+        panelBack = out
+        val rows = mutableListOf<Row>()
+        val mine = shows + 1
+        // The one that's on now
+        val on = if (switchedOn && card.isNotEmpty() && gp2x?.kind != Kind.MENU) lastIn(m)?.let { Game(m, it) } else null
+        val games = (library.games(m).orEmpty() + library.recent().filter { it.machine === m }).distinctBy { it.base }
+        rows += Row("Get pictures for ${m.name} games", if (games.isEmpty()) "It has no games yet: Open game finds them" else "") {
+            if (games.isEmpty()) panel.setNote("There are no games to get them for") else art.lacking(games) { if (mine == shows) getPictures(m, it, out) }
+        }
+        if (on != null) {
+            rows += Row("Use this as the game's picture", "What's on the screen now, for ${on.title}") {
+                val to = art.chosen(on)
+                stateJob {
+                    to.parentFile?.mkdirs()
+                    val ok = folders.keepScreen(to);
+                    { art.fresh(); if (mine == shows) openPictures(if (ok) "That's its picture now" else "Couldn't keep it: is the storage full?", out) }
+                }
+            }
+            if (art.chosen(on).exists()) rows += Row("Go back to its other picture", "Without the one you chose for ${on.title}") {
+                val ok = art.chosen(on).delete()
+                art.fresh()
+                openPictures(if (ok) "It's gone" else "Couldn't take it away", out)
+            }
+        }
+        rows += Row("Back") { out() }
+        showPanel("Game pictures", note.ifEmpty { "Your own go first: in KilobyteConsole/art/${m.name}, or beside the games, with the game's name. So do those that ES-DE and RetroArch have on this device" }, rows)
+    }
+
+    private fun getPictures(m: Machine, games: List<Game>, out: () -> Unit) {
+        val again = { s: String -> openPictures(s, out) }
+        if (games.isEmpty()) { again("Every ${m.name} game here has one already"); return }
+        // Anyone can have a place of their own to get them from
+        val from = runCatching { File(folders.root, "art/from.txt").readText().trim() }.getOrDefault("").ifEmpty { Pictures.FROM }
+        val get = Pictures(from, m, art.fetched(m))
+        panelBack = { again("Stopped. Those it had got are kept"); art.fresh() }
+        showPanel("Game pictures", "Asking ${get.site}...", listOf(Row("Stop") { panelBack() }))
+        val mine = shows
+        val stop = { mine != shows || isDestroyed }
+        thread {
+            fun n(k: Int, what: String) = "$k $what${if (k == 1) "" else "s"}"
+            val said = try {
+                val r = get.get(games, stop) { k, all -> runOnUiThread { if (!stop()) panel.setNote("$k of $all, from ${get.site}") } }
+                listOf(if (r.games > 0) "Got ${n(r.games, "picture")}" else "", if (r.without > 0) "${get.site} has none for ${n(r.without, "game")}. A game needs its usual name to be known by" else "",
+                    if (r.failed > 0) "${n(r.failed, "picture")} didn't come: try again later" else "").filter { it.isNotEmpty() }.joinToString(".\n")
+            } catch (e: Pictures.None) { "${get.site} has none for the ${m.name} yet"
+            } catch (e: Exception) { "Couldn't get them from ${get.site}. Is there an internet connection?" }
+            runOnUiThread { if (!stop()) { art.fresh(); fillShelf(true); again(said) } }
+        }
     }
 
     private fun stateName() = if (cart != null) "$card.${machine()}" else if (gp2x != null) "$card.gp2x" else card

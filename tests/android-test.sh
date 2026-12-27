@@ -142,7 +142,7 @@ adb push tests/testrom2x/touch.gpe /sdcard/KilobyteConsole/Paint/touch.gpe
 adb shell settings put system user_rotation 0
 adb shell wm size 1248x1972; adb shell wm density 411; sleep 4
 adb shell input keyevent KEYCODE_BACK; sleep 1
-up 4; adb shell input keyevent KEYCODE_BUTTON_A; sleep 5
+up 5; adb shell input keyevent KEYCODE_BUTTON_A; sleep 5
 adb exec-out screencap -p > shots/g-gp2x-list.png
 down 2; adb shell input keyevent KEYCODE_BUTTON_A; sleep 6
 adb shell input tap 624 1900; sleep 1
@@ -397,6 +397,34 @@ import re, sys
 m = re.search(r'text=\"Test Cart\".*?bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]', sys.stdin.read()); a = [int(v) for v in m.groups()]; print((a[0] + a[2]) // 2, (a[1] + a[3]) // 2)")
 adb shell input tap $x $y; sleep 5
 adb exec-out screencap -p > shots/v5-played.png
+# pictures of its games: two from a web site that's really here, one by its whole name and one by its title; and one of what's on the screen
+python3 - <<'PY'
+import os, shutil
+os.makedirs("/tmp/site/mega-drive", exist_ok=True)
+open("/tmp/site/mega-drive/list.txt", "w").write("0123456789abcdef\tMiddle of the List\nfedcba9876543210\tZebra Test (Japan)\n00000000000000aa\tZebra Test (USA) (Proto)\n1111111111111111\tSomething Else (USA)\n")
+for n in ("0123456789abcdef", "fedcba9876543210"): shutil.copy("/tmp/roms/cover.png", "/tmp/site/mega-drive/" + n + ".webp")
+PY
+(cd /tmp/site; exec python3 -m http.server 8099 > /tmp/site.log 2>&1) & site=$!
+adb reverse tcp:8099 tcp:8099
+adb shell "echo http://localhost:8099/ > /sdcard/KilobyteConsole/art/from.txt"
+adb shell input keyevent KEYCODE_BACK; sleep 1
+up 4; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1
+adb exec-out screencap -p > shots/v5a-pictures.png
+adb shell input keyevent KEYCODE_BUTTON_A; sleep 5
+adb exec-out screencap -p > shots/v5b-got.png
+adb shell ls /sdcard/KilobyteConsole/art/fetched/Mega\\ Drive | tee shots/fetched.txt
+grep "Middle of the List.webp" shots/fetched.txt; grep "Zebra Test (USA, Europe).webp" shots/fetched.txt
+down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 2
+adb exec-out screencap -p > shots/v5c-chosen.png
+adb shell ls /sdcard/KilobyteConsole/art/chosen/Mega\\ Drive | grep "Test Cart (Europe).png"
+kill $site; cat /tmp/site.log; adb shell rm /sdcard/KilobyteConsole/art/from.txt
+adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1
+with KEYCODE_DPAD_UP 150; down 1
+adb exec-out screencap -p > shots/v5d-shelf-pictures.png
+adb shell settings put system user_rotation 1; sleep 3
+adb exec-out screencap -p > shots/v5e-shelf-cover.png
+adb shell settings put system user_rotation 0; sleep 3
+adb shell input keyevent KEYCODE_BACK; sleep 1
 with KEYCODE_DPAD_UP 150
 left 5; sleep 1
 adb exec-out screencap -p > shots/v6-recent.png

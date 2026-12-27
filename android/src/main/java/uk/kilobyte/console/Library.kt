@@ -114,7 +114,8 @@ class Library(private val prefs: SharedPreferences, private val folders: Folders
 
 /**
  * Pictures of games, from this device: our own art folder, those beside the games, and those that ES-DE and RetroArch
- * have fetched. Failing those, how the game looked when it was last left.
+ * have fetched; then those we've fetched ourselves. Failing those, how the game looked when it was last left; or a plain
+ * cover, with its name on.
  */
 class Art(private val folders: Folders, private val handler: Handler) {
     private val worker = Executors.newSingleThreadExecutor()
@@ -131,18 +132,26 @@ class Art(private val folders: Folders, private val handler: Handler) {
         kept[key]?.let { then(it); return }
         if (key in none) { then(null); return }
         worker.execute {
-            val b = runCatching { find(g)?.let { load(it, size) } }.getOrNull()
+            val b = runCatching { (find(g) ?: folders.lastLook(g).takeIf { it.exists() })?.let { load(it, size) } }.getOrNull() ?: runCatching { cover(g, size) }.getOrNull()
             handler.post { if (b != null) kept.put(key, b) else none.add(key); then(b) }
         }
     }
 
+    /** Which of these there's no picture of yet, but for how they last looked. */
+    fun lacking(all: List<Game>, then: (List<Game>) -> Unit) = worker.execute { lists.clear(); val l = all.filter { runCatching { find(it) }.getOrNull() == null }; handler.post { then(l) } }
+
+    /** Where a picture that's been chosen for a game goes: a zip with just the one game in it has its picture by the zip's name, as it's that on the shelf. */
+    fun chosen(g: Game) = File(File(folders.root, "art/chosen/${g.machine.name}"), (if (g.item.entry != null && Folders.inside(g.item.file).size == 1) g.item.file.nameWithoutExtension else g.base) + ".png")
+    fun fetched(m: Machine) = File(folders.root, "art/fetched/${m.name}")
+
     private fun list(dir: File): Map<String, File> = lists.getOrPut(dir.path) {
-        dir.listFiles().orEmpty().filter { it.isFile && it.extension.lowercase() in listOf("png", "jpg", "jpeg", "webp") }.associateBy { it.nameWithoutExtension.lowercase() }
+        dir.listFiles().orEmpty().filter { it.isFile && it.extension.lowercase() in listOf("png", "jpg", "jpeg", "webp") && !it.name.startsWith(".") }.associateBy { it.nameWithoutExtension.lowercase() }
     }
 
-    private fun find(g: Game): File? {
+    private fun find(g: Game): File? = find(g, g.base.lowercase()) ?: if (g.item.entry != null) find(g, g.item.file.nameWithoutExtension.lowercase()) else null
+    private fun find(g: Game, name: String): File? {
         val look = Look.of(g.machine)
-        val name = g.base.lowercase()
+        list(File(folders.root, "art/chosen/${g.machine.name}"))[name]?.let { return it }
         // RetroArch can't have these in a name
         val theirs = name.replace(Regex("[&*/:`<>?\\\\|\"]"), "_")
         list(File(File(folders.root, "art"), g.machine.name))[name]?.let { return it }
@@ -157,7 +166,7 @@ class Art(private val folders: Folders, private val handler: Handler) {
             for (k in listOf("Named_Boxarts", "Named_Snaps", "Named_Titles"))
                 list(File(v, "RetroArch/thumbnails/${look.pictures}/$k"))[theirs]?.let { return it }
         }
-        return folders.lastLook(g).takeIf { it.exists() }
+        return list(fetched(g.machine))[name]
     }
 
     private fun load(f: File, size: Int): Bitmap? {

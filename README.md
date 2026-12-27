@@ -112,7 +112,9 @@ It opens on a shelf of all the consoles: tabs along the top, or L1 and R1, with 
 carries on from where it was left. Settings (Y) has a console's own, including any BIOS it needs. Games are found by themselves in folders named as ES-DE and others name them, such as
 `ROMs/megadrive`; for any others, Find games (X), go to the folder and press Use this folder. To get to the shelf from a game, hold Select and press Up, swipe across the picture,
 touch the four squares, or use Console in the menu.
-Games' pictures come from `KilobyteConsole/art/<console>/<game>.png`, from beside the games, or from what ES-DE or RetroArch have fetched on the same device. Without one, it's how the game looked when you left it.
+Games' pictures come from `KilobyteConsole/art/<console>/<game>.png`, from beside the games, or from what ES-DE or RetroArch have fetched on the same device. Game pictures, in the menu, gets the rest from our own web site,
+but only when you choose Get pictures; the site's asked for its list and for those pictures, and nothing about you or your games is sent. You can also use what's on the screen as a game's picture. Failing all of those, it's how the game
+looked when you left it, or a plain cover with its name on. To get them from a site of your own, run `tools/console_art.py` on it, and put its address in `KilobyteConsole/art/from.txt`.
 For another picture of a console, put one in `KilobyteConsole/art/icons`, named as it is in the app: `Game Boy.png`.
 With two screens, the game is on the bigger one, and the other has the shelf, the game's save slots with pictures and the touch controls, each on a tab. The shelf can be looked
 through there by touch while a game goes on. Select and Down swaps the screens. A game opened from another app, or a file manager, goes to its console by itself. Everything is kept in a `KilobyteConsole` folder. Saves are kept in its `saves`, and save states (five for each game) in `states`. A `GPem` folder from before the change of name is renamed, with everything in it. Back opens the menu.
@@ -126,7 +128,7 @@ Players, in the menu, has two on the SG-1000, NES, Master System, PC Engine and 
 
 ## Layout
 
-- `android/` the app. `Shelf.kt` is the consoles and their games, `Library.kt` finds those and their pictures, and `Looks.kt` has the consoles' colours and pictures.
+- `android/` the app. `Shelf.kt` is the consoles and their games, `Library.kt` finds those and their pictures, `Pictures.kt` fetches more, and `Looks.kt` has the consoles' colours and pictures.
 - `core/console.*` what every console that takes cartridges looks like to the apps, and the list of them. Adding one is a class in
   `core/consoles/` and a line in that list. `core/consoles/m6502.*` is Kilobyte's 6502 and 65C02, `z80.*` its Z80 and `m68000.*` its 68000.
   `tests/consoles/` has test cartridges of our own (`build.sh`, with cc65, SDCC, NASM, GNU's binutils for the 68000, and Python), which `console_test` checks.
@@ -196,6 +198,7 @@ The Mega Duck's processor, timing and sound pass all of Blargg's tests for the G
 
 ## Credits
 
+The pictures of games that it gets are gathered by the [libretro-thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails) project and its contributors, and made smaller. None of them are in this repository. The art is the work of each game's developers and publishers.
 The consoles' pictures are from KyleBing's [Retro game console icons](https://github.com/KyleBing/retro-game-console-icons) (CC BY 4.0), but for four from photographs on Wikimedia Commons: the Gamate by Miguel Durán (CC BY-SA 2.5), the GP32 by Neuroblaster (CC BY-SA 4.0), the GP2X by Taras (CC BY-SA 3.0) and the Game.com by Evan-Amos (public domain). All have been changed: see `notices/licences/console_icons.txt`.
 The WonderSwan follows the WStech document by Judge and Dox, MAME, Mednafen as libretro keeps it, the WSdev wiki, and the tests of Fredrik Ahlström, Robert Peip and asie.
 The Neo Geo Pocket follows MAME, Mednafen as libretro keeps it (which was NeoPop), and the measurements of real ones by Tixul and Napsterix, for NgpCraft. Its lettering is
