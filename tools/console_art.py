@@ -26,6 +26,7 @@ from pathlib import Path
 
 # The app's name for each, and the collection's. It has none for the Gamate, Mega Duck or GP2X.
 CONSOLES = {
+    "ColecoVision": "Coleco_-_ColecoVision",
     "SG-1000": "Sega_-_SG-1000",
     "NES": "Nintendo_-_Nintendo_Entertainment_System",
     "Master System": "Sega_-_Master_System_-_Mark_III",

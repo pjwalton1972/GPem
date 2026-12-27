@@ -62,6 +62,8 @@ class TouchControls(
         set(v) { if (field != v) { field = v; press(0); arrange(lastArea, lastPicture) } }
     /** The GP2X has X and Y buttons too. */
     private val four get() = has and Gp.X != 0
+    /** And the ColecoVision has a keypad. */
+    private val pad get() = has and Gp.KEYS != 0
     private var lastArea = Rect()
     private var lastPicture = Rect()
 
@@ -85,7 +87,7 @@ class TouchControls(
             val needs = u * 4.45f + m
             top = min(maxOf(area.top, picture.bottom) + m, bottom - needs)
             val spare = maxOf(0f, bottom - top - needs)
-            padY = top + u * 1.0f + padR + m + spare * 0.45f
+            padY = if (pad) top + u * 0.75f + padR + m else top + u * 1.0f + padR + m + spare * 0.45f
         } else {
             top = area.top + m
             padY = area.top + area.height() * 0.56f
@@ -126,7 +128,7 @@ class TouchControls(
             Key(names[Gp.R]?.uppercase() ?: "R", Gp.R, RectF(r - u * 1.7f, top, r, top + shoulderH), false),
             Key(names[Gp.SELECT]?.uppercase() ?: "SELECT", Gp.SELECT, RectF(selectX, py, selectX + pillW, py + pillH), false),
             Key(names[Gp.START]?.uppercase() ?: "START", Gp.START, RectF(startX, py, startX + pillW, py + pillH), false),
-        ).filter { has and it.bit != 0 && !(six && (it.bit == Gp.L || it.bit == Gp.R)) } + face
+        ).filter { has and it.bit != 0 && !(six && (it.bit == Gp.L || it.bit == Gp.R)) } + face + if (pad) keypad(area, l, r, top, u, bottom, portrait) else emptyList()
         val s = 40 * dp
         if (portrait) menuBox.set(mid - s, top, mid, top + s)
         else menuBox.set(l + u * 1.7f + m, top, l + u * 1.7f + m + s, top + s)
@@ -140,6 +142,23 @@ class TouchControls(
         upright.addRoundRect(padX - w, padY - a, padX + w, padY + a, w * 0.4f, w * 0.4f, Path.Direction.CW)
         cross.op(upright, Path.Op.UNION)
         invalidate()
+    }
+
+    /** As it is on the console, three across, under the rest or over the fire buttons; or in two long rows, if there's no room for that. */
+    private fun keypad(area: Rect, l: Float, r: Float, top: Float, u: Float, bottom: Float, portrait: Boolean): List<Key> {
+        val g = u * 0.1f
+        val from = if (portrait) padY + padR + u * 0.2f else top
+        val to = if (portrait) bottom else padY - u * 1.2f
+        val across = if (portrait && to - from < u * 2.3f) 6 else 3
+        val down = 12 / across
+        val h = min((to - from - g * (down - 1)) / down, u * 0.8f)
+        val w = if (across == 6) (r - l - g * 5) / 6 else if (portrait) u * 1.5f else (u * 2.5f - g * 2) / 3
+        val left = if (portrait) area.exactCenterX() - (w * across + g * (across - 1)) / 2 else r - w * 3 - g * 2
+        return Gp.keypad.mapIndexed { i, (s, bit) ->
+            val x = left + i % across * (w + g)
+            val y = from + i / across * (h + g)
+            Key(s, bit, RectF(x, y, x + w, y + h), false)
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -159,6 +178,7 @@ class TouchControls(
             canvas.drawRoundRect(k.box, c, c, fill)
             canvas.drawRoundRect(k.box, c, c, line)
             letters.textSize = if (k.label.length > 1) k.box.height() * 0.4f else k.box.height() * 0.46f
+            letters.measureText(k.label).let { if (it > k.box.width() * 0.84f) letters.textSize *= k.box.width() * 0.84f / it }
             canvas.drawText(k.label, k.box.centerX(), k.box.centerY() - (letters.ascent() + letters.descent()) / 2, letters)
         }
         val w = menuBox.width() * 0.28f
@@ -236,7 +256,7 @@ class TouchControls(
                 }
                 continue
             }
-            val near = (if (four) 3 else 8) * dp
+            val near = (if (four || pad) 3 else 8) * dp
             for (k in keys) if (x > k.box.left - near && x < k.box.right + near && y > k.box.top - near && y < k.box.bottom + near) b = b or k.bit
         }
         press(b)

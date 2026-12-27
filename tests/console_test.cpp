@@ -47,11 +47,11 @@ int main(int argc, char** argv) {
         return 0;
     }
 
-    const bool sg = !std::strcmp(t->name, "SG-1000");
+    const bool sg = !std::strcmp(t->name, "SG-1000"), coleco = !std::strcmp(t->name, "ColecoVision");
     check(consoleFor("x.bin", d, sg ? t->name : "") == t, "known by what's in it");
     c->setButtons(0);
     for (int i = 0; i < frames; i++) { c->audio().clear(); c->runFrame(); }
-    const bool gamate = std::strcmp(t->name, "Watara Supervision") != 0, engine = !std::strcmp(t->name, "PC Engine"), nes = engine || sg || !std::strcmp(t->name, "Mega Drive") || !std::strcmp(t->name, "NES"), master = nes || !std::strcmp(t->name, "Master System"), sega = master || !std::strcmp(t->name, "Game Gear"), boy = !std::strncmp(t->name, "Game Boy", 8), duck = boy || sega || !std::strcmp(t->name, "Mega Duck"), lynx = !std::strcmp(t->name, "Atari Lynx"), swan = !std::strncmp(t->name, "WonderSwan", 10), pocket = !std::strncmp(t->name, "Neo Geo Pocket", 14), mini = !std::strcmp(t->name, "Pokemon Mini"), com = !std::strcmp(t->name, "Game.com"); // the Duck's is set out as the Gamate's is
+    const bool gamate = std::strcmp(t->name, "Watara Supervision") != 0, engine = !std::strcmp(t->name, "PC Engine"), nes = engine || sg || coleco || !std::strcmp(t->name, "Mega Drive") || !std::strcmp(t->name, "NES"), master = nes || !std::strcmp(t->name, "Master System"), sega = master || !std::strcmp(t->name, "Game Gear"), boy = !std::strncmp(t->name, "Game Boy", 8), duck = boy || sega || !std::strcmp(t->name, "Mega Duck"), lynx = !std::strcmp(t->name, "Atari Lynx"), swan = !std::strncmp(t->name, "WonderSwan", 10), pocket = !std::strncmp(t->name, "Neo Geo Pocket", 14), mini = !std::strcmp(t->name, "Pokemon Mini"), com = !std::strcmp(t->name, "Game.com"); // the Duck's is set out as the Gamate's is
     const auto box = [&](int i, const Console* x = nullptr) { return (x ? x : c.get())->frame()[static_cast<size_t>((mini ? 12 : 16) * c->width() + i * (mini ? 8 : gamate ? 16 : 20) + 4)]; };
     const u32 black = sega ? 0 : boy ? (t->name[8] ? 0 : 0x1F1F1F) : com ? 0x1B2A20 : mini ? 0x161E1A : lynx ? 0xFFFFFF : swan || (pocket && t->name[14]) ? 0 : pocket ? 0x111111 : gamate ? 0x12424C : 0x121212;
     for (int i = 0; i < 7; i++) check(box(i) == black, ("check " + std::to_string(i)).c_str());
@@ -91,6 +91,18 @@ int main(int argc, char** argv) {
         check(held(0, true, 0) == 0 && held(Console::A, true, 0) == 1 && held(0, true, Console::A) == 2 && held(Console::A, true, Console::A) == 3 && held(0, true, Console::LEFT | Console::UP) == 0, "two players");
         if (!engine) check(held(Console::A, false, Console::A) == 1, "and one"); // its games see the first again, with no Multitap
     }
+    if (coleco) { // each of the keys, on either pad: a box in the second row, or the third
+        std::unique_ptr<Console> k = t->make(d);
+        for (int i = 0; i < frames; i++) k->runFrame();
+        for (u32 pad = 0; pad < 2; pad++) for (u32 key = 0; key <= 12; key++) {
+            const u32 b = key < 12 ? Console::KEY0 << key : 0;
+            k->setButtons(pad ? 0 : b); k->setSecond(true, pad ? b : 0);
+            for (int i = 0; i < 10; i++) k->runFrame();
+            u32 lit = 0;
+            for (u32 row = 0; row < 2; row++) for (u32 i = 0; i < 12; i++) if (k->frame()[(48 + row * 32) * 256 + i * 16 + 20] == black) lit |= 1u << (row * 12 + i);
+            check(lit == (key < 12 ? 1u << (pad * 12 + key) : 0), "the keys");
+        }
+    }
     check(c->touched() == com, "a touchscreen");
     if (com) {
         std::unique_ptr<Console> to = t->make(d);
@@ -104,7 +116,7 @@ int main(int argc, char** argv) {
         check(box(7, to.get()) != black, "somewhere else");
     }
     // What's kept with the power off
-    if (swan || pocket || mini || com || boy || (sega && !sg)) {
+    if (swan || pocket || mini || com || boy || (sega && !sg && !coleco)) {
         const std::vector<u8> kept = c->memory();
         const size_t at = pocket || engine ? 16 : com ? 0x1800 : 0; // after what says where it goes
         std::unique_ptr<Console> next = t->make(d);

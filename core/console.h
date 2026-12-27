@@ -19,7 +19,8 @@ class Console {
 public:
     // As the apps number the buttons. Consoles use the ones they have.
     enum Button : u32 {
-        LEFT = 1, DOWN = 2, RIGHT = 4, UP = 8, L = 0x10, B = 0x20, A = 0x40, R = 0x80, START = 0x100, SELECT = 0x200, X = 0x400, Y = 0x800
+        LEFT = 1, DOWN = 2, RIGHT = 4, UP = 8, L = 0x10, B = 0x20, A = 0x40, R = 0x80, START = 0x100, SELECT = 0x200, X = 0x400, Y = 0x800,
+        KEY0 = 0x10000, KEYS = 0xFFF0000 // a keypad's: 0 to 9, * and #
     };
     static constexpr u32 AUDIO_RATE = 44100;
     virtual ~Console() = default;

@@ -54,10 +54,9 @@ fun hideSystemUi(w: Window) {
 }
 
 const val SLOTS = 5
-private const val BUTTONS_ROW = 9
 /** The consoles' buttons, by name. */
 private val BUTTONS = listOf("A" to Gp.A, "B" to Gp.B, "X" to Gp.X, "Y" to Gp.Y, "L" to Gp.L, "R" to Gp.R, "Start" to Gp.START, "Select" to Gp.SELECT,
-    "Up" to Gp.UP, "Down" to Gp.DOWN, "Left" to Gp.LEFT, "Right" to Gp.RIGHT, "Stick, pressed" to Gp.STICK, "Volume up" to Gp.VOLUP, "Volume down" to Gp.VOLDOWN)
+    "Up" to Gp.UP, "Down" to Gp.DOWN, "Left" to Gp.LEFT, "Right" to Gp.RIGHT, "Stick, pressed" to Gp.STICK, "Volume up" to Gp.VOLUP, "Volume down" to Gp.VOLDOWN) + Gp.keypad.map { (s, bit) -> "Key $s" to bit }
 
 class MainActivity : Activity() {
     private lateinit var prefs: SharedPreferences
@@ -98,6 +97,8 @@ class MainActivity : Activity() {
     private var heldFast = false
     private val shortcuts = Shortcuts(handler, { down -> keyButtons = if (down) keyButtons or Gp.SELECT else keyButtons and Gp.SELECT.inv(); sendButtons() }, ::shortcut)
     private var menuFast = false
+    private var buttonsRow = 0       // where that is in the menu
+    private var keyTap = 0           // a key of the console's own keypad, chosen from the menu
     private var menuStick = 0        // which way the stick is held, in the menu
 
     private var padSeen = false
@@ -778,6 +779,8 @@ class MainActivity : Activity() {
             if (gp2x == null || Native.gp2xRunning()) rows += Row("Save state", "Keep this exact moment, to come back to") { openStates(true) }
             rows += Row("Load state") { openStates(false) }
         }
+        val keypadRow = rows.size
+        if (switchedOn && has() and Gp.KEYS != 0) rows += Row("Keypad", "To press one of its keys without a touchscreen. Buttons can have them too") { openKeypad(keypadRow) }
         rows += Row("Fast forward: ${if (menuFast) "on" else "off"}", "Or hold Select and R2") { menuFast = !menuFast; sendButtons(); again() }
         rows += Row("Picture: ${screen.fit.label}") {
             screen.fit = Fit.entries[(screen.fit.ordinal + 1) % Fit.entries.size]
@@ -790,6 +793,7 @@ class MainActivity : Activity() {
             updateControls()
             again()
         }
+        buttonsRow = rows.size
         rows += Row("Buttons", "What each of your gamepad's does on the ${machine()}") { chooseButtons() }
         if (Native.players() > 1) rows += Row("Players: ${if (pair) "two" else "one"}", if (!pair) (if (pads.isEmpty()) "Two needs a gamepad" else "Every gamepad plays") else (when (pads.size) {
             0 -> "It needs a gamepad"
@@ -846,6 +850,17 @@ class MainActivity : Activity() {
         val v = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""
         val about = listOf(card, machine() + (if (system !== Machine.GP32) "" else if (usingOriginal) ", GamePark firmware" else ", GPem firmware"), "Last speed: " + speedText()).filter { it.isNotEmpty() }.joinToString("\n")
         showPanel("Kilobyte Console $v", about, rows, select)
+    }
+
+    /** The console's keypad, for those with no touchscreen: chooses one, and it's pressed for a moment. */
+    private fun openKeypad(row: Int) {
+        panelBack = { openMenu(row) }
+        showPanel("Keypad", "The game goes on, with the one you choose pressed", Gp.keypad.map { (s, bit) -> Row(s) {
+            closePanel()
+            keyTap = bit
+            sendButtons()
+            handler.postDelayed({ keyTap = 0; sendButtons() }, 300)
+        } })
     }
 
     /** The pictures the shelf has of this console's games. */
@@ -1225,7 +1240,7 @@ class MainActivity : Activity() {
 
     private fun sendButtons() {
         fun of(held: Set<Pad>) = held.fold(0) { all, p -> all or (layout[p] ?: 0) }
-        val one = keyButtons or stickButtons or of(padHeld)
+        val one = keyButtons or stickButtons or of(padHeld) or keyTap
         Native.setButtons((if (touchIsTwo()) one else one or touchButtons) and has())
         Native.setSecond(pair && canPair && pads.isNotEmpty(), (if (touchIsTwo()) touchButtons else keyButtons2 or stickButtons2 or of(padHeld2)) and has())
         Native.setFast(heldFast || menuFast)
@@ -1345,7 +1360,9 @@ class MainActivity : Activity() {
     private fun usual(): Map<Pad, Int> {
         val swap = prefs.getBoolean(own("swapAB"), prefs.getBoolean("swapAB", false)) // a setting there was before these
         val m = mapOf(Pad.A to (if (swap) Gp.B else Gp.A), Pad.B to (if (swap) Gp.A else Gp.B), Pad.X to (if (swap) Gp.Y else Gp.X), Pad.Y to (if (swap) Gp.X else Gp.Y),
-            Pad.L1 to Gp.L, Pad.R1 to Gp.R, Pad.L3 to Gp.STICK, Pad.START to Gp.START)
+            Pad.L1 to Gp.L, Pad.R1 to Gp.R, Pad.L3 to Gp.STICK, Pad.START to Gp.START) +
+            // Most of the ColecoVision's games start with a key, and * and # are play again, or choose again
+            if (has() and Gp.KEYS != 0) mapOf(Pad.START to Gp.KEY0.shl(1), Pad.X to Gp.KEY0.shl(2), Pad.Y to Gp.KEY0.shl(3), Pad.L1 to Gp.STAR, Pad.R1 to Gp.HASH) else emptyMap()
         return m.filterValues { it and has() != 0 }
     }
     private fun has() = controls.has or if (system === Machine.GP2X) Gp.STICK or Gp.VOLUP or Gp.VOLDOWN else 0
@@ -1374,7 +1391,7 @@ class MainActivity : Activity() {
             if (justThisGame()) keepLayout() else prefs.edit().remove(own("buttons")).apply()
             chooseButtons(panel.selection)
         }
-        panelBack = { openMenu(BUTTONS_ROW) }
+        panelBack = { openMenu(buttonsRow) }
         showPanel("Buttons: " + if (justThisGame()) card else machine(), "Yours, and what they do. With Select held they're the shortcuts, whatever they do here", rows, select)
     }
     private fun chooseFor(p: Pad) {
@@ -1398,6 +1415,10 @@ class MainActivity : Activity() {
         KeyEvent.KEYCODE_A -> Gp.L
         KeyEvent.KEYCODE_S -> Gp.R
         KeyEvent.KEYCODE_ENTER -> Gp.START
+        in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> Gp.KEY0 shl (code - KeyEvent.KEYCODE_0)
+        in KeyEvent.KEYCODE_NUMPAD_0..KeyEvent.KEYCODE_NUMPAD_9 -> Gp.KEY0 shl (code - KeyEvent.KEYCODE_NUMPAD_0)
+        KeyEvent.KEYCODE_STAR, KeyEvent.KEYCODE_NUMPAD_MULTIPLY, KeyEvent.KEYCODE_MINUS -> Gp.STAR
+        KeyEvent.KEYCODE_POUND, KeyEvent.KEYCODE_EQUALS -> Gp.HASH
         else -> 0
     }
 

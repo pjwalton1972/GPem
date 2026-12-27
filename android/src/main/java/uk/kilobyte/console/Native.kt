@@ -92,6 +92,13 @@ object Gp {
     const val STICK = 0x1000
     const val VOLUP = 0x2000
     const val VOLDOWN = 0x4000
+    // A keypad's, on each of the ColecoVision's controllers: 0 to 9, * and #
+    const val KEY0 = 0x10000
+    const val KEYS = 0xFFF0000
+    const val STAR = KEY0 shl 10
+    const val HASH = KEY0 shl 11
+    /** As they're set out: each one's name, and its button. */
+    val keypad = "123456789*0#".map { it.toString() to (when (it) { '*' -> STAR; '#' -> HASH; else -> KEY0 shl (it - '0') }) }
 
     private val words = mapOf("L" to L, "R" to R, "A" to A, "B" to B, "X" to X, "Y" to Y, "START" to START, "SELECT" to SELECT)
     /** From the core's list of what a console calls them. */

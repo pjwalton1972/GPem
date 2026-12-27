@@ -22,8 +22,8 @@ down() { for i in $(seq $1); do adb shell input keyevent KEYCODE_DPAD_DOWN; done
 up() { for i in $(seq $1); do adb shell input keyevent KEYCODE_DPAD_UP; done; }
 left() { for i in $(seq $1); do adb shell input keyevent KEYCODE_BUTTON_L1; done; sleep 1; }
 right() { for i in $(seq $1); do adb shell input keyevent KEYCODE_BUTTON_R1; done; sleep 1; }
-# the shelf: Recent, then the consoles, oldest first, from SG-1000 the first time: NES, Master System, PC Engine, Lynx, Game Boy, Gamate, Game Gear, Supervision, Mega Duck, Game.com, Neo Geo Pocket, Game Boy Color, WonderSwan, both their Colors, Pokemon Mini, GP32, GP2X
-right 4; adb exec-out screencap -p > shots/2-shelf-megadrive.png
+# the shelf: Recent, then the consoles, oldest first, from ColecoVision the first time: SG-1000, NES, Master System, PC Engine, Lynx, Game Boy, Gamate, Game Gear, Supervision, Mega Duck, Game.com, Neo Geo Pocket, Game Boy Color, WonderSwan, both their Colors, Pokemon Mini, GP32, GP2X
+right 5; adb exec-out screencap -p > shots/2-shelf-megadrive.png
 adb shell input keyevent KEYCODE_BUTTON_SELECT; sleep 1; adb exec-out screencap -p > shots/2-shelf-all.png
 adb shell input keyevent KEYCODE_BACK; sleep 1
 right 14; adb shell input keyevent KEYCODE_BUTTON_Y; sleep 2
@@ -184,7 +184,7 @@ down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; left 11; adb shell i
 adb exec-out screencap -p > shots/m1-gamate-nothing.png
 adb shell input keyevent KEYCODE_BACK; sleep 1
 adb exec-out screencap -p > shots/m2-gamate-dark.png
-left 9; adb shell input keyevent KEYCODE_BUTTON_Y; sleep 14 # the GP2X, past Recent
+left 10; adb shell input keyevent KEYCODE_BUTTON_Y; sleep 14 # the GP2X, past Recent
 adb exec-out screencap -p > shots/m3-gp2x-chosen.png
 adb shell input keyevent KEYCODE_BACK; sleep 3
 adb exec-out screencap -p > shots/n-menu.png
@@ -289,6 +289,23 @@ for g in sms gg nes pce md sg; do
   adb shell input keyevent KEYCODE_BACK; sleep 1
 done
 adb shell ls -l "/sdcard/KilobyteConsole/saves/Master\ System/sega.sav" "/sdcard/KilobyteConsole/saves/Game\ Gear/sega.sav" "/sdcard/KilobyteConsole/saves/NES/sega.sav" "/sdcard/KilobyteConsole/saves/PC\ Engine/sega.sav" "/sdcard/KilobyteConsole/saves/Mega\ Drive/sega.sav"
+# The ColecoVision: by what's in a .rom, a key held, its keypad to touch and in the menu; and what a game that needs Coleco's BIOS is told
+adb push tests/consoles/coleco.col /sdcard/KilobyteConsole/vision.rom
+adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/KilobyteConsole/vision.rom -t application/octet-stream -n uk.kilobyte.console/.MainActivity; sleep 5
+(sleep 1; adb exec-out screencap -p > shots/rj-coleco-5.png) & adb shell input keycombination -t 3000 KEYCODE_5 KEYCODE_BUTTON_THUMBR; wait
+adb shell input tap 540 1800; sleep 1
+adb exec-out screencap -p > shots/rj-coleco-touch.png
+adb shell input keyevent KEYCODE_BACK; sleep 1; adb exec-out screencap -p > shots/rj-coleco-menu.png
+down 6; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; adb exec-out screencap -p > shots/rj-coleco-keypad.png
+adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1
+python3 -c "d=bytearray(open('tests/consoles/coleco.col','rb').read()); a=d[10]+d[11]*256-0x8000; d[a:a+3]=b'\xC3\xFA\x1F'; open('/tmp/needs.col','wb').write(d)"
+adb push /tmp/needs.col /sdcard/KilobyteConsole/needs.col
+adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/KilobyteConsole/needs.col -t application/octet-stream -n uk.kilobyte.console/.MainActivity; sleep 5
+adb shell settings put system user_rotation 1; adb shell settings put system accelerometer_rotation 0; sleep 3
+adb shell input tap 1200 500; sleep 1
+adb exec-out screencap -p > shots/rj-coleco-needs.png
+adb shell settings put system user_rotation 0; sleep 2
+adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1
 # The touch controls: the Mega Drive's three buttons and six, and the PC Engine's two
 python3 -c "d=bytearray(open('tests/consoles/megadrive.md','rb').read()); d[0x191]=ord('6'); open('/tmp/six.md','wb').write(d)"
 adb push /tmp/six.md /sdcard/KilobyteConsole/six.md
@@ -384,7 +401,7 @@ adb shell input swipe 200 400 900 420 200; sleep 2
 adb exec-out screencap -p > shots/v1-shelf-swiped.png
 adb shell input keyevent KEYCODE_BACK; sleep 1
 with KEYCODE_DPAD_UP 150
-right 18; sleep 2 # round to the Mega Drive
+right 19; sleep 2 # round to the Mega Drive
 down 2; adb exec-out screencap -p > shots/v2-shelf-megadrive.png
 adb shell settings put system user_rotation 1; sleep 3
 adb exec-out screencap -p > shots/v3-shelf-wide.png
@@ -426,7 +443,7 @@ adb exec-out screencap -p > shots/v5e-shelf-cover.png
 adb shell settings put system user_rotation 0; sleep 3
 adb shell input keyevent KEYCODE_BACK; sleep 1
 with KEYCODE_DPAD_UP 150
-left 5; sleep 1
+left 6; sleep 1
 adb exec-out screencap -p > shots/v6-recent.png
 left 2; sleep 1; adb exec-out screencap -p > shots/v6b-gp32.png; adb shell input keyevent KEYCODE_BUTTON_SELECT; sleep 1; adb exec-out screencap -p > shots/v6c-all.png; adb shell input keyevent KEYCODE_BUTTON_SELECT; sleep 1; right 2
 down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 5 # back to the Gamate's
@@ -448,7 +465,7 @@ both u4-swapped
 adb shell input keyevent KEYCODE_BACK; sleep 1; down 8; adb shell input keyevent KEYCODE_BUTTON_A; sleep 3; adb shell input keyevent KEYCODE_BACK; sleep 2
 with KEYCODE_DPAD_UP 150
 both w1-shelf
-right 18; down 2; sleep 1
+right 19; down 2; sleep 1
 both w2-shelf-megadrive
 adb shell input keyevent KEYCODE_BUTTON_SELECT; sleep 1; both w2b-shelf-all; adb shell input keyevent KEYCODE_BUTTON_SELECT; sleep 1
 adb shell input keyevent KEYCODE_BACK; sleep 1

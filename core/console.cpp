@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
 #include "console.h"
+#include "consoles/coleco.h"
 #include "consoles/dmg.h"
 #include "consoles/gamate.h"
 #include "consoles/gamecom.h"
@@ -23,6 +24,8 @@ const std::vector<ConsoleType>& consoleTypes() {
     static const char* const FLAT = "X Y1,R Y2,Y Y3,L Y4"; // a WonderSwan's, unless it's on its end
     static const char* const COLOUR = "Game Boy Color";
     static const std::vector<ConsoleType> all = {
+        {Coleco::NAME, "Coleco, 1982", "Built in: Kilobyte Console has its own, which is enough for homebrew", "A Fire R,B Fire L", ".col ", Coleco::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Coleco>(std::move(d)); },
+            "Most of the games that were sold need Coleco's: a file of 8 KB, often called coleco.rom. Choose it with Open game"},
         {"SG-1000", "Sega, 1983", "None: this console never had one", "A 2,B 1,START Pause", ".sg ", [](const std::vector<u8>&) { return false; }, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Sega8>(std::move(d), Sega8::FIRST); }}, // nothing in them says so
         {"NES", "Nintendo, 1985", "None: this console never had one", "", ".nes ", Nes::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Nes>(std::move(d)); }},
         {"Master System", "Sega, 1986", "None needed: games start without it", "A 2,B 1,START Pause", ".sms ", Sega8::mineMaster, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Sega8>(std::move(d), Sega8::MASTER); }},
@@ -48,7 +51,7 @@ const std::vector<ConsoleType>& consoleTypes() {
 
 namespace {
 struct Part { const char* console; size_t size; u32 crc; };
-constexpr Part PARTS[] = {{GameCom::NAME, 0x1000, 0xA0CEC361}, {GameCom::NAME, 0x40000, 0xE235A589}}; // in the order that they go
+constexpr Part PARTS[] = {{GameCom::NAME, 0x1000, 0xA0CEC361}, {GameCom::NAME, 0x40000, 0xE235A589}, {Coleco::NAME, 0x2000, 0x3AA93EF3}}; // in the order that they go
 struct Given { std::map<size_t, std::vector<u8>> parts; std::vector<u8> all; bool wanted = true; };
 std::map<std::string, Given>& given() { static std::map<std::string, Given> g; return g; }
 u32 crc32(const std::vector<u8>& d) {
@@ -93,7 +96,7 @@ const ConsoleType* consoleFor(const std::string& name, const std::vector<u8>& d,
         if (std::string(t->name) == "Game Boy" && Dmg::mineColour(d) && (likely != t->name || Dmg::onlyColour(d))) for (const ConsoleType& c : consoleTypes()) if (c.mine == Dmg::mineColour) return &c;
         return t;
     }
-    if (extension(name) != ".bin") return nullptr;
+    if (const std::string e = extension(name); e != ".bin" && e != ".rom") return nullptr;
     const ConsoleType* guess = nullptr;
     for (const ConsoleType& t : consoleTypes()) if (t.name == likely) { if (t.mine(d)) return &t; guess = &t; }
     if (Dmg::mineColour(d)) for (const ConsoleType& t : consoleTypes()) if (t.mine == Dmg::mineColour) return &t;

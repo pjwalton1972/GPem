@@ -49,6 +49,13 @@ d[0x7FF0:0x8000] = b"TMR SEGA\0\0" + s.to_bytes(2, "little") + bytes([0, 0, 0, 0
 open("sega.gg" if g else "sega.sms", "wb").write(d)
 PY
 done
+sdasz80 -o /tmp/coleco.rel coleco.s && sdldz80 -n -i /tmp/coleco.ihx /tmp/coleco.rel && python3 - <<'PY'
+d = bytearray(b"\xff" * 0x4000)
+for l in open("/tmp/coleco.ihx"):
+    n, a = int(l[1:3], 16), int(l[3:7], 16) - 0x8000
+    if l[7:9] == "00": d[a:a + n] = bytes.fromhex(l[9:9 + 2 * n])
+open("coleco.col", "wb").write(d)
+PY
 sdasz80 -o /tmp/sg1000.rel sg1000.s && sdldz80 -n -i /tmp/sg1000.ihx /tmp/sg1000.rel && python3 - <<'PY'
 d = bytearray(b"\xff" * 0x4000)
 for l in open("/tmp/sg1000.ihx"):
