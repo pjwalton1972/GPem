@@ -383,7 +383,7 @@ adb shell input swipe 200 400 900 420 200; sleep 2
 adb exec-out screencap -p > shots/v1-shelf-swiped.png
 adb shell input keyevent KEYCODE_BACK; sleep 1
 with KEYCODE_DPAD_UP 150
-right 17; sleep 2 # round to the Mega Drive
+right 18; sleep 2 # round to the Mega Drive
 down 2; adb exec-out screencap -p > shots/v2-shelf-megadrive.png
 adb shell settings put system user_rotation 1; sleep 3
 adb exec-out screencap -p > shots/v3-shelf-wide.png
@@ -418,7 +418,7 @@ both u4-swapped
 adb shell input keyevent KEYCODE_BACK; sleep 1; down 8; adb shell input keyevent KEYCODE_BUTTON_A; sleep 3; adb shell input keyevent KEYCODE_BACK; sleep 2
 with KEYCODE_DPAD_UP 150
 both w1-shelf
-right 17; down 2; sleep 1
+right 18; down 2; sleep 1
 both w2-shelf-megadrive
 adb shell input keyevent KEYCODE_BACK; sleep 1
 with KEYCODE_DPAD_DOWN 150; sleep 3

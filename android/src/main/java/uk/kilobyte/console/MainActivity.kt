@@ -455,7 +455,7 @@ class MainActivity : Activity() {
         if (m === Machine.GP2X) first += Entry("GP2X menu", "All its programs on this device, sorted into sections", look = Look.of(m)) { if (!busy) withNothing(m) { closePanel() } }
         else if (m === Machine.GP32 || m.alone) first += Entry("Start with nothing in it", if (m.alone) "It has a menu of its own" else "", look = Look.of(m)) { if (!busy) withNothing(m) { closePanel() } }
         val rest = games.orEmpty().filter { it.key != last?.key }
-        val bios = if (m === Machine.GP32) "" else if (Native.hasBios(m.name)) "BIOS: ${m.about.substringBefore(',')}'s own, or the one built in" else "BIOS: " + m.bios
+        val bios = if (m.more.isEmpty()) "" else if (Native.hasBios(m.name)) "${m.about.substringBefore(',')}'s own BIOS is here" else "BIOS built in. ${m.about.substringBefore(',')}'s own can be used too: see Settings"
         val where = if (games == null) "Looking for games..." else if (rest.isEmpty() && last == null) "" else "${rest.size + if (last != null) 1 else 0} " + (if (rest.size + (if (last != null) 1 else 0) == 1) "game" else "games") + if (library.place(m).isNotEmpty()) " in ${library.place(m)}" else ""
         shelf.put(m.name, m.about + (if (where.isNotEmpty()) "  \u00B7  $where" else "") + if (bios.isNotEmpty()) "\n$bios" else "", first + rest.map { entry(it, "") },
             if (games != null && rest.isEmpty()) "Its games go in a folder of theirs, such as ROMs/${Look.of(m).folders.first()}. If yours are somewhere else, choose Find games, go to them, and press Use this folder." else "", keep)

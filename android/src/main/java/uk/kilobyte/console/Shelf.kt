@@ -85,7 +85,7 @@ class Shelf(context: Context, private val art: Art, private val does: Does) : Li
             isFocusable = false
             contentDescription = m?.name ?: "Recent"
             addView(ImageView(context).apply { setImageDrawable(look(m).Icon()) }, LayoutParams(px(40), px(40)))
-            addView(label(12f, SOFT).apply { text = m?.name ?: "Recent" })
+            addView(label(12f, SOFT).apply { text = m?.name ?: "Recent" }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
             setOnClickListener { does.touched(); turn(i) }
         }
     }
@@ -290,6 +290,8 @@ class Shelf(context: Context, private val art: Art, private val does: Does) : Li
         selected = if (keep && was != null) items.indexOfFirst { (it.game?.key ?: it.title) == was }.coerceAtLeast(0) else 0
         said.text = words
         said.visibility = if (words.isEmpty() || showAll) GONE else VISIBLE
+        (said.layoutParams as FrameLayout.LayoutParams).gravity = if (items.isEmpty()) Gravity.CENTER else Gravity.BOTTOM
+        said.requestLayout()
         refresh()
         tell()
     }

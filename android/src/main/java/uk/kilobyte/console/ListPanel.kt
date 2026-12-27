@@ -60,7 +60,7 @@ class ListPanel(context: Context, private val onBack: () -> Unit) : LinearLayout
 
     init {
         orientation = VERTICAL
-        setBackgroundColor(0xF2101828.toInt())
+        setBackgroundColor(0xFF101828.toInt())
         isClickable = true // touches mustn't reach the game's controls underneath
         heading.apply { textSize = 21f; setTextColor(0xFFFFB43A.toInt()); setPadding(px(16), px(14), px(16), px(2)) }
         note.apply { textSize = 14f; setTextColor(0xFFAEB9D0.toInt()); setPadding(px(16), 0, px(16), px(8)) }
