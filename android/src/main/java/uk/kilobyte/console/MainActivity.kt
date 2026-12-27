@@ -857,7 +857,7 @@ class MainActivity : Activity() {
         // The one that's on now
         val on = if (switchedOn && card.isNotEmpty() && gp2x?.kind != Kind.MENU) lastIn(m)?.let { Game(m, it) } else null
         val games = (library.games(m).orEmpty() + library.recent().filter { it.machine === m }).distinctBy { it.base }
-        rows += Row("Get pictures for ${m.name} games", if (games.isEmpty()) "It has no games yet: Open game finds them" else "") {
+        rows += Row("Get pictures for ${m.name} games", if (games.isEmpty()) "It has no games yet: Open game finds them" else "From kilobyte-emu.com, for those without one") {
             if (games.isEmpty()) panel.setNote("There are no games to get them for") else art.lacking(games) { if (mine == shows) getPictures(m, it, out) }
         }
         if (on != null) {

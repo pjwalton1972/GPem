@@ -133,7 +133,7 @@ class Titles(lines: Sequence<String>) {
         val mine = tags(name)
         return loose[t]?.maxByOrNull { (n, _) ->
             val its = tags(n)
-            its.count { it in mine } * 10 + (if (its.any { it in EARLY }) -8 else 0) +
+            its.count { it in mine } * 10 + (if (its.any { it in EARLY && it !in mine }) -100 else 0) +
                 (if ("world" in its) 4 else if ("usa" in its) 3 else if ("europe" in its) 2 else if ("japan" in its) 1 else 0)
         }?.second
     }
