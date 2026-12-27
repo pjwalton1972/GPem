@@ -160,8 +160,8 @@ built-in one, in the menu. Touch the picture for its touchscreen. C is X, D is Y
 when it's left alone, and any button turns it on again. Its link cable and modem aren't there, nor its second slot, and its clock starts from nothing each time.
 The Lynx's sprites are the same, dot for dot, as Handy's on tens of thousands of made-up ones. Games that are played with it on its side are turned upright.
 Its link cable isn't there, nor saving to a cartridge's memory (which only homebrew has). Its option buttons are L and R, and Pause is Start.
-The NES passes 130 of the 147 checks in AccuracyCoin, which is about as hard as they come, and all of Blargg's for its processor, picture, sound and interrupts but for two whose results vary from
-one console to another. Some sixty kinds of cartridge board are here, with saves, among them all of Nintendo's own that were widely used, and the extra sound of Konami's VRC6, Namco's, Sunsoft's and the MMC5; only
+The NES passes 130 of the 147 checks in AccuracyCoin, which is about as hard as they come, and all of Blargg's for its processor, picture, sound and interrupts. One about samples stopping the
+processor, and one of the MMC3's timing on the last line, it doesn't. Some sixty kinds of cartridge board are here, with saves, among them all of Nintendo's own that were widely used, and the extra sound of Konami's VRC6, Namco's, Sunsoft's and the MMC5; only
 the MMC1, MMC3 and a few others have been tried with anything but random data. BladeBuster, Streemerz and dozens of old demos run; no commercial games have been tried. European games run at the European speed if their file says that they
 are. The eight lines at the top and bottom that televisions hid aren't shown. There's no second player, light gun, disk system, VRC7 music, or saving in Bandai's games.
 The Master System and Game Gear pass all of FluBBa's VDPTest for the Master System, which checks the picture chip and its timing, to the dot, against the real thing; and all
