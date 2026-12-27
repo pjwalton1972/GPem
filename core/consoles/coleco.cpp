@@ -151,6 +151,8 @@ void Coleco::load(StateReader& s) {
     state(s);
     z80_.t = 0;
     s.must(z80_.im < 3 && frames_ < u64(1) << 40);
+    // One that was left on ours saying that it needs Coleco's starts afresh, now that it's here
+    if (!colecos_ && givenBios(NAME) && z80_.PC < 0x1FFF && bios_[z80_.PC] == 0x18 && bios_[z80_.PC + 1] == 0xFE) s.must(false);
     s.must(bank_ < (board_ == PLAIN ? 1 : rom_.size() / 0x4000));
     const u64 due = frames_ * CLOCK / 60;
     s.must(clock_ >= due && clock_ < due + 1000 && heard_ <= clock_ && heard_ + 16 > clock_ && vdp_.wake() > clock_ * 3 && vdp_.wake() <= clock_ * 3 + 2 * SegaVdp::LINE);
