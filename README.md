@@ -159,7 +159,7 @@ built-in one, in the menu. Touch the picture for its touchscreen. C is X, D is Y
 when it's left alone, and any button turns it on again. Its link cable and modem aren't there, nor its second slot, and its clock starts from nothing each time.
 The Lynx's sprites are the same, dot for dot, as Handy's on tens of thousands of made-up ones. Games that are played with it on its side are turned upright.
 Its link cable isn't there, nor saving to a cartridge's memory (which only homebrew has). Its option buttons are L and R, and Pause is Start.
-The Master System and Game Gear pass all of FluBBa's VDPTest for the Master System, which checks the picture chip and its timing, to the dot, against the real thing; and what's been run
+The Master System and Game Gear pass all of FluBBa's VDPTest for the Master System, which checks the picture chip and its timing, to the dot, against the real thing; and all
 of the ZEXALL processor test. No games have been tried yet. Sega's cartridges, Codemasters' and most Korean ones work, with saves, and Game Gear cartridges that are really Master System games
 are played as those. Codemasters' Master System games run at the European speed, as they were made for it; everything else runs at the American and Japanese one. There's no FM sound,
 light gun, paddle, 3-D glasses, link cable or second player, nor the few baseball games' own kind of save.
