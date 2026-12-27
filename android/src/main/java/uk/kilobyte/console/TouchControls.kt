@@ -21,6 +21,8 @@ class TouchControls(
     context: Context,
     private val onButtons: (Int) -> Unit,
     private val onMenu: () -> Unit,
+    /** The consoles: from their icon beside the menu's, or a swipe across the picture. */
+    private val onShelf: () -> Unit,
     private val onTouch: () -> Unit,
     /** The game's own touchscreen: where in this view, and whether it's held. Returns whether the game has one. */
     private val onGame: (Float, Float, Boolean) -> Boolean,
@@ -37,6 +39,9 @@ class TouchControls(
     private val letters = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; color = 0xD0FFFFFF.toInt(); isFakeBoldText = true }
     private var keys = listOf<Key>()
     private val menuBox = RectF()
+    private val shelfBox = RectF()
+    private var swipeX = Float.NaN // where a touch on the picture began
+    private var swipeY = 0f
     private var padX = 0f
     private var padY = 0f
     private var padR = 0f
@@ -123,8 +128,10 @@ class TouchControls(
             Key(names[Gp.START]?.uppercase() ?: "START", Gp.START, RectF(startX, py, startX + pillW, py + pillH), false),
         ).filter { has and it.bit != 0 && !(six && (it.bit == Gp.L || it.bit == Gp.R)) } + face
         val s = 40 * dp
-        if (portrait) menuBox.set(mid - s / 2, top, mid + s / 2, top + s)
+        if (portrait) menuBox.set(mid - s, top, mid, top + s)
         else menuBox.set(l + u * 1.7f + m, top, l + u * 1.7f + m + s, top + s)
+        shelfBox.set(menuBox)
+        shelfBox.offset(s + if (portrait) 0f else m / 2, 0f)
         val a = padR
         val w = padR * 0.36f
         cross.reset()
@@ -156,6 +163,7 @@ class TouchControls(
         }
         val w = menuBox.width() * 0.28f
         for (i in -1..1) canvas.drawLine(menuBox.centerX() - w, menuBox.centerY() + i * w * 0.62f, menuBox.centerX() + w, menuBox.centerY() + i * w * 0.62f, line)
+        for (i in -1..1 step 2) for (j in -1..1 step 2) { val x = shelfBox.centerX() + i * w * 0.55f; val y = shelfBox.centerY() + j * w * 0.55f; val e = w * 0.34f; canvas.drawRoundRect(x - e, y - e, x + e, y + e, dp, dp, line) }
     }
 
     private fun press(b: Int) {
@@ -172,7 +180,7 @@ class TouchControls(
         onGame(0f, 0f, false)
     }
 
-    private fun onButton(x: Float, y: Float) = hypot(x - padX, y - padY) < padR * 1.1f || menuBox.contains(x, y) ||
+    private fun onButton(x: Float, y: Float) = hypot(x - padX, y - padY) < padR * 1.1f || menuBox.contains(x, y) || shelfBox.contains(x, y) ||
         keys.any { x > it.box.left - 3 * dp && x < it.box.right + 3 * dp && y > it.box.top - 3 * dp && y < it.box.bottom + 3 * dp }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -190,17 +198,27 @@ class TouchControls(
             if ((action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) && e.getPointerId(index) == gameTouch) { liftGame(); if (action == MotionEvent.ACTION_UP) { press(0); return true } }
             else { val i = e.findPointerIndex(gameTouch); if (i < 0) liftGame() else if (action == MotionEvent.ACTION_MOVE) onGame(e.getX(i), e.getY(i), true) }
         }
+        if (action == MotionEvent.ACTION_DOWN) {
+            swipeX = if (gameTouch < 0 && lastPicture.contains(e.x.toInt(), e.y.toInt()) && !(shown && (onButton(e.x, e.y) || hypot(e.x - padX, e.y - padY) < padR * 1.45f))) e.x else Float.NaN
+            swipeY = e.y
+        } else if (action == MotionEvent.ACTION_POINTER_DOWN) swipeX = Float.NaN
+        else if (action == MotionEvent.ACTION_UP && !swipeX.isNaN()) {
+            val far = abs(e.x - swipeX)
+            swipeX = Float.NaN
+            if (far > 90 * dp && far > abs(e.y - swipeY) * 2) { press(0); onShelf(); return true }
+        }
         if (!shown) {
-            if (action == MotionEvent.ACTION_DOWN && gameTouch < 0) onTouch()
+            if (action == MotionEvent.ACTION_UP && gameTouch < 0) onTouch()
             return true
         }
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) {
-            if (menuBox.contains(e.getX(index), e.getY(index))) menuTouch = e.getPointerId(index)
+            if (menuBox.contains(e.getX(index), e.getY(index)) || shelfBox.contains(e.getX(index), e.getY(index))) menuTouch = e.getPointerId(index)
         }
         val lifting = if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP) index else -1
         if (lifting >= 0 && e.getPointerId(lifting) == menuTouch) {
             menuTouch = -1
             if (menuBox.contains(e.getX(lifting), e.getY(lifting))) { press(0); onMenu(); return true }
+            if (shelfBox.contains(e.getX(lifting), e.getY(lifting))) { press(0); onShelf(); return true }
         }
         var b = 0
         for (i in 0 until e.pointerCount) {

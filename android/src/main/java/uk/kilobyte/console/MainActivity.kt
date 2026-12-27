@@ -68,7 +68,10 @@ class MainActivity : Activity() {
     private lateinit var panel: ListPanel
     private var canRecompile = false
     private lateinit var speed: TextView
-    private lateinit var empty: TextView
+    private lateinit var empty: Hero          // in the game's place, when there isn't one
+    private lateinit var shelf: Shelf         // the consoles and their games
+    private lateinit var library: Library
+    private lateinit var art: Art
     private lateinit var side: SidePanel      // for the other screen, when there are two
     private lateinit var gameBox: FrameLayout // the game's screen then
     private lateinit var sideBox: FrameLayout // and the other
@@ -111,7 +114,7 @@ class MainActivity : Activity() {
 
         root = FrameLayout(this)
         root.setBackgroundColor(Color.BLACK)
-        controls = TouchControls(this, { touchButtons = it; sendButtons() }, { openMenu() }, { padSeen = false; updateControls() }, ::touchGame)
+        controls = TouchControls(this, { touchButtons = it; sendButtons() }, { openMenu() }, { openShelf() }, { padSeen = false; updateControls() }, ::touchGame)
         screen = GameScreen(this) { arrange() }
         screen.fit = runCatching { Fit.valueOf(prefs.getString("fit", "")!!) }.getOrDefault(Fit.SHARP)
         speed = TextView(this).apply {
@@ -120,7 +123,11 @@ class MainActivity : Activity() {
             textSize = 13f
             setPadding(12, 4, 12, 4)
         }
-        empty = TextView(this).apply { setTextColor(0xFFAEB9D0.toInt()); textSize = 18f; gravity = Gravity.CENTER; visibility = View.GONE }
+        art = Art(folders, handler)
+        library = Library(prefs, folders, handler)
+        library.onFound = { if (it === shelf.machine) fillShelf(true) else shelf.recount() }
+        empty = Hero(this, art).apply { visibility = View.GONE }
+        shelf = Shelf(this, art, shelved)
         panel = ListPanel(this) { panelBack() }
         panel.visibility = View.GONE
         side = SidePanel(this, does, controls)
@@ -209,8 +216,8 @@ class MainActivity : Activity() {
             // Games write to the card as you play: keep up with them, off the main thread.
             if (started && ++n % 10 == 0) thread { Native.save() }
             Native.takeNews().let { if (it.isNotEmpty()) { toast(it); listen(true) } }
-            if (gp2x?.kind == Kind.MENU && !busy && panel.visibility != View.VISIBLE) notice()
-            if (gp2x != null && !told && !busy && panel.visibility != View.VISIBLE && !Native.gp2xRunning()) finished()
+            if (gp2x?.kind == Kind.MENU && !busy && !shelfOn && panel.visibility != View.VISIBLE) notice()
+            if (gp2x != null && !told && !busy && !shelfOn && panel.visibility != View.VISIBLE && !Native.gp2xRunning()) finished()
         }
     }
 
@@ -219,7 +226,7 @@ class MainActivity : Activity() {
         private var on = false
         private val vibrator by lazy { getSystemService(Vibrator::class.java) }
         override fun run() {
-            val now = if (started && panel.visibility != View.VISIBLE) Native.rumble() else 0
+            val now = if (started && !shelfOn && panel.visibility != View.VISIBLE) Native.rumble() else 0
             handler.postDelayed(this, if (now < 0) 500 else 16)
             if (now == 1 && !on && prefs.getBoolean("rumble", true)) {
                 on = true
@@ -242,10 +249,8 @@ class MainActivity : Activity() {
     }
 
     private fun updateRunning() {
-        val playing = resumed && !busy && panel.visibility != View.VISIBLE
-        Native.setRunning(playing && switchedOn)
-        empty.visibility = if (playing && !switchedOn && system != null) View.VISIBLE else View.GONE
-        empty.text = "${system?.name}\n\nNothing in it. Open a game from the menu"
+        Native.setRunning(resumed && !busy && panel.visibility != View.VISIBLE && !shelfOn && switchedOn)
+        empty.visibility = if (started && !switchedOn) View.VISIBLE else View.GONE
     }
 
     /** Wi-Fi saves power by ignoring messages that are for everyone, which is how consoles find each other. */
@@ -293,10 +298,10 @@ class MainActivity : Activity() {
         val was = Machine.named(prefs.getString("console", null))
         val old = prefs.getString("card", null)?.let { File(it) } // from before each console had its own
         when {
-            pendingOpen != null -> { closePanel(); openPending() }
-            was != null -> { closePanel(); withNothing(was) {} }
-            old != null && old.exists() -> { closePanel(); insert(Item(prefs.getString("cardName", old.name)!!, kindOf(prefs.getString("cardKind", "")), old, prefs.getString("cardEntry", null))) }
-            else -> chooseConsole()
+            pendingOpen != null -> { hidePanel(); system = was; openPending() }
+            was != null -> { system = was; hidePanel(); openShelf() }
+            old != null && old.exists() -> { hidePanel(); insert(Item(prefs.getString("cardName", old.name)!!, kindOf(prefs.getString("cardKind", "")), old, prefs.getString("cardEntry", null))) }
+            else -> { hidePanel(); openShelf(Machine.all[0]) }
         }
         updateRunning()
     }
@@ -349,7 +354,7 @@ class MainActivity : Activity() {
     private fun kindOf(s: String?) = runCatching { Kind.valueOf(s!!) }.getOrDefault(Kind.CARD)
 
     /** What was in each console last, to resume. */
-    private fun remember(i: Item) { if (i.kind != Kind.MENU) prefs.edit().putString("last ${system!!.name}", listOf(i.kind.name, i.name, i.file.path, i.entry ?: "").joinToString("\t")).apply() }
+    private fun remember(i: Item) { if (i.kind != Kind.MENU) library.played(system!!, i); if (i.kind != Kind.MENU) prefs.edit().putString("last ${system!!.name}", listOf(i.kind.name, i.name, i.file.path, i.entry ?: "").joinToString("\t")).apply() }
     private fun lastIn(s: Machine): Item? {
         val p = prefs.getString("last ${s.name}", null)?.split('\t')
         val i = if (p != null && p.size == 4) Item(p[1], kindOf(p[0]), File(p[2]), p[3].ifEmpty { null })
@@ -359,15 +364,101 @@ class MainActivity : Activity() {
     }
 
     /** A setting that each console has of its own. */
-    private fun own(key: String) = "$key ${system?.name}"
+    private fun own(key: String, s: Machine? = system) = "$key ${s?.name}"
 
-    /** Every console, with the one that's on ticked. Choosing one changes to it, and shows its menu. */
-    private fun chooseConsole() {
-        panelBack = { if (system == null) finish() else openMenu(1) }
-        val rows = Machine.all.map { s ->
-            Row((if (s === system) "\u2713 " else "") + s.name, s.about) { if (s === system) openMenu(1) else withNothing(s) { openMenu(1); toast("Switched to the ${s.name}") } }
+    // The shelf: every console, and its games. With one screen it's over the game; with two it's on the other one, and touching it there
+    // leaves the game going. The gamepad has it if it was opened with that, or if there's nothing on to play; the game waits meanwhile.
+
+    private var shelfOn = false // the gamepad has it
+    private var aim: Machine? = null // the console being looked at, which needn't be the one that's on
+    private var leaving = 0L    // when B was last pressed with nowhere to go back to
+
+    private fun openShelf(on: Machine? = aim ?: system ?: Machine.all[0]) {
+        if (!started) return
+        if (!shelfOn) {
+            releaseAll()
+            menuStick = Gp.UP // which may be what opened it
+            if (card.isNotEmpty() && switchedOn && gp2x?.kind != Kind.MENU) { // how it looks now
+                val name = stateName()
+                keeper.execute { folders.keepLook(name); runOnUiThread { if (shelf.visibility == View.VISIBLE) { art.fresh(); fillShelf(true) } } }
+            }
         }
-        showPanel("Console", if (system == null) "Which one? You can change at any time, in the menu" else "", rows, maxOf(0, Machine.all.indexOf(system)))
+        shelfOn = true
+        if (second != null) sideTab = SidePanel.CONSOLES
+        shelf.visibility = View.VISIBLE
+        shelf.pads = padSeen || hasButtons()
+        shelf.active = true
+        shelf.go(on)
+        aim = on
+        art.fresh()
+        library.look(on)
+        fillShelf(false)
+        updateControls()
+        updateRunning()
+    }
+    private fun closeShelf() {
+        if (!switchedOn) { openShelf(); return }
+        shelfOn = false
+        shelf.active = false
+        aim = null
+        if (second == null) shelf.visibility = View.GONE else if (sideTab == SidePanel.CONSOLES) sideTab = SidePanel.GAME
+        updateControls()
+        updateRunning()
+        tellSide()
+    }
+    private fun shelfBack() {
+        if (shelf.back()) return
+        if (switchedOn) { closeShelf(); return }
+        val now = System.currentTimeMillis()
+        if (now - leaving < 3000) finish() else { leaving = now; quickToast("Again to close Kilobyte Console") }
+    }
+
+    private val shelved = object : Shelf.Does {
+        override fun turned(m: Machine?) { aim = m; fillShelf(false) }
+        override fun looking(e: Entry?) { if (::empty.isInitialized) empty.show(e?.game?.machine ?: shelf.machine, e?.game) }
+        override fun settings(m: Machine) { if (busy) return; if (m === system && switchedOn) openMenu(1) else withNothing(m) { openMenu(1) } }
+        override fun find(m: Machine) { if (busy) return; aim = m; if (m === Machine.GP2X) findGp2x() else browse(gamesFolder(m), home = { hidePanel() }) }
+        override fun menu() = openMenu()
+        override fun count(m: Machine) = library.games(m)?.size
+        override fun touched() { if (switchedOn && second != null && shelfOn) { shelfOn = false; shelf.active = false; updateRunning() } }
+    }
+
+    private fun ago(t: Long): String {
+        val m = (System.currentTimeMillis() - t) / 60_000
+        return if (m < 2) "Just now" else if (m < 60) "$m minutes ago" else if (m < 120) "An hour ago" else if (m < 1440) "${m / 60} hours ago" else if (m < 2880) "Yesterday" else DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(t))
+    }
+    private fun playing(g: Game) = switchedOn && g.machine === system && (cart ?: gp2x)?.let { it.file == g.item.file && it.entry == g.item.entry } == true
+    private fun canCarryOn(g: Game) = folders.left(folders.nameOf(g.machine, g.base)).exists()
+    private fun play(g: Game) {
+        if (busy) return
+        if (playing(g)) { closeShelf(); return }
+        aim = g.machine
+        // In a zip, it goes by the name of what's inside
+        val i = if (g.item.kind != Kind.ZIP) g.item else Folders.inside(g.item.file).singleOrNull()?.takeIf { it.kind == Kind.CART || it.kind == Kind.MAYBE } ?: g.item
+        if (i.kind != Kind.ZIP && canCarryOn(Game(g.machine, i))) insert(i, true) else choose(i)
+    }
+
+    private fun fillShelf(keep: Boolean) {
+        val m = shelf.machine
+        fun entry(g: Game, also: String) = Entry(g.title, listOf(also, if (playing(g)) "On now" else if (canCarryOn(g)) "Carries on from where you left it" else "", g.tags).filter { it.isNotEmpty() }.joinToString("  \u00B7  "), g) { play(g) }
+        if (m == null) {
+            val all = library.recent()
+            shelf.put("Recent", "Played lately, on any console", all.map { entry(it, listOf(it.machine.name, if (it.at > 0) ago(it.at) else "").filter { s -> s.isNotEmpty() }.joinToString("  \u00B7  ")) },
+                if (all.isEmpty()) "What you've played will be here.\n\nChoose a console above." else "", keep)
+            return
+        }
+        val games = library.games(m)
+        val first = mutableListOf<Entry>()
+        // The last one played on it goes first, wherever its file is
+        val last = library.recent().firstOrNull { it.machine === m } ?: lastIn(m)?.let { Game(m, it) }
+        if (last != null) first += entry(last, "Last played")
+        if (m === Machine.GP2X) first += Entry("GP2X menu", "All its programs on this device, sorted into sections", look = Look.of(m)) { if (!busy) withNothing(m) { closePanel() } }
+        else if (m === Machine.GP32 || m.alone) first += Entry("Start with nothing in it", if (m.alone) "It has a menu of its own" else "", look = Look.of(m)) { if (!busy) withNothing(m) { closePanel() } }
+        val rest = games.orEmpty().filter { it.key != last?.key }
+        val bios = if (m === Machine.GP32) "" else if (Native.hasBios(m.name)) "BIOS: ${m.about.substringBefore(',')}'s own, or the one built in" else "BIOS: " + m.bios
+        val where = if (games == null) "Looking for games..." else if (rest.isEmpty() && last == null) "" else "${rest.size + if (last != null) 1 else 0} " + (if (rest.size + (if (last != null) 1 else 0) == 1) "game" else "games") + if (library.place(m).isNotEmpty()) " in ${library.place(m)}" else ""
+        shelf.put(m.name, m.about + (if (where.isNotEmpty()) "  \u00B7  $where" else "") + if (bios.isNotEmpty()) "\n$bios" else "", first + rest.map { entry(it, "") },
+            if (games != null && rest.isEmpty()) "Its games go in a folder of theirs, such as ROMs/${Look.of(m).folders.first()}. If yours are somewhere else, choose Find games, go to them, and press Use this folder." else "", keep)
     }
 
     /** Switches to a console with no game in it: some have a menu of their own, and the others are dark. */
@@ -409,6 +500,7 @@ class MainActivity : Activity() {
 
     /** Any of the consoles that take cartridges. */
     private fun insertCart(item: Item, again: Boolean = false, resume: Boolean = false) {
+        val likely = (aim ?: system)?.name ?: ""
         val before = if (again) "" else leaving()
         busy = true
         updateRunning()
@@ -416,7 +508,7 @@ class MainActivity : Activity() {
             placeKept()
             val file = runCatching { if (item.entry != null) folders.extract(item.file, item.entry) else item.file }.getOrNull()
             val bios = if (file != null && item.kind == Kind.MAYBE) Native.giveBios(file.path) else ""
-            val got = if (file == null || bios.isNotEmpty()) "" else runCatching { Native.startCart(file.path, item.name, system?.name ?: "", folders.saves.path) }.getOrDefault("")
+            val got = if (file == null || bios.isNotEmpty()) "" else runCatching { Native.startCart(file.path, item.name, likely, folders.saves.path) }.getOrDefault("")
             if (bios.isNotEmpty()) runCatching { folders.bioses.mkdirs(); val to = File(folders.bioses, "$bios ${file!!.length() / 1024} KB.bin"); if (file.canonicalPath != to.canonicalPath) file.copyTo(to, overwrite = true) }
             runOnUiThread {
                 busy = false
@@ -424,7 +516,7 @@ class MainActivity : Activity() {
                 else if (got.isEmpty()) {
                     forgetPlace()
                     toast("${item.name} isn't for any of the consoles here")
-                    if (!switchedOn) withNothing(system ?: Machine.GP32) {}
+                    if (!switchedOn) openShelf()
                 } else {
                     cart = item
                     now(Machine.named(got)!!)
@@ -459,7 +551,7 @@ class MainActivity : Activity() {
         told = true
         val why = Native.problem()
         panelBack = { openMenu() }
-        val rows = listOf(Row("Start it again") { reset() }, Row("Load state") { openStates(false) }, Row("Open something else") { browse(gamesFolder()) }, Row("Change console") { chooseConsole() })
+        val rows = listOf(Row("Start it again") { reset() }, Row("Load state") { openStates(false) }, Row("Open something else") { browse(gamesFolder()) }, Row("Change console") { hidePanel(); openShelf() })
         val said = Native.lastWords()
         val missing = Native.missingFiles()
         val notes = listOf(if (why.isEmpty()) "" else "Something it needed is missing from Kilobyte Console, or it went wrong:\n$why", if (missing.isEmpty()) "" else "It couldn't find: $missing\n${whereFiles(Native.missingFolder())}", if (said.isEmpty()) "" else "The last thing it said:\n$said")
@@ -535,6 +627,9 @@ class MainActivity : Activity() {
         }
     }
 
+    /** From a list of what's in a zip: to where it was chosen. */
+    private fun backTo(item: Item): () -> Unit = if (browsing != null) ({ browse(item.file.parentFile ?: folders.root) }) else ({ if (switchedOn && !shelfOn && aim == null) closePanel() else hidePanel() })
+
     private fun choose(item: Item) {
         when (item.kind) {
             Kind.UP, Kind.FOLDER -> browse(item.file)
@@ -547,13 +642,13 @@ class MainActivity : Activity() {
                     inside.isEmpty() -> { val why = Folders.whyEmpty(item.file); if (panel.visibility == View.VISIBLE) panel.setNote(why) else toast(why) }
                     forGp2x.size == 1 -> choose(forGp2x[0])
                     forGp2x.isNotEmpty() -> {
-                        panelBack = { browse(item.file.parentFile ?: folders.root) }
+                        panelBack = backTo(item)
                         showPanel(item.name, "Choose one", forGp2x.map { i -> Row(i.name, i.entry?.substringBeforeLast('/', "") ?: "") { choose(i) } })
                     }
                     others.isEmpty() -> insert(item)
                     others.size == 1 && !programs -> choose(others[0])
                     else -> {
-                        panelBack = { browse(item.file.parentFile ?: folders.root) }
+                        panelBack = backTo(item)
                         showPanel(item.name, "Choose one", others.map { i -> Row(i.name, label(i)) { choose(i) } } +
                             if (programs) listOf(Row("The programs in this zip", "Put on a card together") { insert(item) }) else emptyList())
                     }
@@ -623,7 +718,7 @@ class MainActivity : Activity() {
                 } else {
                     forgetPlace()
                     toast("Couldn't read ${item.name}, or it's too big for a card")
-                    if (!switchedOn) withNothing(system ?: Machine.GP32) {}
+                    if (!switchedOn) openShelf()
                 }
                 updateRunning()
             }
@@ -640,9 +735,20 @@ class MainActivity : Activity() {
         updateRunning()
     }
 
+    /** Whatever's under it is there again. */
+    private fun hidePanel() {
+        shows++
+        browsing = null
+        panel.visibility = View.GONE
+        updateRunning()
+    }
+
+    /** Back to the game; or if there isn't one, to the shelf. */
     private fun closePanel() {
         shows++
         panel.visibility = View.GONE
+        browsing = null
+        if (shelfOn || !switchedOn || aim != null) closeShelf()
         readLayout()
         updateRunning()
         tellSide()
@@ -652,6 +758,8 @@ class MainActivity : Activity() {
         if (!started) return
         panelBack = { closePanel() }
         if (panel.visibility != View.VISIBLE) save()
+        if (system == null) return
+        if (switchedOn) { shelfOn = false; shelf.active = false; aim = null; if (second == null) shelf.visibility = View.GONE }
         val touch = prefs.getString("touch", "auto") ?: "auto"
         val rows = mutableListOf<Row>()
         fun again() = openMenu(panel.selection)
@@ -660,7 +768,7 @@ class MainActivity : Activity() {
             rows += Row("$title: ${if (on) "on" else "off"}", detail) { prefs.edit().putBoolean(key, !on).apply(); changed(); again() }
         }
         rows += Row(if (card.isEmpty() || gp2x?.kind == Kind.MENU) "Close menu" else "Back to $card") { closePanel() }
-        rows += Row("Console: ${machine()}", "Change to another") { chooseConsole() }
+        rows += Row("Console: ${machine()}", "All the consoles, and their games") { hidePanel(); openShelf(system) }
         rows += Row("Open game", "${machine()} games, and where to find them") { browse(gamesFolder()) }
         toResume()?.let { i -> rows += Row("Resume ${i.name.substringBeforeLast('.')}", "From where you left it") { insert(i, true) } }
         if (switchedOn) rows += Row("Reset the ${machine()}") { reset() }
@@ -724,7 +832,7 @@ class MainActivity : Activity() {
         }
         rows += Row("Button shortcuts", "With Select held, the same on every console") {
             panelBack = { openMenu(rows.size - 2) }
-            showPanel("Shortcuts", "Hold Select, and press:\n\nStart: this menu\nR1: save state\nL1: load state\nLeft or Right: change the slot for them\nR2 (hold): fast forward\nL2 (hold): rewind, on consoles with cartridges\n\nBack opens the menu too. The touch controls send everything to the game", listOf(Row("Back") { panelBack() }))
+            showPanel("Shortcuts", "Hold Select, and press:\n\nStart: this menu\nR1: save state\nL1: load state\nLeft or Right: change the slot for them\nR2 (hold): fast forward\nL2 (hold): rewind, on consoles with cartridges\nUp: the consoles and their games\nDown: swap screens, if there are two\n\nBack opens the menu too. The touch controls send everything to the game: with those, swipe across the picture for the consoles", listOf(Row("Back") { panelBack() }))
         }
         rows += Row("Close Kilobyte Console") { finish() }
         val v = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""
@@ -759,14 +867,15 @@ class MainActivity : Activity() {
     private fun keepPlace() {
         if (!canSave() || gp2x?.kind == Kind.MENU) return
         val f = folders.left(stateName())
-        keeper.execute { Native.saveState(f.path) }
+        val name = stateName()
+        keeper.execute { Native.saveState(f.path); folders.keepLook(name) }
     }
     /** Before another game goes in. Returns this one's name, for left(). */
     private fun leaving(): String { keepPlace(); return if (card.isEmpty()) "" else (system?.name ?: "") + "\n" + stateName() }
-    /** Once another has: only a console's last game can be resumed, so the place in the one before it can go. */
+    /** Once another has: only the last can be resumed of a GP32's or a GP2X's, so the place in the one before it can go. */
     private fun left(before: String) {
         val (s, name) = before.split('\n').takeIf { it.size == 2 } ?: return
-        if (s != system?.name || name == stateName()) return
+        if (s != system?.name || name == stateName() || Machine.named(s)?.cartridges == true) return // those are small enough to keep them all
         val f = folders.left(name)
         keeper.execute { f.delete() }
     }
@@ -829,42 +938,45 @@ class MainActivity : Activity() {
     /** Lists every GP2X program on the device's storage. */
     private fun findGp2x() {
         val none = "A GP2X program is a .gpe file with its folder, or a zip with one inside."
-        panelBack = { openMenu() }
-        showPanel("GP2X programs", "Looking...", listOf(Row("Back") { openMenu() }))
+        val out = { if (aim != null) hidePanel() else openMenu() }
+        panelBack = out
+        showPanel("GP2X programs", "Looking...", listOf(Row("Back") { out() }))
         val mine = shows
         thread {
             val found = runCatching { folders.findGp2x { mine != shows } }.getOrDefault(emptyList())
             runOnUiThread {
                 if (mine != shows || panel.visibility != View.VISIBLE) return@runOnUiThread // it's been left
-                panelBack = { openMenu() }
+                panelBack = out
                 val rows = found.map { i -> Row(i.name.substringBeforeLast('.'), folders.where(i)) { choose(i) } }
-                showPanel("GP2X programs", if (found.isEmpty()) "$none\n\nNone was found. Copy some to the KilobyteConsole folder, or look for one yourself" else "", rows + Row("Look in the folders") { browse(gamesFolder()) })
+                showPanel("GP2X programs", if (found.isEmpty()) "$none\n\nNone was found. Copy some to the KilobyteConsole folder, or look for one yourself" else "", rows + Row("Look in the folders") { browse(gamesFolder(Machine.GP2X), home = { findGp2x() }) })
             }
         }
     }
 
     /** Where this console's games are: where the browser was last time, or else its games folder. None: the list of storage. */
-    private fun gamesFolder(): File? = listOf("folder", "games").firstNotNullOfOrNull { k -> prefs.getString(own(k), null)?.let { File(it) }?.takeIf { it.isDirectory } }
+    private fun gamesFolder(s: Machine? = system): File? = listOf("folder", "games").firstNotNullOfOrNull { k -> prefs.getString(own(k, s), null)?.let { File(it) }?.takeIf { it.isDirectory } }
 
     /**
      * The game browser, which works as Kilobyte's does: this console's games and no others. B goes up a folder, and
      * out at the top; X makes the folder shown this console's games folder.
      */
-    private fun browse(dir: File?, from: String? = null) {
-        val s = system ?: return
+    private var browsing: (() -> Unit)? = null // where to go when it's done with
+    private fun browse(dir: File?, from: String? = null, home: () -> Unit = browsing ?: { openMenu(2) }) {
+        browsing = home
+        val s = aim ?: system ?: return
         val volumes = folders.volumes()
         val rows = mutableListOf<Row>()
-        fun up() { if (dir == null) openMenu(2) else browse(if (volumes.any { it == dir }) null else dir.parentFile, dir.name) }
-        fun title() = "${s.name} games" + if (prefs.getString(own("games"), null) == null) ": find your games folder and press X" else ""
+        fun up() { if (dir == null) { browsing = null; home() } else browse(if (volumes.any { it == dir }) null else dir.parentFile, dir.name) }
+        fun title() = "${s.name} games" + if (prefs.getString(own("games", s), null) == null) ": find your games folder and press X" else ""
         panelBack = { up() }
         if (dir == null) {
             for (v in volumes) rows += Row(if (v == volumes[0]) "Internal storage" else "SD card  ${v.name}") { browse(v) }
             showPanel(title(), "Storage", rows, volumes.indexOfFirst { it.name == from })
             return
         }
-        prefs.edit().putString(own("folder"), dir.path).apply()
+        prefs.edit().putString(own("folder", s), dir.path).apply()
         rows += Row("..  (up a folder)") { up() }
-        val last = from ?: prefs.getString(own("file"), null)
+        val last = from ?: prefs.getString(own("file", s), null)
         var select = -1
         val files = dir.listFiles()?.filter { !it.name.startsWith(".") }.orEmpty().sortedBy { it.name.lowercase() }
         for (f in files) if (f.isDirectory) { if (f.name == from) select = rows.size; rows += Row("${f.name}/") { browse(f) } }
@@ -874,14 +986,17 @@ class MainActivity : Activity() {
             if (!s.takes(kind, f.name)) continue
             val item = Item(f.name, kind, f)
             if (f.name == last) select = rows.size
-            rows += Row(f.name, label(item)) { prefs.edit().putString(own("file"), f.name).apply(); choose(item) }
+            rows += Row(f.name, label(item)) { prefs.edit().putString(own("file", s), f.name).apply(); choose(item) }
         }
         val kinds = (s.extensions + if (s.cartridges) listOf(".bin") else emptyList()).joinToString() + " or a zip"
         showPanel(title(), folders.short(dir.path) + "\n" + kinds, rows, if (select >= 0) select else if (rows.size > firstFile) firstFile else minOf(1, rows.size - 1))
         panel.offer("Use this folder", "A open   B up a folder   L1 R1 page   X use this folder") {
-            prefs.edit().putString(own("games"), dir.path).apply()
-            panel.setTitle(title())
+            prefs.edit().putString(own("games", s), dir.path).apply()
             quickToast("${s.name} games folder: ${dir.name}")
+            library.look(s, true)
+            browsing = null
+            hidePanel()
+            openShelf(s)
         }
     }
 
@@ -916,7 +1031,7 @@ class MainActivity : Activity() {
     private fun apart() {
         second?.dismiss()
         second = null
-        for (v in listOf(screen, empty, controls, speed, panel, side, gameBox, sideBox)) (v.parent as? ViewGroup)?.removeView(v)
+        for (v in listOf(screen, empty, controls, speed, shelf, panel, side, gameBox, sideBox)) (v.parent as? ViewGroup)?.removeView(v)
     }
     private val whole get() = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
     private val atTop get() = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
@@ -927,7 +1042,11 @@ class MainActivity : Activity() {
         root.addView(empty, whole)
         root.addView(controls, whole)
         root.addView(speed, atTop)
+        root.addView(shelf, whole)
         root.addView(panel, whole)
+        shelf.alone = true
+        shelf.visibility = if (shelfOn) View.VISIBLE else View.GONE
+        if (!shelfOn) aim = null
         screen.onTouch = null
         keepClear()
         updateControls()
@@ -944,6 +1063,10 @@ class MainActivity : Activity() {
         gameBox.addView(empty, whole)
         gameBox.addView(speed, atTop)
         side.hold(controls)
+        side.holdShelf(shelf)
+        shelf.alone = false
+        shelf.visibility = View.VISIBLE
+        if (shelfOn) sideTab = SidePanel.CONSOLES else if (started) { shelf.go(aim ?: system); fillShelf(false) }
         sideBox.addView(side, whole)
         sideBox.addView(panel, whole)
         root.addView(if (gameThere) sideBox else gameBox, whole)
@@ -971,11 +1094,14 @@ class MainActivity : Activity() {
     private fun keepClear() {
         fun on(v: View) = if (v.parent === root || v.parent?.parent === root) cutout else Rect()
         screen.safe = on(screen)
-        for (v in listOf<View>(panel, side)) on(v).let { v.setPadding(it.left, it.top, it.right, it.bottom) }
+        for (v in listOf<View>(panel, side, shelf)) on(v).let { v.setPadding(it.left, it.top, it.right, it.bottom) }
         arrange()
     }
 
-    private var sideControls = false // the touch controls are showing there
+    private var sideTab = SidePanel.GAME // what's showing there
+    private var sideControls
+        get() = sideTab == SidePanel.TOUCH
+        set(on) { if (on) sideTab = SidePanel.TOUCH else if (sideTab == SidePanel.TOUCH) sideTab = SidePanel.GAME }
     private val does = object : SidePanel.Does {
         // While the menu is over it, none of this can be reached
         override fun slot(n: Int) { prefs.edit().putInt("slot", n).apply(); tellSide() }
@@ -984,10 +1110,15 @@ class MainActivity : Activity() {
         override fun rewind(on: Boolean) = shortcut(Shortcuts.Act.REWIND, on)
         override fun fast() { menuFast = !menuFast; sendButtons(); tellSide() }
         override fun menu() = openMenu()
-        override fun open() { if (system != null) { openMenu(2); browse(gamesFolder()) } }
-        override fun console() { openMenu(1); chooseConsole() }
+        override fun open() { if (system != null) { aim = null; browse(gamesFolder(), home = { closePanel() }) } }
         override fun swap() = swapScreens()
-        override fun tab(controls: Boolean) { sideControls = controls; updateControls() }
+        override fun tab(n: Int) {
+            if (n != SidePanel.CONSOLES && !switchedOn) return // there's nothing else yet
+            if (shelfOn && n != SidePanel.CONSOLES) { closeShelf() }
+            if (n == SidePanel.CONSOLES && sideTab != n) { aim = system; shelf.go(system); library.look(system); fillShelf(false) }
+            sideTab = n
+            updateControls()
+        }
     }
 
     private fun tellSide() {
@@ -1019,7 +1150,7 @@ class MainActivity : Activity() {
     }
 
     private fun updateControls() {
-        side.show(sideControls)
+        side.show(sideTab)
         controls.shown = second != null || touchIsTwo() || when (prefs.getString("touch", "auto")) { "on" -> true; "off" -> false; else -> !padSeen }
         screen.room = second == null && controls.shown
     }
@@ -1110,6 +1241,8 @@ class MainActivity : Activity() {
         KeyEvent.KEYCODE_BUTTON_L2 -> Shortcuts.With.L2
         KeyEvent.KEYCODE_DPAD_LEFT -> Shortcuts.With.LEFT
         KeyEvent.KEYCODE_DPAD_RIGHT -> Shortcuts.With.RIGHT
+        KeyEvent.KEYCODE_DPAD_UP -> Shortcuts.With.UP
+        KeyEvent.KEYCODE_DPAD_DOWN -> Shortcuts.With.DOWN
         else -> null
     }
 
@@ -1117,6 +1250,8 @@ class MainActivity : Activity() {
         if (busy && down) return
         when (a) {
             Shortcuts.Act.MENU -> openMenu()
+            Shortcuts.Act.SHELF -> openShelf(system)
+            Shortcuts.Act.SWAP -> if (second != null) swapScreens() else quickToast("There's only one screen")
             Shortcuts.Act.SAVE -> quickState(true)
             Shortcuts.Act.LOAD -> quickState(false)
             Shortcuts.Act.SLOT_DOWN, Shortcuts.Act.SLOT_UP -> {
@@ -1228,6 +1363,28 @@ class MainActivity : Activity() {
             }
             return true
         }
+        if (shelfOn) {
+            isTwo(e.device)
+            if (e.device?.supportsSource(InputDevice.SOURCE_GAMEPAD) == true || e.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) shelf.pads = true
+            when (e.keyCode) {
+                KeyEvent.KEYCODE_DPAD_UP -> if (down) shelf.move(0, -1)
+                KeyEvent.KEYCODE_DPAD_DOWN -> if (down) shelf.move(0, 1)
+                KeyEvent.KEYCODE_DPAD_LEFT -> if (down) shelf.move(-1, 0)
+                KeyEvent.KEYCODE_DPAD_RIGHT -> if (down) shelf.move(1, 0)
+                KeyEvent.KEYCODE_BUTTON_L1 -> if (down) shelf.side(-1)
+                KeyEvent.KEYCODE_BUTTON_R1 -> if (down) shelf.side(1)
+                KeyEvent.KEYCODE_BUTTON_L2, KeyEvent.KEYCODE_PAGE_UP -> if (down) shelf.page(-1)
+                KeyEvent.KEYCODE_BUTTON_R2, KeyEvent.KEYCODE_PAGE_DOWN -> if (down) shelf.page(1)
+                KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (first && !busy) shelf.choose()
+                KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE -> if (first && !busy) shelfBack()
+                KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_F -> if (first && !busy) shelf.find()
+                KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_S -> if (first && !busy) shelf.settings()
+                KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_TAB -> if (first) shelf.all()
+                KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_BUTTON_MODE, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_F1 -> if (first && !busy) { if (system != null && switchedOn) openMenu() else shelf.settings() }
+                else -> return super.dispatchKeyEvent(e)
+            }
+            return true
+        }
         if (isTwo(e.device) && keyOfTwo(e)) return true
         val b = keyFor(e.keyCode)
         if (b == Gp.SELECT) { usedPad(); if (first || !down) shortcuts.select(down); return true }
@@ -1270,7 +1427,7 @@ class MainActivity : Activity() {
         val hat = b
         read(MotionEvent.AXIS_X, MotionEvent.AXIS_Y)
         val two = isTwo(e.device)
-        if (panel.visibility == View.VISIBLE) {
+        if (panel.visibility == View.VISIBLE || shelfOn) {
             if (b != menuStick) {
                 menuStick = b
                 handler.removeCallbacks(menuRepeat)
@@ -1299,6 +1456,8 @@ class MainActivity : Activity() {
         }
         if (axis(Shortcuts.With.LEFT, hat and Gp.LEFT != 0)) b = b and Gp.LEFT.inv()
         if (axis(Shortcuts.With.RIGHT, hat and Gp.RIGHT != 0)) b = b and Gp.RIGHT.inv()
+        if (axis(Shortcuts.With.UP, hat and Gp.UP != 0)) b = b and Gp.UP.inv()
+        if (axis(Shortcuts.With.DOWN, hat and Gp.DOWN != 0)) b = b and Gp.DOWN.inv()
         axis(Shortcuts.With.R2, right)
         axis(Shortcuts.With.L2, left)
         if (b and stickButtons.inv() != 0) shortcuts.other()
@@ -1309,6 +1468,10 @@ class MainActivity : Activity() {
     private val taken = mutableSetOf<Shortcuts.With>() // and that a shortcut took
 
     private fun menuMove() {
+        if (panel.visibility != View.VISIBLE) {
+            shelf.move(if (menuStick and Gp.LEFT != 0) -1 else if (menuStick and Gp.RIGHT != 0) 1 else 0, if (menuStick and Gp.UP != 0) -1 else if (menuStick and Gp.DOWN != 0) 1 else 0)
+            return
+        }
         if (menuStick and Gp.UP != 0) panel.move(-1)
         else if (menuStick and Gp.DOWN != 0) panel.move(1)
         else if (menuStick and Gp.LEFT != 0) panel.move(-8)
@@ -1316,7 +1479,7 @@ class MainActivity : Activity() {
     }
     private val menuRepeat: Runnable = object : Runnable {
         override fun run() {
-            if (menuStick == 0 || panel.visibility != View.VISIBLE) return
+            if (menuStick == 0 || (panel.visibility != View.VISIBLE && !shelfOn)) return
             menuMove()
             handler.postDelayed(this, 110)
         }

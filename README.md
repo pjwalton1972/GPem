@@ -108,10 +108,13 @@ On a Mac, if it won't open: System Settings, Privacy & Security, Open Anyway. On
 ## Android
 
 Every push to `main` builds `KilobyteConsole.apk` and puts it on the repo's `latest` release.
-It works as Kilobyte does. Console, in the menu, changes to another one and shows its settings, including any BIOS it needs. Open game lists that
-console's games and no others: find the folder they're in, and press X (or the button) to make it that console's games folder. Resume goes back to its
-last game, where you left it. With two screens, the game is on
-the bigger one, and the other has its save slots with pictures, the menu and the touch controls. A game opened from another app, or a file manager, goes to its console by itself. Everything is kept in a `KilobyteConsole` folder. Saves are kept in its `saves`, and save states (five for each game) in `states`. A `GPem` folder from before the change of name is renamed, with everything in it. Back opens the menu.
+It opens on a shelf of all the consoles: tabs along the top, or L1 and R1, with each one's games beneath, and Recent for what's been played lately on any of them. A game
+carries on from where it was left. Settings (Y) has a console's own, including any BIOS it needs. Games are found by themselves in folders named as ES-DE and others name them, such as
+`ROMs/megadrive`; for any others, Find games (X), go to the folder and press Use this folder. To get to the shelf from a game, hold Select and press Up, swipe across the picture,
+touch the four squares, or use Console in the menu.
+Games' pictures come from `KilobyteConsole/art/<console>/<game>.png`, from beside the games, or from what ES-DE or RetroArch have fetched on the same device. Without one, it's how the game looked when you left it.
+With two screens, the game is on the bigger one, and the other has the shelf, the game's save slots with pictures and the touch controls, each on a tab. The shelf can be looked
+through there by touch while a game goes on. Select and Down swaps the screens. A game opened from another app, or a file manager, goes to its console by itself. Everything is kept in a `KilobyteConsole` folder. Saves are kept in its `saves`, and save states (five for each game) in `states`. A `GPem` folder from before the change of name is renamed, with everything in it. Back opens the menu.
 Players, in the menu, has two on the SG-1000, NES, Master System, PC Engine and Mega Drive: the gamepad that you choose it with is the first, and any other is the second. With only one gamepad, the touch controls are the second.
 
 ## Building
@@ -122,6 +125,7 @@ Players, in the menu, has two on the SG-1000, NES, Master System, PC Engine and 
 
 ## Layout
 
+- `android/` the app. `Shelf.kt` is the consoles and their games, `Library.kt` finds those and their pictures, and `Looks.kt` has the consoles' colours and icons, which are our own.
 - `core/console.*` what every console that takes cartridges looks like to the apps, and the list of them. Adding one is a class in
   `core/consoles/` and a line in that list. `core/consoles/m6502.*` is Kilobyte's 6502 and 65C02, `z80.*` its Z80 and `m68000.*` its 68000.
   `tests/consoles/` has test cartridges of our own (`build.sh`, with cc65, SDCC, NASM, GNU's binutils for the 68000, and Python), which `console_test` checks.

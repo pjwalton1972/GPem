@@ -20,8 +20,13 @@ sleep 4
 adb exec-out screencap -p > shots/2-consoles.png
 down() { for i in $(seq $1); do adb shell input keyevent KEYCODE_DPAD_DOWN; done; }
 up() { for i in $(seq $1); do adb shell input keyevent KEYCODE_DPAD_UP; done; }
-# the consoles, oldest first: NES, Master System, PC Engine, Lynx, Game Boy, Gamate, Game Gear, Supervision, Mega Duck, Game.com, Neo Geo Pocket, Game Boy Color, WonderSwan, both their Colors, Pokemon Mini, GP32, GP2X
-down 18; adb shell input keyevent KEYCODE_BUTTON_A; sleep 2
+left() { for i in $(seq $1); do adb shell input keyevent KEYCODE_BUTTON_L1; done; sleep 1; }
+right() { for i in $(seq $1); do adb shell input keyevent KEYCODE_BUTTON_R1; done; sleep 1; }
+# the shelf: Recent, then the consoles, oldest first, from SG-1000 the first time: NES, Master System, PC Engine, Lynx, Game Boy, Gamate, Game Gear, Supervision, Mega Duck, Game.com, Neo Geo Pocket, Game Boy Color, WonderSwan, both their Colors, Pokemon Mini, GP32, GP2X
+right 4; adb exec-out screencap -p > shots/2-shelf-megadrive.png
+adb shell input keyevent KEYCODE_BUTTON_SELECT; sleep 1; adb exec-out screencap -p > shots/2-shelf-all.png
+adb shell input keyevent KEYCODE_BACK; sleep 1
+right 14; adb shell input keyevent KEYCODE_BUTTON_Y; sleep 2
 adb exec-out screencap -p > shots/2-no-firmware.png
 # its menu came up, at Console. Find its games folder, from the list of storage, and use it
 down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1
@@ -30,9 +35,9 @@ adb shell input keyevent KEYCODE_BUTTON_A; sleep 1
 down $(( $(adb shell "cd /sdcard; ls -d */" | sort -f | grep -n KilobyteConsole | cut -d: -f1) - 1 ))
 adb exec-out screencap -p > shots/2y-folders.png
 adb shell input keyevent KEYCODE_BUTTON_A; sleep 1
-adb shell input keyevent KEYCODE_BUTTON_X; sleep 1
+adb shell input keyevent KEYCODE_BUTTON_X; sleep 2
 adb exec-out screencap -p > shots/2z-games-folder.png
-games() { adb shell input keyevent KEYCODE_BACK; sleep 1; down 2; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; } # from a game to the browser
+games() { adb shell input keyevent KEYCODE_BUTTON_X; sleep 1; } # from the shelf to the browser
 adb shell cat /sdcard/KilobyteConsole/states/old.1.state | grep kept
 adb shell am force-stop uk.kilobyte.console
 # firmware from inside zips, chosen with the buttons: first one with nothing in it
@@ -154,8 +159,7 @@ adb shell input swipe 200 900 1000 700 800; sleep 1
 adb exec-out screencap -p > shots/i-gp2x-more.png
 adb shell am force-stop uk.kilobyte.console
 adb shell am start -W -n uk.kilobyte.console/.MainActivity; sleep 14
-adb shell input keyevent KEYCODE_BACK; sleep 1
-down 3; adb shell input keyevent KEYCODE_BUTTON_A; sleep 6 # its menu is on; resume the program that was in it
+adb shell input keyevent KEYCODE_BUTTON_A; sleep 6 # the shelf has the program that was in it first, to carry on with
 adb exec-out screencap -p > shots/j-gp2x-fresh.png
 adb shell input keyevent KEYCODE_BACK; sleep 1
 down 5; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 4
@@ -169,19 +173,18 @@ PY
 adb push duke.zip /sdcard/KilobyteConsole/duke.zip
 adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/KilobyteConsole/duke.zip -t application/zip -n uk.kilobyte.console/.MainActivity; sleep 7
 adb exec-out screencap -p > shots/l-gp2x-ended.png
-down 3; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; up 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 3
+down 3; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; left 1; adb shell input keyevent KEYCODE_BUTTON_Y; sleep 3
 adb exec-out screencap -p > shots/m0-gp32-chosen.png
 down 2; adb shell input keyevent KEYCODE_BUTTON_A; sleep 5 # resume its game
 adb exec-out screencap -p > shots/m-back-to-gp32.png
 # the GP2X's menu, with all of those in it; it's what comes up again after closing it; one that lacks a file says where to put it
 adb shell input keyevent KEYCODE_BACK; sleep 1
 # one that's had nothing in it: its settings, and a dark screen behind
-down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; up 11; adb shell input keyevent KEYCODE_BUTTON_A; sleep 3
+down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; left 11; adb shell input keyevent KEYCODE_BUTTON_Y; sleep 3
 adb exec-out screencap -p > shots/m1-gamate-nothing.png
 adb shell input keyevent KEYCODE_BACK; sleep 1
 adb exec-out screencap -p > shots/m2-gamate-dark.png
-adb shell input keyevent KEYCODE_BACK; sleep 1
-down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; up 8; adb shell input keyevent KEYCODE_BUTTON_A; sleep 14 # the GP2X
+left 9; adb shell input keyevent KEYCODE_BUTTON_Y; sleep 14 # the GP2X, past Recent
 adb exec-out screencap -p > shots/m3-gp2x-chosen.png
 adb shell input keyevent KEYCODE_BACK; sleep 3
 adb exec-out screencap -p > shots/n-menu.png
@@ -192,7 +195,9 @@ with zipfile.ZipFile("lacking.zip", "w", zipfile.ZIP_DEFLATED) as z: z.writestr(
 PY
 adb push lacking.zip /sdcard/KilobyteConsole/lacking.zip
 adb shell rm /sdcard/KilobyteConsole/gp2x/.programs
-adb shell am start -W -n uk.kilobyte.console/.MainActivity; sleep 12
+adb shell am start -W -n uk.kilobyte.console/.MainActivity; sleep 4
+adb exec-out screencap -p > shots/o-gp2x-shelf.png
+down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 12 # its menu
 adb exec-out screencap -p > shots/o-menu-again.png
 adb shell input keyevent --longpress KEYCODE_BUTTON_B # what the GP2X uses to choose
 sleep 4
@@ -260,8 +265,8 @@ adb exec-out screencap -p > shots/ra-gamecom.png
 adb shell input keyevent KEYCODE_BACK; sleep 3
 adb exec-out screencap -p > shots/rc-gamecom-menu.png
 adb shell ls -l "/sdcard/KilobyteConsole/saves/Game.com/game.sav"
-down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1
-adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; up 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 2
+down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; right 1; adb shell input keyevent KEYCODE_BUTTON_Y; sleep 1
+adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; left 1; adb shell input keyevent KEYCODE_BUTTON_Y; sleep 2
 adb shell input keyevent KEYCODE_BACK; sleep 7
 adb exec-out screencap -p > shots/rd-gamecom-alone.png
 # the Game Boys: one that's for a Color goes to that, whatever its file's called
@@ -342,9 +347,9 @@ adb shell input keyevent KEYCODE_BACK; sleep 1
 adb exec-out screencap -p > shots/s-cart-menu.png
 down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1
 adb exec-out screencap -p > shots/s1-consoles.png
-down 2; adb shell input keyevent KEYCODE_BUTTON_A; sleep 2; down 2; adb shell input keyevent KEYCODE_BUTTON_A; sleep 4 # to the Supervision, resume its game, and back
+right 2; adb shell input keyevent KEYCODE_BUTTON_Y; sleep 2; down 2; adb shell input keyevent KEYCODE_BUTTON_A; sleep 4 # to the Supervision, resume its game, and back
 adb exec-out screencap -p > shots/s2-supervision-again.png
-adb shell input keyevent KEYCODE_BACK; sleep 1; down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; up 2; adb shell input keyevent KEYCODE_BUTTON_A; sleep 2; down 2; adb shell input keyevent KEYCODE_BUTTON_A; sleep 4
+adb shell input keyevent KEYCODE_BACK; sleep 1; down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; left 2; adb shell input keyevent KEYCODE_BUTTON_Y; sleep 2; down 2; adb shell input keyevent KEYCODE_BUTTON_A; sleep 4
 adb shell input keyevent KEYCODE_BACK; sleep 1
 down 4; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 3
 adb shell ls -l /sdcard/KilobyteConsole/states | grep "tester.Gamate.1.state"
@@ -354,8 +359,7 @@ adb shell wm size reset; adb shell wm density reset; sleep 3
 adb shell am force-stop uk.kilobyte.console
 adb shell am start -W -n uk.kilobyte.console/.MainActivity; sleep 5
 adb exec-out screencap -p > shots/t1-gamate-started.png
-adb shell input keyevent KEYCODE_BACK; sleep 1
-down 3; adb shell input keyevent KEYCODE_BUTTON_A; sleep 5
+adb shell input keyevent KEYCODE_BUTTON_A; sleep 5
 adb exec-out screencap -p > shots/t2-gamate-resumed.png
 # the gamepad's X made to be A: the last box is black while it's held
 adb shell input keyevent KEYCODE_BACK; sleep 1
@@ -363,6 +367,41 @@ down 9; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; down 2; adb shell in
 adb exec-out screencap -p > shots/t3-buttons.png
 adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1
 (sleep 1; adb exec-out screencap -p > shots/t4-x-is-a.png) & adb shell input keycombination -t 3000 KEYCODE_BUTTON_X KEYCODE_BUTTON_THUMBR; wait
+# the shelf: by a swipe across the picture and by its icon, by Select and Up, what's been played lately, turned by a swipe, on its side; and a game chosen from it by touch
+mkdir -p /tmp/roms; python3 - <<'PY'
+import struct, zlib
+def png(f, w, h, at):
+    raw = b"".join(b"\0" + b"".join(bytes(at(x, y)) for x in range(w)) for y in range(h))
+    c = lambda k, d: struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d))
+    open(f, "wb").write(b"\x89PNG\r\n\x1a\n" + c(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + c(b"IDAT", zlib.compress(raw)) + c(b"IEND", b""))
+png("/tmp/roms/cover.png", 200, 280, lambda x, y: (200 - y // 3, 60 + x // 3, 140) if (x - 100) ** 2 + (y - 120) ** 2 > 2500 else (250, 220, 90))
+PY
+adb shell mkdir -p /sdcard/ROMs/megadrive /sdcard/ROMs/genesis "/sdcard/ES-DE/downloaded_media/megadrive/covers"
+for n in "Test Cart (Europe)" "Another Test (Japan) (Rev A)" "Zebra Test (USA, Europe)" "Middle of the List"; do adb push tests/consoles/megadrive.md "/sdcard/ROMs/megadrive/$n.md"; done
+adb push /tmp/roms/cover.png "/sdcard/ES-DE/downloaded_media/megadrive/covers/Test Cart (Europe).png"
+adb shell input swipe 200 400 900 420 200; sleep 2
+adb exec-out screencap -p > shots/v1-shelf-swiped.png
+adb shell input keyevent KEYCODE_BACK; sleep 1
+with KEYCODE_DPAD_UP 150
+right 17; sleep 2 # round to the Mega Drive
+down 2; adb exec-out screencap -p > shots/v2-shelf-megadrive.png
+adb shell settings put system user_rotation 1; sleep 3
+adb exec-out screencap -p > shots/v3-shelf-wide.png
+adb shell settings put system user_rotation 0; sleep 3
+adb shell input swipe 200 1500 900 1520 200; sleep 1
+adb exec-out screencap -p > shots/v4-swiped-back.png
+adb shell input swipe 900 1500 200 1520 200; sleep 1
+adb shell uiautomator dump /sdcard/ui.xml; read x y <<< $(adb shell cat /sdcard/ui.xml | python3 -c "
+import re, sys
+m = re.search(r'text=\"Test Cart\".*?bounds=\"\[(\d+),(\d+)\]\[(\d+),(\d+)\]', sys.stdin.read()); a = [int(v) for v in m.groups()]; print((a[0] + a[2]) // 2, (a[1] + a[3]) // 2)")
+adb shell input tap $x $y; sleep 5
+adb exec-out screencap -p > shots/v5-played.png
+with KEYCODE_DPAD_UP 150
+left 5; sleep 1
+adb exec-out screencap -p > shots/v6-recent.png
+down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 5 # back to the Gamate's
+adb exec-out screencap -p > shots/v7-gamate-again.png
+adb shell ls $S | grep "Test Cart (Europe).Mega Drive.left.state"
 # a second screen comes: the game stays on the bigger, and the other has its slots, with a picture of one saved; its menu; swapped; and gone again
 adb shell settings put global overlay_display_devices 1240x1080/360; sleep 5
 other=$(adb shell dumpsys SurfaceFlinger --display-id | grep -i overlay | grep -o "[0-9]\{6,\}" | head -1)
@@ -376,6 +415,18 @@ adb shell input keyevent KEYCODE_BACK; sleep 1
 both u3-menu
 down 8; adb shell input keyevent KEYCODE_BUTTON_A; sleep 3; adb shell input keyevent KEYCODE_BACK; sleep 2
 both u4-swapped
+adb shell input keyevent KEYCODE_BACK; sleep 1; down 8; adb shell input keyevent KEYCODE_BUTTON_A; sleep 3; adb shell input keyevent KEYCODE_BACK; sleep 2
+with KEYCODE_DPAD_UP 150
+both w1-shelf
+right 17; down 2; sleep 1
+both w2-shelf-megadrive
+adb shell input keyevent KEYCODE_BACK; sleep 1
+with KEYCODE_DPAD_DOWN 150; sleep 3
+both w3-swapped
+with KEYCODE_DPAD_UP 150
+both w4-shelf-swapped
+adb shell input keyevent KEYCODE_BACK; sleep 1
+with KEYCODE_DPAD_DOWN 150; sleep 3
 adb shell settings delete global overlay_display_devices; sleep 4
 adb exec-out screencap -p > shots/u5-one-again.png
 [ -z "$(adb shell ls $S | grep 'tester.Gamate.left')" ]

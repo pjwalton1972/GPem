@@ -28,6 +28,19 @@ class Folders(private val context: Context) {
     /** Where a game was left, to carry on from. */
     fun left(card: String) = File(states, "$card.left.state")
 
+    /** How a game looked when it was last left, which stays when it's been carried on with. */
+    fun lastLook(name: String) = File(states, "$name.last.png")
+    fun lastLook(g: Game) = lastLook(nameOf(g.machine, g.base))
+    /** What a game's states are called. */
+    fun nameOf(m: Machine, base: String) = if (m.cartridges) "$base.${m.name}" else if (m === Machine.GP2X) "$base.gp2x" else base
+    fun keepLook(name: String) {
+        runCatching {
+            val p = Native.picture()
+            val b = Bitmap.createBitmap(p, 2, p[0], p[0], p[1], Bitmap.Config.ARGB_8888)
+            lastLook(name).outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
     /** The picture that goes with a state. */
     fun pictureOf(state: File) = File(state.path.removeSuffix(".state") + ".png")
     private val pictures = HashMap<String, Picture>()

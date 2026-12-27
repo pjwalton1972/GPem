@@ -19,8 +19,8 @@ import android.widget.TextView
 class Slot(val picture: Picture?, val text: String)
 
 /**
- * The screen that the game isn't on, where there are two: about the game, its save slots, and the
- * things there are to do; or the touch controls. Nothing here is only here: it's all in the menu too.
+ * The screen that the game isn't on, where there are two: the consoles and their games; about the game that's on, its
+ * save slots, and the things there are to do; or the touch controls. Nothing here is only here: it's all in the menu too.
  */
 @SuppressLint("ViewConstructor", "ClickableViewAccessibility")
 class SidePanel(context: Context, private val does: Does, controls: View) : LinearLayout(context) {
@@ -32,9 +32,8 @@ class SidePanel(context: Context, private val does: Does, controls: View) : Line
         fun fast()
         fun menu()
         fun open()
-        fun console()
         fun swap()
-        fun tab(controls: Boolean)
+        fun tab(n: Int)
     }
 
     private val dp = resources.displayMetrics.density
@@ -55,7 +54,7 @@ class SidePanel(context: Context, private val does: Does, controls: View) : Line
         for (v in views) addView(v, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(px(4), px(4), px(4), px(4)) })
     }
 
-    private val tabs = listOf(button("Game") { does.tab(false) }, button("Touch controls") { does.tab(true) })
+    private val tabs = listOf(button("Consoles") { does.tab(CONSOLES) }, button("Game") { does.tab(GAME) }, button("Touch controls") { does.tab(TOUCH) })
     private val title = label(22f, AMBER)
     private val about = label(14f, SOFT)
     private val speed = label(12f, SOFT)
@@ -85,29 +84,36 @@ class SidePanel(context: Context, private val does: Does, controls: View) : Line
     private val fast = button("Fast forward") { does.fast() }
     private val game = ScrollView(context)
     private val touch = FrameLayout(context)
+    private val shelf = FrameLayout(context)
 
     init {
         orientation = VERTICAL
         setBackgroundColor(0xFF101828.toInt())
-        setPadding(px(10), px(8), px(10), px(8))
-        addView(row(*tabs.toTypedArray()))
-        val all = LinearLayout(context).apply { orientation = VERTICAL }
+        addView(row(*tabs.toTypedArray()).apply { setPadding(px(6), px(4), px(6), 0) })
+        val all = LinearLayout(context).apply { orientation = VERTICAL; setPadding(px(10), 0, px(10), px(8)) }
         fun put(v: View, side: Int = 6, top: Int = 0) = all.addView(v, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { setMargins(px(side), px(top), px(side), 0) })
         put(title, 8, 8)
         put(about, 8)
         put(speed, 8, 2)
         put(row(*cells.toTypedArray()), 0, 8)
         put(row(save, load, rewind, fast), 0)
-        put(row(button("Menu") { does.menu() }, button("Open game") { does.open() }, button("Console") { does.console() }, button("Swap") { does.swap() }), 0)
-        put(label(13f, SOFT).apply { text = "Hold Select and press:  R1 save   L1 load   \u25C0 \u25B6 slot   R2 fast   L2 rewind   Start menu" }, 8, 10)
+        put(row(button("Menu") { does.menu() }, button("Open game") { does.open() }, button("Swap") { does.swap() }), 0)
+        put(label(13f, SOFT).apply { text = "Hold Select and press:  R1 save   L1 load   \u25C0 \u25B6 slot   R2 fast   L2 rewind   Start menu   \u25B2 consoles   \u25BC swap screens" }, 8, 10)
         game.addView(all)
         game.isFocusable = false
         val content = FrameLayout(context)
         content.addView(game, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         content.addView(touch, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        content.addView(shelf, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         addView(content, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         hold(controls)
-        show(false)
+        show(GAME)
+    }
+
+    /** Takes the shelf, which is over the game when there's one screen. */
+    fun holdShelf(v: View) {
+        (v.parent as? android.view.ViewGroup)?.removeView(v)
+        shelf.addView(v, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
     }
 
     /** Takes the touch controls, which are over the game when there's one screen. */
@@ -116,10 +122,9 @@ class SidePanel(context: Context, private val does: Does, controls: View) : Line
         touch.addView(controls, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
     }
 
-    fun show(controls: Boolean) {
-        game.visibility = if (controls) GONE else VISIBLE
-        touch.visibility = if (controls) VISIBLE else GONE
-        tabs.forEachIndexed { i, t -> t.background = box(if ((i == 1) == controls) BRIGHT else PLAIN) }
+    fun show(tab: Int) {
+        for ((i, v) in listOf(shelf, game, touch).withIndex()) v.visibility = if (i == tab) VISIBLE else GONE
+        tabs.forEachIndexed { i, t -> t.background = box(if (i == tab) BRIGHT else PLAIN) }
     }
 
     /** Slots: none if there's nothing to save. */
@@ -140,10 +145,13 @@ class SidePanel(context: Context, private val does: Does, controls: View) : Line
         fast.background = box(if (isFast) BRIGHT else PLAIN)
     }
 
-    private companion object {
-        const val AMBER = 0xFFFFB43AL
-        const val SOFT = 0xFFAEB9D0L
-        const val PLAIN = 0xFF1E2A44L
-        const val BRIGHT = 0xFF2F4A86L
+    companion object {
+        const val CONSOLES = 0
+        const val GAME = 1
+        const val TOUCH = 2
+        private const val AMBER = 0xFFFFB43AL
+        private const val SOFT = 0xFFAEB9D0L
+        private const val PLAIN = 0xFF1E2A44L
+        private const val BRIGHT = 0xFF2F4A86L
     }
 }

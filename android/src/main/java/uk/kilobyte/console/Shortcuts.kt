@@ -10,8 +10,8 @@ import android.os.Handler
  * when it's been held a while, or when it's with a button that isn't a shortcut.
  */
 class Shortcuts(private val handler: Handler, private val select: (Boolean) -> Unit, private val act: (Act, Boolean) -> Unit) {
-    enum class Act { MENU, SAVE, LOAD, SLOT_DOWN, SLOT_UP, FAST, REWIND }
-    enum class With(val act: Act) { START(Act.MENU), R1(Act.SAVE), L1(Act.LOAD), LEFT(Act.SLOT_DOWN), RIGHT(Act.SLOT_UP), R2(Act.FAST), L2(Act.REWIND) }
+    enum class Act { MENU, SAVE, LOAD, SLOT_DOWN, SLOT_UP, FAST, REWIND, SHELF, SWAP }
+    enum class With(val act: Act) { START(Act.MENU), R1(Act.SAVE), L1(Act.LOAD), LEFT(Act.SLOT_DOWN), RIGHT(Act.SLOT_UP), R2(Act.FAST), L2(Act.REWIND), UP(Act.SHELF), DOWN(Act.SWAP) }
 
     private var held = false // Select
     private var sent = false // to the game
