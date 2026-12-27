@@ -289,7 +289,7 @@ cat > /tmp/pads.py <<'PY'
 import json, sys, time
 def out(**k): print(json.dumps(k), flush=True)
 shape = [5, 1, 9, 5, 0xA1, 1, 5, 9, 0x19, 1, 0x29, 16, 0x15, 0, 0x25, 1, 0x75, 1, 0x95, 16, 0x81, 2, 5, 1, 9, 0x30, 9, 0x31, 0x15, 0x81, 0x25, 0x7F, 0x75, 8, 0x95, 2, 0x81, 2, 0xC0]
-def plug(n): out(id=n, command="register", name="Pretend pad %d" % n, vid=0x1209, pid=n, descriptor=shape); time.sleep(4)
+def plug(n): out(id=n, command="register", name="Pretend pad %d" % n, vid=0x1209, pid=n, bus="usb", descriptor=shape); time.sleep(4)
 def press(n, *buttons): v = sum(1 << b - 1 for b in buttons); out(id=n, command="report", report=[v & 255, v >> 8, 0, 0]); time.sleep(.3)
 def tap(n, *b): press(n, *b); press(n)
 A = 1
