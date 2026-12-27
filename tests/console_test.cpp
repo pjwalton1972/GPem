@@ -54,7 +54,7 @@ int main(int argc, char** argv) {
     const auto box = [&](int i) { return c->frame()[static_cast<size_t>((mini ? 12 : 16) * c->width() + i * (mini ? 8 : gamate ? 16 : 20) + 4)]; };
     const u32 black = mini ? 0x161E1A : lynx ? 0xFFFFFF : swan || (pocket && t->name[14]) ? 0 : pocket ? 0x111111 : gamate ? 0x12424C : 0x121212;
     for (int i = 0; i < 7; i++) check(box(i) == black, ("check " + std::to_string(i)).c_str());
-    check(box(7) != black, "no button");
+    check(box(7) != black && !c->rumble(), "no button");
     // Four shades along the bottom
     std::map<u32, int> shades;
     for (int x = 0; x < std::min(160, c->width()); x++) shades[c->frame()[static_cast<size_t>((mini ? 60 : lynx ? 97 : 142) * c->width() + x)]]++;
