@@ -24,7 +24,7 @@ int main(int argc, char** argv) {
     const ConsoleType* const t = consoleFor(argv[1], d);
     if (!t) { std::printf("not a cartridge\n"); return 1; }
     std::unique_ptr<Console> c = t->make(d);
-    const int frames = argc > 2 ? std::atoi(argv[2]) : 120;
+    const int frames = argc > 2 ? std::atoi(argv[2]) : std::strcmp(t->name, "Game.com") ? 120 : 400; // its BIOS takes its time
     std::map<int, u32> press;
     static const std::map<std::string, u32> names = {{"LEFT", Console::LEFT}, {"RIGHT", Console::RIGHT}, {"UP", Console::UP}, {"DOWN", Console::DOWN}, {"A", Console::A}, {"B", Console::B}, {"START", Console::START}, {"SELECT", Console::SELECT}, {"L", Console::L}, {"R", Console::R}, {"X", Console::X}, {"Y", Console::Y}};
     for (int i = 4; i < argc; i++) if (const char* colon = std::strchr(argv[i], ':')) if (auto n = names.find(colon + 1); n != names.end()) press[std::atoi(argv[i])] = n->second;
@@ -50,9 +50,9 @@ int main(int argc, char** argv) {
     check(consoleFor("x.bin", d) == t, "known by what's in it");
     c->setButtons(0);
     for (int i = 0; i < frames; i++) { c->audio().clear(); c->runFrame(); }
-    const bool gamate = std::strcmp(t->name, "Watara Supervision") != 0, duck = !std::strcmp(t->name, "Mega Duck"), lynx = !std::strcmp(t->name, "Atari Lynx"), swan = !std::strncmp(t->name, "WonderSwan", 10), pocket = !std::strncmp(t->name, "Neo Geo Pocket", 14), mini = !std::strcmp(t->name, "Pokemon Mini"); // the Duck's is set out as the Gamate's is
-    const auto box = [&](int i) { return c->frame()[static_cast<size_t>((mini ? 12 : 16) * c->width() + i * (mini ? 8 : gamate ? 16 : 20) + 4)]; };
-    const u32 black = mini ? 0x161E1A : lynx ? 0xFFFFFF : swan || (pocket && t->name[14]) ? 0 : pocket ? 0x111111 : gamate ? 0x12424C : 0x121212;
+    const bool gamate = std::strcmp(t->name, "Watara Supervision") != 0, duck = !std::strcmp(t->name, "Mega Duck"), lynx = !std::strcmp(t->name, "Atari Lynx"), swan = !std::strncmp(t->name, "WonderSwan", 10), pocket = !std::strncmp(t->name, "Neo Geo Pocket", 14), mini = !std::strcmp(t->name, "Pokemon Mini"), com = !std::strcmp(t->name, "Game.com"); // the Duck's is set out as the Gamate's is
+    const auto box = [&](int i, const Console* x = nullptr) { return (x ? x : c.get())->frame()[static_cast<size_t>((mini ? 12 : 16) * c->width() + i * (mini ? 8 : gamate ? 16 : 20) + 4)]; };
+    const u32 black = com ? 0x1B2A20 : mini ? 0x161E1A : lynx ? 0xFFFFFF : swan || (pocket && t->name[14]) ? 0 : pocket ? 0x111111 : gamate ? 0x12424C : 0x121212;
     for (int i = 0; i < 7; i++) check(box(i) == black, ("check " + std::to_string(i)).c_str());
     check(box(7) != black && !c->rumble(), "no button");
     // Four shades along the bottom
@@ -70,8 +70,8 @@ int main(int argc, char** argv) {
         for (size_t s = 0; s < 2; s++) peak[s] = std::max(peak[s], std::abs(a[i + s]));
     }
     std::printf("%s: %d Hz, peaks %d %d\n", t->name, rises, peak[0], peak[1]);
-    check(std::abs(rises - (gamate && !duck && !lynx && !swan && !pocket && !mini ? 877 : 880)) <= 3, "the note");
-    check(mini ? peak[0] > 7000 && peak[1] == peak[0] : gamate ? peak[0] > (pocket ? 2400 : 3000) && peak[1] == 0 : std::abs(peak[1] - peak[0] * 2) < 60 && peak[1] > 1000, "how loud, and on which side");
+    check(std::abs(rises - (gamate && !duck && !lynx && !swan && !pocket && !mini && !com ? 877 : 880)) <= 3, "the note");
+    check(mini || com ? peak[0] > (com ? 3000 : 7000) && peak[1] == peak[0] : gamate ? peak[0] > (pocket ? 2400 : 3000) && peak[1] == 0 : std::abs(peak[1] - peak[0] * 2) < 60 && peak[1] > 1000, "how loud, and on which side");
     // States
     const std::vector<u8> s = c->saveState();
     std::unique_ptr<Console> again = t->make(d);
@@ -81,15 +81,27 @@ int main(int argc, char** argv) {
     for (Console* x : {c.get(), again.get()}) { x->setButtons(Console::A); for (int i = 0; i < 30; i++) x->runFrame(); }
     check(box(7) == black && c->rumble() == mini, "the A button");
     check(again->saveState() == c->saveState() && again->audio() == c->audio() && again->frame() == c->frame(), "carries on the same");
+    check(c->touched() == com, "a touchscreen");
+    if (com) {
+        std::unique_ptr<Console> to = t->make(d);
+        for (int i = 0; i < frames; i++) to->runFrame();
+        check(box(7, to.get()) != black, "nothing touched");
+        to->setTouch(5, 5);
+        for (int i = 0; i < 30; i++) to->runFrame();
+        check(box(7, to.get()) == black, "touched");
+        to->setTouch(199, 159);
+        for (int i = 0; i < 30; i++) to->runFrame();
+        check(box(7, to.get()) != black, "somewhere else");
+    }
     // What's kept with the power off
-    if (swan || pocket || mini) {
+    if (swan || pocket || mini || com) {
         const std::vector<u8> kept = c->memory();
-        const size_t at = pocket ? 16 : 0; // after what says where it goes
+        const size_t at = pocket ? 16 : com ? 0x1800 : 0; // after what says where it goes
         std::unique_ptr<Console> next = t->make(d);
         next->setMemory(kept);
         for (int i = 0; i < frames; i++) next->runFrame();
         const std::vector<u8> then = next->memory();
-        check(kept.size() >= 128 && then.size() == kept.size() && u16(then[at] | then[at + 1] << 8) == u16(mini ? 0xFF01 : (kept[at] | kept[at + 1] << 8) + 1), "kept for the next time");
+        check(kept.size() >= 128 && then.size() == kept.size() && u16(then[at] | then[at + 1] << 8) == u16(mini ? 0xFF01 : (kept[at] | kept[at + 1] << 8) + (com ? 256 : 1)), "kept for the next time");
         next->setMemory({}); next->setMemory(std::vector<u8>(7)); next->setMemory(std::vector<u8>(1 << 20));
         if (swan) {
             // The same on its end: all turned round

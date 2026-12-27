@@ -15,9 +15,9 @@ object Native {
     external fun removeCard()
     /** Whether the card has one of GamePark's own games on it, and there's no GamePark firmware to run it with. */
     external fun needsFirmware(): Boolean
-    /** The consoles that take cartridges: each one's name, its files' extensions with a space after each, who made it, about its BIOS, and what it calls its buttons, with tabs between. */
+    /** The consoles that take cartridges: each one's name, its files' extensions with a space after each, who made it, about its BIOS, what it calls its buttons, about its maker's own BIOS, and 1 if it's something with nothing in it, with tabs between. */
     external fun consoles(): Array<String>
-    /** Puts in a cartridge and switches on. Likely is the console chosen, for files that nothing else tells of. Returns the console's name; or nothing, and changes nothing, if it's for none of them. */
+    /** Puts in a cartridge and switches on. Likely is the console chosen, for files that nothing else tells of. Returns the console's name; or nothing, and changes nothing, if it's for none of them. With no path, it's the likely one by itself. */
     external fun startCart(path: String, name: String, likely: String, saves: String): String
     /** What it calls its buttons with this in it: as "L Option 1,START Pause". */
     external fun names(): String
@@ -25,6 +25,11 @@ object Native {
     external fun rumble(): Int
     /** Takes out whatever's in, and leaves the screen dark. */
     external fun blank()
+    /** A maker's own BIOS, or a part of one, which games started from then on use. Returns the console it's for, or nothing. */
+    external fun giveBios(path: String): String
+    /** Whether all of it's there. */
+    external fun hasBios(console: String): Boolean
+    external fun preferBios(console: String, theirs: Boolean)
     external fun isCart(path: String, name: String): Boolean
     /** The screen's width and height, and the buttons there are (see Gp). */
     external fun shape(): IntArray
@@ -54,9 +59,9 @@ object Native {
     external fun setSurface(surface: Surface?)
     external fun setScale(k: Int)
     external fun setButtons(buttons: Int)
-    /** The GP2X's touchscreen, in its pixels; x is -1 when nothing's touching it. */
+    /** The console's touchscreen, in its pixels; x is -1 when nothing's touching it. */
     external fun setTouch(x: Int, y: Int)
-    /** Whether the program running reads the touchscreen. */
+    /** Whether there's one, or whether the GP2X program running reads it. */
     external fun usesTouch(): Boolean
     external fun setFast(on: Boolean)
     /** Runs back through the last while of play, for as long as it's on. */

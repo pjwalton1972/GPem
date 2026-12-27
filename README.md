@@ -8,6 +8,7 @@ An emulator for lots of consoles, for Android, Windows, macOS and Linux, startin
 | Bit Corporation Gamate | 1990 | `.gam`, `.bin` |
 | Watara Supervision | 1992 | `.sv`, `.bin` |
 | Mega Duck, or Cougar Boy | 1993 | `.duck`, `.md1`, `.md2`, `.bin` |
+| Tiger Game.com | 1997 | `.tgc`, `.bin` |
 | SNK Neo Geo Pocket | 1998 | `.ngp` |
 | Bandai WonderSwan | 1999 | `.ws` |
 | SNK Neo Geo Pocket Color | 1999 | `.ngc`, `.ngpc` |
@@ -17,7 +18,8 @@ An emulator for lots of consoles, for Android, Windows, macOS and Linux, startin
 | GamePark Holdings GP2X | 2005 | `.gpe` |
 
 All of them can be in zips. A `.bin` is recognised by what's in it. None needs a start-up ROM from the console: those here are our own, but for the Pokémon Mini's,
-which is Team Pokemé's free one.
+which is Team Pokemé's free one, and the Game.com's, which is COMplete's. The Game.com can use Tiger's own too, if you have it: `.bin` files of 4 KB and 256 KB,
+zipped or not. Open each once (on Android; not on computers yet), and they're kept in the `bios` folder.
 No games are included, nor any firmware or ROMs of the makers'.
 
 This began as GPem, a GP32 and GP2X emulator, and that's still what those two parts are called.
@@ -146,6 +148,11 @@ English, and the time is your device's. What games save is kept in the way that 
 The Pokémon Mini's pictures are the same, dot for dot, as PokeMini's on a thousand made-up ones, its processor gives the same answers as PokeMini's but for a few rare
 cases, mostly sums in decimal, where it follows minimon, and homebrew plays the same in both. The games that Nintendo sold haven't been tried. C is R, shaking it is L, and its power button is Start. Your device vibrates when it does.
 The LCD takes four of its pictures to change, which gives the greys that games flicker to get. The infra-red link isn't there, nor PokeMini's own colour files.
+The Game.com's processor gives the same answers as MAME's on six million random instructions, but for the overflow flag and a few forms where MAME's authors say that they
+were guessing, or have since been shown to be wrong; and how fast its timers and sound go is from what COMplete's authors measured in films of real ones. It's been tried with both BIOSes, our own
+test cartridge and COMplete's two demonstrations. The games that Tiger sold haven't been tried. Tiger's own BIOS turns away homebrew that doesn't have the marks it looks for: for that, choose the
+built-in one, in the menu. Touch the picture for its touchscreen. C is X, D is Y, Sound is L, Pause is Start and Menu is Select. With no cartridge in, it's got a menu of its own. It turns itself off
+when it's left alone, and any button turns it on again. Its link cable and modem aren't there, nor its second slot, and its clock starts from nothing each time.
 The Lynx's sprites are the same, dot for dot, as Handy's on tens of thousands of made-up ones. Games that are played with it on its side are turned upright.
 Its link cable isn't there, nor saving to a cartridge's memory (which only homebrew has). Its option buttons are L and R, and Pause is Start.
 The Mega Duck's processor, timing and sound pass all of Blargg's tests for the Game Boy, which it nearly is. The Supervision's link cable isn't there.
@@ -157,6 +164,8 @@ The Neo Geo Pocket follows MAME, Mednafen as libretro keeps it (which was NeoPop
 Daniel Hepper's, and Num Kadoma's Misaki Gothic for the kana.
 The Pokémon Mini follows the documents that Team Pokemé and others worked out, JustBurn's PokeMini, and Bryon Vandiver's minimon (ISC licence), whose table of the processor's
 times it uses. Its start-up ROM is FreeBIOS, which Team Pokemé put in the public domain.
+The Game.com follows Sharp's manual, Wilbert Pol and Robbbert's work for MAME (BSD-3-Clause), and what jonknibbs' COMplete and Jamie Blanks' MiSTer core have since found out.
+Its BIOS is COMplete's open one, by jonknibbs (MIT licence), with a voice made by Carnegie Mellon University's Flite: see `notices/licences/gamecom_bios.txt`.
 The Lynx follows Epyx and Atari's own documents, as Keith Wilkins' Handy (zlib licence) and MAME worked them out in practice.
 What's known of the Supervision and Gamate comes from Kevin Horton, Peter Trauner, Groepaz and MAME's drivers for them;
 and of the Mega Duck, from GBDK-2020's authors and MAME.

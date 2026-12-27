@@ -102,10 +102,11 @@ struct Engine {
     std::atomic<int> scale{1};
 
     std::atomic<u32> buttons{0};
-    std::atomic<int> touch{-1}, tap{-1};      // on the GP2X's screen, x | y << 16; and where a new one began
+    std::atomic<int> touch{-1}, tap{-1};      // on the console's screen, x | y << 16; and where a new one began
     std::atomic<bool> touchable{false};
     std::atomic<int> holdFrames{0};
-    bool canRewind = false;                   // the loop's own
+    bool canRewind = false;                   // the loop's own; as are these
+    int tapped = -1, tapFor = 0;
     std::atomic<bool> fast{false}, rewinding{false}, audioLost{false};
     std::atomic<float> frameMs{0}, fps{0};
     Ring ring;
@@ -223,6 +224,10 @@ struct Engine {
                     cart->audio().assign(Console::AUDIO_RATE / 60 * 2, 0); // no sound, but it keeps the time
                 }
                 else if (cart) {
+                    if (const int began = tap.exchange(-1); began >= 0) { tapped = began; tapFor = 6; } // a game might look only so often
+                    const int at = touch >= 0 ? touch.load() : tapFor > 0 ? tapped : -1;
+                    if (tapFor > 0) tapFor--;
+                    cart->setTouch(at < 0 ? -1 : at & 0xFFFF, at < 0 ? -1 : at >> 16);
                     cart->setButtons(b);
                     cart->runFrame();
                     if (past.due()) past.add(cart->saveState());
@@ -240,7 +245,7 @@ struct Engine {
                 if (!quick || ring.queued() < 2000) ring.push(a.data(), u32(a.size() / 2));
                 a.clear();
                 (x2 ? x2->trace : gp->trace).clear();
-                touchable = x2 && x2->usesTouch();
+                touchable = cart ? cart->touched() : x2 && x2->usesTouch();
                 shown = picture();
             }
             spent += std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
@@ -410,29 +415,49 @@ std::string folderFor(const Places& places, const std::string& missing) { // mad
 }
 }
 
-// The consoles that take cartridges, each a name, then its files' extensions, then who made it, then about its BIOS, then what it calls its buttons, with tabs between
+// The consoles that take cartridges, each a name, then its files' extensions, then who made it, then about its BIOS, then what it calls its buttons, then about the maker's own BIOS, then 1 if there's something to do with nothing in it, with tabs between
 JNI(jobjectArray, consoles)(JNIEnv* env, jobject) {
     const auto& all = consoleTypes();
     jobjectArray a = env->NewObjectArray(static_cast<jsize>(all.size()), env->FindClass("java/lang/String"), nullptr);
-    for (size_t i = 0; i < all.size(); i++) env->SetObjectArrayElement(a, static_cast<jsize>(i), env->NewStringUTF((std::string(all[i].name) + "\t" + all[i].extensions + "\t" + all[i].about + "\t" + all[i].bios + "\t" + all[i].buttons).c_str()));
+    for (size_t i = 0; i < all.size(); i++) env->SetObjectArrayElement(a, static_cast<jsize>(i), env->NewStringUTF((std::string(all[i].name) + "\t" + all[i].extensions + "\t" + all[i].about + "\t" + all[i].bios + "\t" + all[i].buttons + "\t" + all[i].more + "\t" + (all[i].alone ? "1" : "")).c_str()));
     return a;
 }
 
-// Puts in a cartridge and switches on. What it keeps goes in a folder for its console, in saves. Name is the file's own; likely, the console chosen. Returns the console's name; or nothing, and changes nothing, if it's for none.
+// Puts in a cartridge and switches on. What it keeps goes in a folder for its console, in saves. Name is the file's own; likely, the console chosen. Returns the console's name; or nothing, and changes nothing, if it's for none. With no path, it's the console by itself.
 JNI(jstring, startCart)(JNIEnv* env, jobject, jstring path, jstring name, jstring likely, jstring saves) {
     Engine& e = engine();
-    std::vector<u8> d = slurp(text(env, path));
-    const ConsoleType* const t = consoleFor(text(env, name), d, text(env, likely));
+    const std::string from = text(env, path), chosen = text(env, likely);
+    std::vector<u8> d = from.empty() ? std::vector<u8>() : slurp(from);
+    const ConsoleType* t = consoleFor(text(env, name), d, chosen);
+    if (from.empty()) for (const ConsoleType& c : consoleTypes()) if (c.name == chosen && c.alone) t = &c;
     const std::filesystem::path file = std::filesystem::path(text(env, name)).filename();
     if (!t) return env->NewStringUTF("");
     std::unique_ptr<Console> c = t->make(std::move(d));
     e.save(); // the last one's, which might be this one's too
-    const std::string at = (std::filesystem::path(text(env, saves)) / t->name / file.stem()).string() + ".sav";
+    const std::string at = (std::filesystem::path(text(env, saves)) / t->name / (from.empty() ? t->name : file.stem())).string() + ".sav";
     if (const std::vector<u8> had = slurp(at); !had.empty()) c->setMemory(had);
     Engine::Picture p;
     { std::lock_guard<std::mutex> l(e.machine); e.cartType = t; e.keepAt = at; e.kept = c->memory(); e.cart = std::move(c); e.dark = false; e.past.clear(); e.x2.reset(); p = e.picture(); }
     e.present(p);
     return env->NewStringUTF(t->name);
+}
+
+// A maker's own BIOS, or a part of one. Returns the console that it's for; or nothing, if it isn't one
+JNI(jstring, giveBios)(JNIEnv* env, jobject, jstring path) {
+    Engine& e = engine();
+    const std::vector<u8> d = slurp(text(env, path));
+    std::lock_guard<std::mutex> l(e.machine);
+    return env->NewStringUTF(giveBios(d));
+}
+JNI(jboolean, hasBios)(JNIEnv* env, jobject, jstring console) {
+    Engine& e = engine();
+    std::lock_guard<std::mutex> l(e.machine);
+    return hasBios(text(env, console));
+}
+JNI(void, preferBios)(JNIEnv* env, jobject, jstring console, jboolean theirs) {
+    Engine& e = engine();
+    std::lock_guard<std::mutex> l(e.machine);
+    preferBios(text(env, console), theirs);
 }
 
 JNI(jboolean, isCart)(JNIEnv* env, jobject, jstring path, jstring name) { return consoleFor(text(env, name), slurp(text(env, path))) != nullptr; }

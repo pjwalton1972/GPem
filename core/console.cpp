@@ -3,6 +3,7 @@
 #include "console.h"
 #include "consoles/dmg.h"
 #include "consoles/gamate.h"
+#include "consoles/gamecom.h"
 #include "consoles/lynx.h"
 #include "consoles/neogeopocket.h"
 #include "consoles/pokemonmini.h"
@@ -10,6 +11,7 @@
 #include "consoles/wonderswan.h"
 #include "state.h"
 #include <cctype>
+#include <map>
 
 namespace gpem {
 
@@ -20,6 +22,8 @@ const std::vector<ConsoleType>& consoleTypes() {
         {"Gamate", "Bit Corporation, 1990", "Built in: Kilobyte Console has its own", "", ".gam ", Gamate::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Gamate>(std::move(d)); }},
         {"Watara Supervision", "Watara, 1992", "None: this console never had one", "", ".sv ", Supervision::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Supervision>(std::move(d)); }},
         {"Mega Duck", "Creatronic, 1993", "None: this console never had one", "", ".duck .md1 .md2 ", Dmg::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Dmg>(std::move(d), true); }},
+        {GameCom::NAME, "Tiger, 1997", "Built in: COMplete's open BIOS", "X C,Y D,START Pause,SELECT Menu,L Sound", ".tgc ", GameCom::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<GameCom>(std::move(d)); },
+            "Tiger's own can be used too, if you have it: two .bin files, of 4 KB and 256 KB. Choose each with Open game", true},
         {"Neo Geo Pocket", "SNK, 1998", "Built in: Kilobyte Console has its own", "START Option", ".ngp ", NeoGeoPocket::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<NeoGeoPocket>(std::move(d), false); }},
         {"WonderSwan", "Bandai, 1999", "None needed: games start without it", FLAT, ".ws ", WonderSwan::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<WonderSwan>(std::move(d), false); }},
         {"Neo Geo Pocket Color", "SNK, 1999", "Built in: Kilobyte Console has its own", "START Option", ".ngc .ngpc ", NeoGeoPocket::mineColour, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<NeoGeoPocket>(std::move(d), true); }},
@@ -28,6 +32,34 @@ const std::vector<ConsoleType>& consoleTypes() {
     };
     return all;
 }
+
+namespace {
+struct Part { const char* console; size_t size; u32 crc; };
+constexpr Part PARTS[] = {{GameCom::NAME, 0x1000, 0xA0CEC361}, {GameCom::NAME, 0x40000, 0xE235A589}}; // in the order that they go
+struct Given { std::map<size_t, std::vector<u8>> parts; std::vector<u8> all; bool wanted = true; };
+std::map<std::string, Given>& given() { static std::map<std::string, Given> g; return g; }
+u32 crc32(const std::vector<u8>& d) {
+    u32 c = ~0u;
+    for (u8 b : d) { c ^= b; for (int i = 0; i < 8; i++) c = c >> 1 ^ (c & 1 ? 0xEDB88320u : 0); }
+    return ~c;
+}
+}
+const char* giveBios(const std::vector<u8>& d) {
+    for (size_t i = 0; i < std::size(PARTS); i++) {
+        if (d.size() != PARTS[i].size || crc32(d) != PARTS[i].crc) continue;
+        Given& g = given()[PARTS[i].console];
+        if (!g.all.empty()) return PARTS[i].console; // it's here, and may be in use
+        g.parts[i] = d;
+        size_t wants = 0;
+        for (const Part& p : PARTS) wants += p.console == PARTS[i].console;
+        if (g.parts.size() == wants) for (const auto& [n, p] : g.parts) g.all.insert(g.all.end(), p.begin(), p.end());
+        return PARTS[i].console;
+    }
+    return "";
+}
+bool hasBios(const std::string& console) { return !given()[console].all.empty(); }
+const std::vector<u8>* givenBios(const std::string& console) { const Given& g = given()[console]; return g.wanted && !g.all.empty() ? &g.all : nullptr; }
+void preferBios(const std::string& console, bool theirs) { given()[console].wanted = theirs; }
 
 static std::string extension(const std::string& name) {
     const size_t dot = name.rfind('.');

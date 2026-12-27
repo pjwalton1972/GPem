@@ -4,6 +4,7 @@
 // and put it in the list in console.cpp.
 #pragma once
 #include "arm9.h"
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <string>
@@ -36,6 +37,10 @@ public:
     virtual bool shakes() const { return false; }
     virtual bool rumble() const { return false; }
 
+    // If its screen can be touched; and where it is now, in its dots, or -1
+    virtual bool touched() const { return false; }
+    void setTouch(int x, int y) { const bool on = x >= 0 && y >= 0; touchX_ = on ? std::min(x, width_ - 1) : -1; touchY_ = on ? std::min(y, height_ - 1) : -1; }
+
     // What it calls its buttons with this in it, where that isn't what's above: "L Option 1,START Pause". Empty: as its type has them.
     virtual std::string names() const { return ""; }
 
@@ -57,6 +62,7 @@ protected:
     std::vector<int16_t> audio_;
     std::vector<u8> rom_;
     u32 buttons_ = 0;
+    int touchX_ = -1, touchY_ = -1;
 
 private:
     u64 id_;
@@ -99,11 +105,19 @@ struct ConsoleType {
     const char* extensions; // of its files, each with a space after: ".gam "
     bool (*mine)(const std::vector<u8>& d); // for files that could be anything's, such as .bin
     std::unique_ptr<Console> (*make)(std::vector<u8> d);
+    const char* more = "";  // about the maker's own BIOS, if it can be given; for people to read
+    bool alone = false;     // there's something to do with no cartridge in: make({})
 };
 const std::vector<ConsoleType>& consoleTypes();
 // Which console a file is for, by its name, or if need be by what's in it. Null if none here.
 // Likely is the name of the one that was chosen, if one was: it gets those that nothing else can place.
 const ConsoleType* consoleFor(const std::string& name, const std::vector<u8>& d, const std::string& likely = "");
 const ConsoleType* consoleFor(const std::string& name); // by its name alone: those that no other machine uses
+
+// The makers' own BIOSes, which aren't ours to give: people can add theirs, and consoles made from then on use it
+const char* giveBios(const std::vector<u8>& d);              // the console it's for, or empty if it's for none, or damaged
+const std::vector<u8>* givenBios(const std::string& console); // all of it, in order; or null, if any's missing or it's not to be used
+bool hasBios(const std::string& console);
+void preferBios(const std::string& console, bool theirs);
 
 } // namespace gpem

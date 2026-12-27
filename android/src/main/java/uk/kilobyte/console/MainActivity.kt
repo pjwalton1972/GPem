@@ -284,6 +284,8 @@ class MainActivity : Activity() {
         folders.make()
         Native.loadEeprom(folders.eeprom.path)
         haveOriginal = folders.firmware.exists() && Native.loadFirmware(folders.firmware.path)
+        folders.bioses.listFiles()?.forEach { if (it.length() in 1..4L * 1024 * 1024) Native.giveBios(it.path) }
+        for (m in Machine.all) if (m.more.isNotEmpty()) Native.preferBios(m.name, prefs.getBoolean("theirs ${m.name}", true))
         val was = Machine.named(prefs.getString("console", null))
         val old = prefs.getString("card", null)?.let { File(it) } // from before each console had its own
         when {
@@ -364,7 +366,7 @@ class MainActivity : Activity() {
         showPanel("Console", if (system == null) "Which one? You can change at any time, in the menu" else "", rows, maxOf(0, Machine.all.indexOf(system)))
     }
 
-    /** Switches to a console with no game in it: the GP32's firmware and the GP2X have a menu of their own, and the others are dark. */
+    /** Switches to a console with no game in it: some have a menu of their own, and the others are dark. */
     private fun withNothing(s: Machine, then: () -> Unit) {
         if (s === Machine.GP2X) { insertGp2x(gp2xMenu(), then = then); return }
         keepPlace()
@@ -372,10 +374,10 @@ class MainActivity : Activity() {
         card = ""
         if (s === Machine.GP32) { Native.removeCard(); restart() }
         else {
-            Native.blank()
+            if (!s.alone) Native.blank()
             gp2x = null
             cart = null
-            switchedOn = false
+            switchedOn = s.alone && Native.startCart("", "", s.name, folders.saves.path).isNotEmpty()
             now(s)
             reshape()
         }
@@ -386,9 +388,13 @@ class MainActivity : Activity() {
     /** The last game, if it isn't what's in now. */
     private fun toResume() = system?.let { lastIn(it) }?.takeIf { card.isEmpty() || gp2x?.kind == Kind.MENU }
 
+    private var dotsWide = 320
+    private var dotsHigh = 240
     /** Fits the picture and the touch controls to the console that's on. */
     private fun reshape() {
         val (w, h, buttons) = Native.shape()
+        dotsWide = w
+        dotsHigh = h
         screen.dots(w, h)
         screen.fit = runCatching { Fit.valueOf(prefs.getString(own("fit"), prefs.getString("fit", ""))!!) }.getOrDefault(Fit.SHARP)
         controls.has = buttons
@@ -404,10 +410,14 @@ class MainActivity : Activity() {
         updateRunning()
         thread {
             placeKept()
-            val got = runCatching { Native.startCart((if (item.entry != null) folders.extract(item.file, item.entry) else item.file).path, item.name, system?.name ?: "", folders.saves.path) }.getOrDefault("")
+            val file = runCatching { if (item.entry != null) folders.extract(item.file, item.entry) else item.file }.getOrNull()
+            val bios = if (file != null && item.kind == Kind.MAYBE) Native.giveBios(file.path) else ""
+            val got = if (file == null || bios.isNotEmpty()) "" else runCatching { Native.startCart(file.path, item.name, system?.name ?: "", folders.saves.path) }.getOrDefault("")
+            if (bios.isNotEmpty()) runCatching { folders.bioses.mkdirs(); val to = File(folders.bioses, "$bios ${file!!.length() / 1024} KB.bin"); if (file.canonicalPath != to.canonicalPath) file.copyTo(to, overwrite = true) }
             runOnUiThread {
                 busy = false
-                if (got.isEmpty()) {
+                if (bios.isNotEmpty()) { forgetPlace(); gotBios(Machine.named(bios)!!) }
+                else if (got.isEmpty()) {
                     forgetPlace()
                     toast("${item.name} isn't for any of the consoles here")
                     if (!switchedOn) withNothing(system ?: Machine.GP32) {}
@@ -426,6 +436,18 @@ class MainActivity : Activity() {
                 }
                 updateRunning()
             }
+        }
+    }
+
+    /** Says what's been done with it, and what else is needed. */
+    private fun gotBios(m: Machine) {
+        val whole = Native.hasBios(m.name)
+        val maker = m.about.substringBefore(',')
+        if (whole) { prefs.edit().putBoolean("theirs ${m.name}", true).apply(); Native.preferBios(m.name, true) }
+        withNothing(m) {
+            panelBack = { closePanel() }
+            showPanel(if (whole) "$maker's own BIOS is in" else "That's half of it", if (whole) "The ${m.name} uses it from now on. You can go back to the one that's built in, in the menu" else "It's part of $maker's own BIOS for the ${m.name}, and it's been kept. The ${m.name} uses the one that's built in till the other half is here too.\n\n${m.more}",
+                listOf(Row("Open") { browse(gamesFolder()) }, Row("Close") { closePanel() }))
         }
     }
 
@@ -455,6 +477,7 @@ class MainActivity : Activity() {
         val g = gp2x
         val c = cart
         if (c != null) insertCart(c, true) else if (g != null) insertGp2x(g, true) else if (system === Machine.GP32) { restart(); closePanel() }
+        else if (system?.alone == true) withNothing(system!!) { closePanel() }
     }
 
     /** The GP2X's own menu, with every program on this device in it. */
@@ -659,7 +682,16 @@ class MainActivity : Activity() {
         if (canRecompile) toggle("Recompiler", "recompiler", true, "Much faster. Turn it off only if something goes wrong") { Native.setRecompiler(prefs.getBoolean("recompiler", true)) }
         // What only this console has
         if (system === Machine.GP32) rows += Row("BIOS: " + if (haveOriginal) "GPem's own, and GamePark's" else "GPem's own", if (haveOriginal) "" else "GamePark's own games also need theirs: a GP32 firmware, a .bin of 512 KB. Choose it with Open game") { again() }
-        else rows += Row("BIOS", system?.bios ?: "") { again() }
+        else if (system != null && Native.hasBios(machine())) {
+            val key = "theirs ${machine()}"
+            val theirs = prefs.getBoolean(key, true)
+            rows += Row("BIOS: " + if (theirs) system!!.about.substringBefore(',') + "'s own" else "the one built in", (if (theirs) "Or use the one that's built in, which some homebrew needs" else system!!.bios) + ". Changing it resets the ${machine()}") {
+                prefs.edit().putBoolean(key, !theirs).apply()
+                Native.preferBios(machine(), !theirs)
+                reset()
+            }
+        }
+        else rows += Row("BIOS", listOf(system?.bios ?: "", system?.more ?: "").filter { it.isNotEmpty() }.joinToString(". ")) { again() }
         if (system === Machine.GP2X) {
             rows += Row("GP2X menu", "All the GP2X programs on this device, sorted into sections") { insert(gp2xMenu()) }
             rows += Row("GP2X programs", "A plain list, to open one by itself") { findGp2x() }
@@ -952,12 +984,12 @@ class MainActivity : Activity() {
         side.tell(name, (if (card.isEmpty()) "" else s.name + ", ") + s.about, if (switchedOn) speedText() else "Nothing in it. Open game has your games", slots, prefs.getInt("slot", 1), cart != null, menuFast)
     }
 
-    /** Touches on the picture go to the GP2X's touchscreen. Returns whether the program uses it. */
+    /** Touches on the picture go to the console's touchscreen. Returns whether it has one that's in use. */
     private fun touchGame(x: Float, y: Float, down: Boolean): Boolean {
         if (!down) { Native.setTouch(-1, 0); return true }
         val p = screen.picture
-        if (gp2x == null || p.isEmpty || panel.visibility == View.VISIBLE || !Native.usesTouch()) return false
-        Native.setTouch(((x - p.left) * 320 / p.width()).toInt().coerceIn(0, 319), ((y - p.top) * 240 / p.height()).toInt().coerceIn(0, 239))
+        if (p.isEmpty || panel.visibility == View.VISIBLE || !Native.usesTouch()) return false
+        Native.setTouch(((x - p.left) * dotsWide / p.width()).toInt().coerceIn(0, dotsWide - 1), ((y - p.top) * dotsHigh / p.height()).toInt().coerceIn(0, dotsHigh - 1))
         return true
     }
 

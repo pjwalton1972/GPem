@@ -17,6 +17,8 @@ const val FIRMWARE_SIZE = 512L * 1024
 class Folders(private val context: Context) {
     val root = File(Environment.getExternalStorageDirectory(), "KilobyteConsole")
     val firmware get() = File(root, "firmware.bin")
+    /** The makers' own BIOSes, for those consoles that can use them. */
+    val bioses get() = File(root, "bios")
     val eeprom get() = File(root, "eeprom.bin")
     /** Cards with the games' own saves on them; the originals are left alone. */
     val saves get() = File(root, "saves")
@@ -156,7 +158,7 @@ class Folders(private val context: Context) {
             name.endsWith(".gpe", true) || (name.endsWith(".gpu", true) && !name.substringAfterLast('/').equals("autorun.gpu", true)) -> Kind.GP2X
             name.endsWith(".bin", true) && size == FIRMWARE_SIZE -> Kind.FIRMWARE
             name.contains('.') && "." + name.substringAfterLast('.').lowercase() in cartridges -> Kind.CART
-            name.endsWith(".bin", true) && size in 4096..FIRMWARE_SIZE -> Kind.MAYBE
+            name.endsWith(".bin", true) && size in 4096..4L * 1024 * 1024 -> Kind.MAYBE
             else -> null
         }
 
@@ -222,7 +224,8 @@ private val CARD_FOLDERS = setOf("GAME", "GPMM", "GPETC", "GPSYS", "MP3")
 class Picture(val bitmap: Bitmap, val at: Long)
 
 /** A console. */
-class Machine(val name: String, val extensions: List<String>, val about: String, val bios: String, val cartridges: Boolean, buttons: String = "") {
+class Machine(val name: String, val extensions: List<String>, val about: String, val bios: String, val cartridges: Boolean, buttons: String = "",
+              /** About its maker's own BIOS, if it can use that. */ val more: String = "", /** It has a menu of its own, with nothing in it. */ val alone: Boolean = false) {
     /** Whether a file is for it, or could be. */
     fun takes(kind: Kind, file: String) = when (kind) {
         Kind.ZIP -> true
@@ -241,7 +244,7 @@ class Machine(val name: String, val extensions: List<String>, val about: String,
         val GP2X = Machine("GP2X", listOf(".gpe"), "GamePark Holdings, 2005", "None needed: Kilobyte Console stands in for its Linux", false)
         /** Oldest first. */
         val all by lazy {
-            (Native.consoles().map { it.split('\t') }.map { Machine(it[0], it[1].trim().split(' '), it[2], it[3], true, it[4]) } + GP32 + GP2X).sortedBy { it.about.takeLast(4) }
+            (Native.consoles().map { it.split('\t') }.map { Machine(it[0], it[1].trim().split(' '), it[2], it[3], true, it[4], it[5], it[6] == "1") } + GP32 + GP2X).sortedBy { it.about.takeLast(4) }
         }
         fun named(name: String?) = all.firstOrNull { it.name == name }
     }

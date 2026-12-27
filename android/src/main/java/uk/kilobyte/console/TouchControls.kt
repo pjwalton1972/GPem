@@ -114,7 +114,7 @@ class TouchControls(
         keys = listOf(
             Key(names[Gp.L]?.uppercase() ?: "L", Gp.L, RectF(l, top, l + u * 1.7f, top + shoulderH), false),
             Key(names[Gp.R]?.uppercase() ?: "R", Gp.R, RectF(r - u * 1.7f, top, r, top + shoulderH), false),
-            Key("SELECT", Gp.SELECT, RectF(selectX, py, selectX + pillW, py + pillH), false),
+            Key(names[Gp.SELECT]?.uppercase() ?: "SELECT", Gp.SELECT, RectF(selectX, py, selectX + pillW, py + pillH), false),
             Key(names[Gp.START]?.uppercase() ?: "START", Gp.START, RectF(startX, py, startX + pillW, py + pillH), false),
         ).filter { has and it.bit != 0 } + face
         val s = 40 * dp
@@ -175,7 +175,7 @@ class TouchControls(
         val action = e.actionMasked
         val index = e.actionIndex
         if (action == MotionEvent.ACTION_CANCEL) { menuTouch = -1; liftGame(); press(0); return true }
-        // The picture is the GP2X's touchscreen, wherever there isn't a button on it.
+        // The picture is the console's touchscreen, wherever there isn't a button on it.
         if ((action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_POINTER_DOWN) && four && gameTouch < 0) {
             val x = e.getX(index)
             val y = e.getY(index)
