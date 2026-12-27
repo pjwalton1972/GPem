@@ -113,6 +113,7 @@ carries on from where it was left. Settings (Y) has a console's own, including a
 `ROMs/megadrive`; for any others, Find games (X), go to the folder and press Use this folder. To get to the shelf from a game, hold Select and press Up, swipe across the picture,
 touch the four squares, or use Console in the menu.
 Games' pictures come from `KilobyteConsole/art/<console>/<game>.png`, from beside the games, or from what ES-DE or RetroArch have fetched on the same device. Without one, it's how the game looked when you left it.
+For another picture of a console, put one in `KilobyteConsole/art/icons`, named as it is in the app: `Game Boy.png`.
 With two screens, the game is on the bigger one, and the other has the shelf, the game's save slots with pictures and the touch controls, each on a tab. The shelf can be looked
 through there by touch while a game goes on. Select and Down swaps the screens. A game opened from another app, or a file manager, goes to its console by itself. Everything is kept in a `KilobyteConsole` folder. Saves are kept in its `saves`, and save states (five for each game) in `states`. A `GPem` folder from before the change of name is renamed, with everything in it. Back opens the menu.
 Players, in the menu, has two on the SG-1000, NES, Master System, PC Engine and Mega Drive: the gamepad that you choose it with is the first, and any other is the second. With only one gamepad, the touch controls are the second.
@@ -125,7 +126,7 @@ Players, in the menu, has two on the SG-1000, NES, Master System, PC Engine and 
 
 ## Layout
 
-- `android/` the app. `Shelf.kt` is the consoles and their games, `Library.kt` finds those and their pictures, and `Looks.kt` has the consoles' colours and icons, which are our own.
+- `android/` the app. `Shelf.kt` is the consoles and their games, `Library.kt` finds those and their pictures, and `Looks.kt` has the consoles' colours and pictures.
 - `core/console.*` what every console that takes cartridges looks like to the apps, and the list of them. Adding one is a class in
   `core/consoles/` and a line in that list. `core/consoles/m6502.*` is Kilobyte's 6502 and 65C02, `z80.*` its Z80 and `m68000.*` its 68000.
   `tests/consoles/` has test cartridges of our own (`build.sh`, with cc65, SDCC, NASM, GNU's binutils for the 68000, and Python), which `console_test` checks.
@@ -195,6 +196,7 @@ The Mega Duck's processor, timing and sound pass all of Blargg's tests for the G
 
 ## Credits
 
+The consoles' pictures are from KyleBing's [Retro game console icons](https://github.com/KyleBing/retro-game-console-icons) (CC BY 4.0), but for the Gamate's, Game.com's, GP32's and GP2X's: see `notices/licences/console_icons.txt`.
 The WonderSwan follows the WStech document by Judge and Dox, MAME, Mednafen as libretro keeps it, the WSdev wiki, and the tests of Fredrik Ahlström, Robert Peip and asie.
 The Neo Geo Pocket follows MAME, Mednafen as libretro keeps it (which was NeoPop), and the measurements of real ones by Tixul and Napsterix, for NgpCraft. Its lettering is
 Daniel Hepper's, and Num Kadoma's Misaki Gothic for the kana.

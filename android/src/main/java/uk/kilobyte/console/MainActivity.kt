@@ -110,6 +110,7 @@ class MainActivity : Activity() {
         canRecompile = Native.setRecompiler(true)
         if (!prefs.getBoolean("recompiler", true)) Native.setRecompiler(false)
         folders = Folders(this)
+        Look.start(resources)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         root = FrameLayout(this)
@@ -391,6 +392,7 @@ class MainActivity : Activity() {
         shelf.go(on)
         aim = on
         art.fresh()
+        thread { if (runCatching { Look.own(File(folders.root, "art/icons")) }.getOrDefault(false)) runOnUiThread { shelf.repaint(); empty.invalidate() } }
         library.look(on)
         fillShelf(false)
         updateControls()
@@ -831,8 +833,12 @@ class MainActivity : Activity() {
             toggle("Hold B at switch-on", "holdB", true, "Takes a GamePark multi-firmware past its boot selector")
         }
         rows += Row("Button shortcuts", "With Select held, the same on every console") {
-            panelBack = { openMenu(rows.size - 2) }
+            panelBack = { openMenu(rows.size - 3) }
             showPanel("Shortcuts", "Hold Select, and press:\n\nStart: this menu\nR1: save state\nL1: load state\nLeft or Right: change the slot for them\nR2 (hold): fast forward\nL2 (hold): rewind, on consoles with cartridges\nUp: the consoles and their games\nDown: swap screens, if there are two\n\nBack opens the menu too. The touch controls send everything to the game: with those, swipe across the picture for the consoles", listOf(Row("Back") { panelBack() }))
+        }
+        rows += Row("About", "Whose work is in this") {
+            panelBack = { openMenu(rows.size - 2) }
+            showPanel("About", "Kilobyte Console\n\u00A9 2026 Pete Walton. Free software, under the GNU General Public License, version 3 or later. It comes with no warranty.\ngithub.com/pjwalton1972/KilobyteConsole\n\nMost pictures of consoles: Retro game console icons by KyleBing, CC BY 4.0, with changes.\ngithub.com/KyleBing/retro-game-console-icons\n\nThe rest of the credits are in the README there.", listOf(Row("Back") { panelBack() }))
         }
         rows += Row("Close Kilobyte Console") { finish() }
         val v = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""

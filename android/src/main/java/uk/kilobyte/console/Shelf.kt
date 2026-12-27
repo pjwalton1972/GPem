@@ -80,11 +80,11 @@ class Shelf(context: Context, private val art: Art, private val does: Does) : Li
         LinearLayout(context).apply {
             orientation = VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            minimumWidth = px(68)
+            minimumWidth = px(76)
             setPadding(px(9), px(5), px(9), px(6))
             isFocusable = false
             contentDescription = m?.name ?: "Recent"
-            addView(ImageView(context).apply { setImageDrawable(look(m).Icon()) }, LayoutParams(px(40), px(40)))
+            addView(ImageView(context).apply { setImageDrawable(look(m).Icon()) }, LayoutParams(px(58), px(42)))
             addView(label(12f, SOFT).apply { text = m?.name ?: "Recent" }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
             setOnClickListener { does.touched(); turn(i) }
         }
@@ -176,7 +176,7 @@ class Shelf(context: Context, private val art: Art, private val does: Does) : Li
                 orientation = VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
                 setPadding(px(4), px(8), px(4), px(8))
-                addView(ImageView(context), LayoutParams(px(56), px(56)))
+                addView(ImageView(context), LayoutParams(px(78), px(58)))
                 addView(label(13f, Color.WHITE).apply { gravity = Gravity.CENTER })
                 addView(label(11f, SOFT).apply { gravity = Gravity.CENTER })
             }
@@ -250,7 +250,7 @@ class Shelf(context: Context, private val art: Art, private val does: Does) : Li
             about.maxLines = if (low) 1 else 2
             head.setPadding(px(16), px(if (low) 2 else 8), px(12), px(if (low) 3 else 8))
             for (b in listOf(find, settings)) { b.minHeight = px(if (low) 38 else 44); b.layoutParams.height = b.minHeight }
-            for (c in cells) { c.setPadding(px(9), px(if (low) 2 else 5), px(9), px(if (low) 3 else 6)); c.getChildAt(0).layoutParams.apply { width = px(if (low) 34 else 40); height = width } }
+            for (c in cells) { c.setPadding(px(9), px(if (low) 2 else 5), px(9), px(if (low) 3 else 6)); c.getChildAt(0).layoutParams.apply { width = px(if (low) 50 else 58); height = px(if (low) 36 else 42) } }
             hint.setPadding(px(8), px(if (low) 2 else 5), px(8), px(if (low) 3 else 6))
             requestLayout()
             refresh()
@@ -292,6 +292,8 @@ class Shelf(context: Context, private val art: Art, private val does: Does) : Li
 
     /** How many games there are has changed. */
     fun recount() { if (showAll) consoles.notifyDataSetChanged() }
+    /** So have the consoles' pictures. */
+    fun repaint() { for (c in cells) c.getChildAt(0).invalidate(); refresh(); beside.invalidate() }
 
     /** Goes to a console's games, without a word to anyone. */
     fun go(m: Machine?) { at = tabs.indexOf(m).coerceAtLeast(0); paint(); post { centre(false) } }

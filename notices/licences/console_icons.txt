@@ -1,0 +1,15 @@
+Pictures of the consoles
+
+Retro game console icons by KyleBing
+https://github.com/KyleBing/retro-game-console-icons
+Licensed under the Creative Commons Attribution 4.0 International License (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Changes: trimmed, made smaller, given a thin light edge and saved as WebP. The Neo Geo Pocket's is the
+Neo Geo Pocket Color's with its screen made grey.
+
+Those of the Gamate, Game.com, GP32 and GP2X aren't his. They're stand-ins drawn for Kilobyte Console,
+under its own licence.
+
+The icons are provided as they are, with no warranties: see the licence. The consoles' names and designs
+belong to their makers, who have nothing to do with Kilobyte Console.

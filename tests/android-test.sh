@@ -142,7 +142,7 @@ adb push tests/testrom2x/touch.gpe /sdcard/KilobyteConsole/Paint/touch.gpe
 adb shell settings put system user_rotation 0
 adb shell wm size 1248x1972; adb shell wm density 411; sleep 4
 adb shell input keyevent KEYCODE_BACK; sleep 1
-up 3; adb shell input keyevent KEYCODE_BUTTON_A; sleep 5
+up 4; adb shell input keyevent KEYCODE_BUTTON_A; sleep 5
 adb exec-out screencap -p > shots/g-gp2x-list.png
 down 2; adb shell input keyevent KEYCODE_BUTTON_A; sleep 6
 adb shell input tap 624 1900; sleep 1
@@ -378,6 +378,7 @@ png("/tmp/roms/cover.png", 200, 280, lambda x, y: (200 - y // 3, 60 + x // 3, 14
 PY
 adb shell mkdir -p /sdcard/ROMs/megadrive /sdcard/ROMs/genesis "/sdcard/ES-DE/downloaded_media/megadrive/covers"
 for n in "Test Cart (Europe)" "Another Test (Japan) (Rev A)" "Zebra Test (USA, Europe)" "Middle of the List"; do adb push tests/consoles/megadrive.md "/sdcard/ROMs/megadrive/$n.md"; done
+adb shell mkdir -p /sdcard/KilobyteConsole/art/icons; adb push /tmp/roms/cover.png /sdcard/KilobyteConsole/art/icons/GP32.png
 adb push /tmp/roms/cover.png "/sdcard/ES-DE/downloaded_media/megadrive/covers/Test Cart (Europe).png"
 adb shell input swipe 200 400 900 420 200; sleep 2
 adb exec-out screencap -p > shots/v1-shelf-swiped.png
@@ -399,6 +400,7 @@ adb exec-out screencap -p > shots/v5-played.png
 with KEYCODE_DPAD_UP 150
 left 5; sleep 1
 adb exec-out screencap -p > shots/v6-recent.png
+left 2; sleep 1; adb exec-out screencap -p > shots/v6b-gp32.png; adb shell input keyevent KEYCODE_BUTTON_SELECT; sleep 1; adb exec-out screencap -p > shots/v6c-all.png; adb shell input keyevent KEYCODE_BUTTON_SELECT; sleep 1; right 2
 down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 5 # back to the Gamate's
 adb exec-out screencap -p > shots/v7-gamate-again.png
 adb shell ls $S | grep "Test Cart (Europe).Mega Drive.left.state"
