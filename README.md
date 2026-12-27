@@ -4,6 +4,7 @@ An emulator for lots of consoles, for Android, Windows, macOS and Linux, the rar
 
 | Console | | Files |
 |---|---|---|
+| Sega SG-1000 | 1983 | `.sg` |
 | Nintendo NES, or Famicom | 1985 | `.nes`, `.bin` |
 | Sega Master System | 1986 | `.sms`, `.bin` |
 | NEC PC Engine, or TurboGrafx-16 | 1987 | `.pce`, `.bin` |
@@ -111,7 +112,7 @@ It works as Kilobyte does. Console, in the menu, changes to another one and show
 console's games and no others: find the folder they're in, and press X (or the button) to make it that console's games folder. Resume goes back to its
 last game, where you left it. With two screens, the game is on
 the bigger one, and the other has its save slots with pictures, the menu and the touch controls. A game opened from another app, or a file manager, goes to its console by itself. Everything is kept in a `KilobyteConsole` folder. Saves are kept in its `saves`, and save states (five for each game) in `states`. A `GPem` folder from before the change of name is renamed, with everything in it. Back opens the menu.
-Players, in the menu, has two on the NES, Master System, PC Engine and Mega Drive: the gamepad that you choose it with is the first, and any other is the second. With only one gamepad, the touch controls are the second.
+Players, in the menu, has two on the SG-1000, NES, Master System, PC Engine and Mega Drive: the gamepad that you choose it with is the first, and any other is the second. With only one gamepad, the touch controls are the second.
 
 ## Building
 
@@ -175,6 +176,8 @@ The NES passes 130 of the 147 checks in AccuracyCoin, which is about as hard as 
 processor, and one of the MMC3's timing on the last line, it doesn't. Some sixty kinds of cartridge board are here, with saves, among them all of Nintendo's own that were widely used, and the extra sound of Konami's VRC6, Namco's, Sunsoft's and the MMC5; fourteen kinds,
 those of most games, pass Holy Mapperel's tests of them; the rest have mostly been tried with nothing but random data. BladeBuster, Streemerz and dozens of old demos run; no commercial games have been tried. European games run at the European speed if their file says that they
 are. The eight lines at the top and bottom that televisions hid aren't shown. There's no light gun, disk system, VRC7 music, or saving in Bandai's games.
+The SG-1000 has been tried with our own test cartridge and a program made with sverx's SGlib, and no games yet. Cartridges with memory in them work, as do some of the ones made from MSX games.
+The SC-3000 computer's keyboard isn't there, nor its cartridges.
 The Master System and Game Gear pass all of FluBBa's VDPTest for the Master System, which checks the picture chip and its timing, to the dot, against the real thing; and all
 of the ZEXALL processor test. Three open-source games play well: Haroldo's
 Dragon Blaster, Grz-'s 2048, and Liam Hays's Tunnel for the Game Gear. No commercial games have been tried yet. Sega's cartridges, Codemasters' and most Korean ones work, with saves, and Game Gear cartridges that are really Master System games
@@ -199,6 +202,7 @@ The Lynx follows Epyx and Atari's own documents, as Keith Wilkins' Handy (zlib l
 The PC Engine follows Hudson's manuals, as others have put them online, and Charles MacDonald's notes; its processor's tests are SingleStepTests', from Sour's Mesen.
 The NES follows the NESdev wiki, and the tests of Shay Green, 100thCoin and others there.
 The Mega Drive follows Sega's own manual, and what Charles MacDonald, Nemesis, Kabuto, Sauraen and Nuke.YKT found out about its chips from real ones.
+The SG-1000 follows Texas Instruments' TMS9918A manual and Sean Young's notes on it.
 The Master System and Game Gear follow Charles MacDonald's and SMS Power's notes, and FluBBa's VDPTest, whose measurements the timing is set by.
 The Game Boys follow the Pan Docs and Lior Halphon's SameBoy (Expat licence), and the tests of Shay Green, Joonas Javanainen, Matt Currie and Sindre Aamås.
 What's known of the Supervision and Gamate comes from Kevin Horton, Peter Trauner, Groepaz and MAME's drivers for them;

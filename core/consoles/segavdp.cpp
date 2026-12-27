@@ -12,7 +12,7 @@ void SegaVdp::reset() {
     std::memset(dots_, 0, sizeof dots_);
     std::memset(sprites_, 0, sizeof sprites_);
     static const u8 START[16] = {0x36, 0x80, 0xFF, 0xFF, 0xFF, 0xFF, 0xFB, 0, 0, 0, 0xFF}; // as Sega's BIOS leaves them
-    std::memcpy(reg_, START, sizeof reg_);
+    if (first) std::memset(reg_, 0, sizeof reg_); else std::memcpy(reg_, START, sizeof reg_);
     for (u32 i = 0; i < 32; i++) colour(i);
     line_ = at_ = drawn_ = met_ = 0;
     now_ = 0;
@@ -61,7 +61,7 @@ void SegaVdp::begin() {
         tall_ = !four() || !(reg_[0] & 2) ? 192 : (reg_[1] & 0x18) == 0x10 ? 224 : (reg_[1] & 0x18) == 8 ? 240 : 192;
     }
     if (line_ == tall_) done = true;
-    if (line_ == tall_ + 1) frameInt_ = true;
+    if (line_ == tall_ + !first) frameInt_ = true;
     scrollX_ = reg_[8];
     if (four()) find(); else if (line_ < tall_) findOld(); else std::memset(sprites_, 0, sizeof sprites_);
 }
@@ -100,6 +100,7 @@ void SegaVdp::findOld() {
     int n = 0;
     for (int i = 0; i < 32; i++) {
         const u8* const e = &list[i * 4];
+        if (first && !over_ && !late_) low_ = static_cast<u8>(i);
         int y = e[0];
         if (y == 0xD0) break;
         if (++y > 240) y -= 256;
@@ -142,7 +143,8 @@ u32 SegaVdp::old(u32 x) const {
 void SegaVdp::draw(u32 to) {
     if (line_ >= tall_) return;
     u16* const out = &dots_[line_ * WIDTH];
-    if (!(reg_[1] & 0x40)) { const u16 c = colours_[16 + (reg_[7] & 15)]; while (drawn_ < to) out[drawn_++] = c; return; }
+    static const u16 TI[16] = {0, 0, 0x2C4, 0x5D7, 0x55E, 0x77F, 0xD55, 0x4EF, 0xF55, 0xF77, 0xDC5, 0xEC8, 0x2B4, 0xC5B, 0xCCC, 0xFFF};
+    if (!(reg_[1] & 0x40)) { const u16 c = first ? TI[reg_[7] & 15] : colours_[16 + (reg_[7] & 15)]; while (drawn_ < to) out[drawn_++] = c; return; }
     if (!four()) {
         // The TMS9918's colours, as near as these can come to them
         static const u8 NEAR[16] = {0x00, 0x00, 0x08, 0x0C, 0x10, 0x30, 0x01, 0x3C, 0x02, 0x03, 0x05, 0x0F, 0x04, 0x33, 0x15, 0x3F};
@@ -150,7 +152,7 @@ void SegaVdp::draw(u32 to) {
             const u8 s = sprites_[drawn_];
             u32 c = s & 15 ? s & 15 : old(drawn_);
             if (!c) c = reg_[7] & 15;
-            out[drawn_] = six(NEAR[c]);
+            out[drawn_] = first ? TI[c] : six(NEAR[c]);
         }
         return;
     }
@@ -188,7 +190,7 @@ u8 SegaVdp::data() {
 }
 
 u8 SegaVdp::status() {
-    const u8 v = static_cast<u8>((frameInt_ && !(line_ == tall_ + 1 && at_ < 6) ? 0x80 : 0) | (over_ ? 0x40 : 0) | (hit_ ? 0x20 : 0) | 0x1F);
+    const u8 v = static_cast<u8>((frameInt_ && !(line_ == tall_ + !first && at_ < 6) ? 0x80 : 0) | (over_ ? 0x40 : 0) | (hit_ ? 0x20 : 0) | (first ? low_ & 31 : 0x1F));
     second_ = frameInt_ = lineInt_ = over_ = hit_ = false;
     return v;
 }
@@ -196,7 +198,7 @@ u8 SegaVdp::status() {
 void SegaVdp::data(u8 v) {
     second_ = false;
     buffer_ = v;
-    if (code_ != 3) vram_[address_] = v;
+    if (code_ != 3 || first) vram_[address_] = v;
     else if (!gear) { cram_[address_ & 31] = v; colour(address_ & 31); }
     else if (!(address_ & 1)) low_ = v;
     else { cram_[address_ & 62] = low_; cram_[address_ & 63] = v; colour(address_ >> 1 & 31); }
@@ -209,7 +211,7 @@ void SegaVdp::control(u8 v) {
     code_ = v >> 6;
     address_ = static_cast<u16>((v & 0x3F) << 8 | (address_ & 0xFF));
     if (code_ == 0) { buffer_ = vram_[address_]; address_ = (address_ + 1) & 0x3FFF; }
-    else if (code_ == 2) reg_[v & 15] = static_cast<u8>(address_);
+    else if (first ? code_ > 1 : code_ == 2) reg_[v & (first ? 7 : 15)] = static_cast<u8>(address_);
 }
 
 u8 SegaVdp::counted(u32 n) const {
@@ -239,7 +241,7 @@ void SegaSound::write(u8 v) {
     if (v & 0x80) latch_ = v >> 4 & 7;
     const int n = latch_ >> 1;
     if (latch_ & 1) volume_[n] = v & 15;
-    else if (n == 3) { noise_ = v & 7; shift_ = 0x8000; }
+    else if (n == 3) { noise_ = v & 7; shift_ = first ? 0x4000 : 0x8000; }
     else if (v & 0x80) period_[n] = static_cast<u16>((period_[n] & 0x3F0) | (v & 15));
     else period_[n] = static_cast<u16>((period_[n] & 15) | (v & 0x3F) << 4);
 }
@@ -255,13 +257,13 @@ void SegaSound::tick(int (&side)[2]) {
     int now[4];
     for (int i = 0; i < 3; i++) {
         if (count_[i]) count_[i]--;
-        if (!count_[i]) { count_[i] = period_[i]; high_[i] = period_[i] < 2 || !high_[i]; } // one that's too high to hear holds still: speech is played so
+        if (!count_[i]) { count_[i] = first && !period_[i] ? 1024 : period_[i]; high_[i] = (!first && period_[i] < 2) || !high_[i]; } // one that's too high to hear holds still: speech is played so
         now[i] = high_[i] ? LEVEL[volume_[i]] : 0;
     }
     if (count_[3]) count_[3]--;
     if (!count_[3]) {
         count_[3] = (noise_ & 3) == 3 ? period_[2] : static_cast<u16>(16 << (noise_ & 3));
-        if ((high_[3] = !high_[3])) shift_ = static_cast<u16>(shift_ >> 1 | ((noise_ & 4 ? shift_ ^ shift_ >> 3 : shift_) & 1) << 15);
+        if ((high_[3] = !high_[3])) shift_ = first ? static_cast<u16>(shift_ >> 1 | ((noise_ & 4 ? shift_ ^ shift_ >> 1 : shift_) & 1) << 14) : static_cast<u16>(shift_ >> 1 | ((noise_ & 4 ? shift_ ^ shift_ >> 3 : shift_) & 1) << 15);
     }
     now[3] = shift_ & 1 ? LEVEL[volume_[3]] : 0;
     side[0] = side[1] = 0;

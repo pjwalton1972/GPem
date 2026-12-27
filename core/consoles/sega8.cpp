@@ -26,6 +26,7 @@ static std::vector<u8> tidy(std::vector<u8> d) {
 }
 
 Sega8::Sega8(std::vector<u8> rom, Kind kind) : Console(kind == GEAR ? 160 : 256, kind == GEAR ? 144 : 192, tidy(std::move(rom))), kind_(kind) {
+    if (kind == FIRST) { vdp_.first = sound_.first = japan_ = true; on(); return; }
     const std::vector<u8>& d = rom_;
     const int r = region(d);
     japan_ = kind == GEAR ? r == 5 : r == 3 || r < 0;
@@ -55,9 +56,8 @@ void Sega8::on() {
     sound_.reset();
     std::memset(ram_, kind_ == MASTER && japan_ ? 0xF0 : 0, sizeof ram_); // a few of the oldest hang on to what's there at first
     z80_ = Z80(this);
-    z80_.SP = 0xDFF0;
-    z80_.im = 1;
-    ram_[0] = 0xAB;
+    if (kind_ != FIRST) { z80_.SP = 0xDFF0; z80_.im = 1; ram_[0] = 0xAB; } // as the BIOS leaves them
+    else std::memset(kept_, 0, sizeof kept_);
     control_ = 0;
     for (u8 i = 0; i < 4; i++) bank_[i] = i;
     if (board_ == CODEMASTERS) bank_[2] = 0;
@@ -74,6 +74,14 @@ void Sega8::on() {
 void Sega8::map() {
     const u32 banks = std::max<u32>(1, static_cast<u32>(rom_.size() / 0x4000)), size = static_cast<u32>(rom_.size());
     for (u32 i = 0; i < 6; i++) spare_[i] = nullptr;
+    if (kind_ == FIRST) {
+        // It has none of these, and up to 48 KB.  Smaller ones could have memory of their own after it; and those that
+        // were made from MSX games, before the second half, where there'd be nothing in the file
+        for (u32 i = 0; i < 6; i++) page_[i] = &rom_[(size > 0xC000 ? bank_[i / 2] * 0x4000u + i % 2 * 0x2000 : i * 0x2000u) % size];
+        if (size <= 0x8000) for (u32 i = 4; i < 6; i++) page_[i] = spare_[i] = kept_;
+        if (size > 0x4000 && size <= 0xC000 && std::all_of(&rom_[0x2000], &rom_[0x2000] + 0x2000, [&](u8 b) { return b == rom_[0x2000]; })) page_[1] = spare_[1] = &kept_[0x2000];
+        return;
+    }
     if (board_ == KOREAN8) { // 8 KB at a time
         static const u8 WHICH[6] = {0, 0, 2, 3, 0, 1};
         for (u32 i = 0; i < 6; i++) page_[i] = &rom_[(i < 2 ? i : bank_[WHICH[i]]) * 0x2000u % size];
@@ -89,13 +97,18 @@ void Sega8::map() {
 }
 
 uint8_t Sega8::read(uint16_t a) {
-    if (a >= 0xC000) return ram_[a & 0x1FFF];
+    if (a >= 0xC000) return ram_[a & (kind_ == FIRST ? 0x3FF : 0x1FFF)];
     if (a < 0x400 && board_ == SEGA) return rom_[a]; // always there, for the interrupts
     return page_[a >> 13][a & 0x1FFF];
 }
 
 void Sega8::write(uint16_t a, uint8_t v) {
     if (a >= 0xC000) {
+        if (kind_ == FIRST) {
+            ram_[a & 0x3FF] = v;
+            if (a >= 0xFFFD && rom_.size() > 0xC000) { bank_[a - 0xFFFD] = v; map(); } // some new ones are bigger than it could take
+            return;
+        }
         ram_[a & 0x1FFF] = v;
         if (a >= 0xFFFC && board_ == SEGA) {
             if (a == 0xFFFC) control_ = v; else bank_[a - 0xFFFD] = v;
@@ -151,7 +164,7 @@ uint8_t Sega8::in(uint16_t port) {
             if (!gear_ || p > 6) return 0xFF;
             if (p == 0) return static_cast<u8>((buttons_ & START ? 0 : 0x80) | (japan_ ? 0 : 0x40));
             return p == 1 ? link_[1] & 0x7F : p == 2 ? link_[2] : p == 4 ? 0xFF : p == 6 ? 0xFF : 0;
-        case 1: catchUp(16); return p & 1 ? dot_ : vdp_.lineCounter();
+        case 1: if (kind_ == FIRST) return 0xFF; catchUp(16); return p & 1 ? dot_ : vdp_.lineCounter();
         case 2: catchUp(16); return p & 1 ? vdp_.status() : vdp_.data();
         default:
             if (gear_ && p != 0xC0 && p != 0xC1 && p != 0xDC && p != 0xDD) return 0xFF;
@@ -165,7 +178,7 @@ void Sega8::out(uint16_t port, uint8_t v) {
     switch (p >> 6) {
         case 0:
             if (gear_ && p < 7) { if (p == 6) { sound(); sound_.sides(v); } link_[p] = v; }
-            else if (p & 1) {
+            else if (p & 1 && kind_ != FIRST) {
                 // A line that light guns use, going up, notes how far along the line it is
                 const auto high = [](u8 j) { return static_cast<u8>((j | j << 4) & 0xA0); };
                 if (high(v) & ~high(joy_)) { catchUp(); dot_ = vdp_.dotCounter(); }
@@ -215,6 +228,7 @@ void Sega8::runFrame() {
 
 std::vector<u8> Sega8::memory() const { return used_ ? std::vector<u8>(kept_, kept_ + sizeof kept_) : std::vector<u8>(); }
 void Sega8::setMemory(const std::vector<u8>& d) {
+    if (kind_ == FIRST) return;
     std::copy_n(d.begin(), std::min(d.size(), sizeof kept_), kept_);
     used_ = !d.empty();
 }
@@ -236,6 +250,7 @@ void Sega8::save(StateWriter& s) { state(s); }
 void Sega8::load(StateReader& s) {
     state(s);
     z80_.t = 0;
+    if (kind_ == FIRST) gear_ = unsure_ = used_ = false;
     s.must(z80_.im < 3 && frames_ < u64(1) << 40);
     // They keep in step, whatever's in it
     const u64 due = frames_ * clock() / 60;

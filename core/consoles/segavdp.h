@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
-// The picture of the Master System and Game Gear, drawn a dot at a time and only when something
+// The picture of the Master System and Game Gear, and of the SG-1000, whose chip theirs grew from.  Drawn a dot at a time and only when something
 // looks or changes.  Its time is in thirds of a processor cycle: two to a dot, 684 to a line.
 #pragma once
 #include "../arm9.h"
@@ -11,6 +11,7 @@ class SegaVdp {
 public:
     static constexpr u32 LINE = 684, WIDTH = 256, MOST = 240;
     bool gear = false, pal = false; // whose colours, and how many lines
+    bool first = false;             // the SG-1000's: Texas Instruments' TMS9918A
     void reset();
     void run(u64 to);          // up to then
     u64 wake() const { return now_ + (at_ < 4 ? 4 : LINE) - at_; } // when it next has something to say, if left alone
@@ -40,7 +41,7 @@ public:
 private:
     static constexpr u32 FIRST = 60, MEET = 74; // when a line's first dot comes, and when it's known if two sprites have met there
     u32 lines() const { return pal ? 313 : 262; }
-    bool four() const { return reg_[0] & 4; }
+    bool four() const { return reg_[0] & 4 && !first; }
     u8 counted(u32 line) const; // what the counter says on a line
     void begin();              // a line
     void find();               // its sprites
@@ -56,7 +57,7 @@ private:
     u16 address_ = 0;
     u8 code_ = 0;
     bool second_ = false;
-    u8 buffer_ = 0, low_ = 0;
+    u8 buffer_ = 0, low_ = 0;   // low: half of a Game Gear's colour; or on the TMS9918A, the last sprite it got to
     bool frameInt_ = false, lineInt_ = false, over_ = false, hit_ = false, late_ = false;
     u8 left_ = 0xFF;           // lines until it interrupts
     u8 scrollX_ = 0, scrollY_ = 0;
@@ -68,6 +69,7 @@ private:
 // The Texas Instruments sound chip, as Sega had it made
 class SegaSound {
 public:
+    bool first = false; // as Texas Instruments made it, for the SG-1000
     void reset();
     void write(u8 v);
     void sides(u8 v) { sides_ = v; } // the Game Gear's: noise and three notes, on the left and right

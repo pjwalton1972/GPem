@@ -21,7 +21,7 @@ adb exec-out screencap -p > shots/2-consoles.png
 down() { for i in $(seq $1); do adb shell input keyevent KEYCODE_DPAD_DOWN; done; }
 up() { for i in $(seq $1); do adb shell input keyevent KEYCODE_DPAD_UP; done; }
 # the consoles, oldest first: NES, Master System, PC Engine, Lynx, Game Boy, Gamate, Game Gear, Supervision, Mega Duck, Game.com, Neo Geo Pocket, Game Boy Color, WonderSwan, both their Colors, Pokemon Mini, GP32, GP2X
-down 17; adb shell input keyevent KEYCODE_BUTTON_A; sleep 2
+down 18; adb shell input keyevent KEYCODE_BUTTON_A; sleep 2
 adb exec-out screencap -p > shots/2-no-firmware.png
 # its menu came up, at Console. Find its games folder, from the list of storage, and use it
 down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1
@@ -181,7 +181,7 @@ adb exec-out screencap -p > shots/m1-gamate-nothing.png
 adb shell input keyevent KEYCODE_BACK; sleep 1
 adb exec-out screencap -p > shots/m2-gamate-dark.png
 adb shell input keyevent KEYCODE_BACK; sleep 1
-down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; up 7; adb shell input keyevent KEYCODE_BUTTON_A; sleep 14 # the GP2X
+down 1; adb shell input keyevent KEYCODE_BUTTON_A; sleep 1; up 8; adb shell input keyevent KEYCODE_BUTTON_A; sleep 14 # the GP2X
 adb exec-out screencap -p > shots/m3-gp2x-chosen.png
 adb shell input keyevent KEYCODE_BACK; sleep 3
 adb exec-out screencap -p > shots/n-menu.png
@@ -275,8 +275,8 @@ for g in gb gbc; do
 done
 adb shell ls -l "/sdcard/KilobyteConsole/saves/Game\ Boy/boygb.sav" "/sdcard/KilobyteConsole/saves/Game\ Boy\ Color/boygbc.sav"
 # and Sega's, the NES and the PC Engine
-for g in sms gg nes pce md; do
-  adb push tests/consoles/$(case $g in nes) echo nes;; pce) echo pcengine;; md) echo megadrive;; *) echo sega;; esac).$g /sdcard/KilobyteConsole/sega.$g
+for g in sms gg nes pce md sg; do
+  adb push tests/consoles/$(case $g in nes) echo nes;; pce) echo pcengine;; md) echo megadrive;; sg) echo sg1000;; *) echo sega;; esac).$g /sdcard/KilobyteConsole/sega.$g
   adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/KilobyteConsole/sega.$g -t application/octet-stream -n uk.kilobyte.console/.MainActivity; sleep 5
   adb exec-out screencap -p > shots/rg-$g.png
   adb shell input keyevent KEYCODE_BACK; sleep 3

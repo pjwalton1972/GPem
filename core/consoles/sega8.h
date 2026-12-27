@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
-// Sega's Master System and Game Gear.
+// Sega's Master System and Game Gear, and the SG-1000 before them.
 #pragma once
 #include "../console.h"
 #include "segavdp.h"
@@ -10,13 +10,13 @@ namespace gpem {
 
 class Sega8 : public Console, private Z80Bus {
 public:
-    enum Kind { MASTER, GEAR };
+    enum Kind { MASTER, GEAR, FIRST };
     Sega8(std::vector<u8> rom, Kind kind);
     static bool mineMaster(const std::vector<u8>& d);
     static bool mineGear(const std::vector<u8>& d);
     void reset() override;
     void runFrame() override;
-    int players() const override { return kind_ == MASTER ? 2 : 1; }
+    int players() const override { return kind_ == GEAR ? 1 : 2; }
     u32 has() const override { return LEFT | RIGHT | UP | DOWN | A | B | START; }
     std::vector<u8> memory() const override;
     void setMemory(const std::vector<u8>& d) override;

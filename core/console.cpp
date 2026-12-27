@@ -23,6 +23,7 @@ const std::vector<ConsoleType>& consoleTypes() {
     static const char* const FLAT = "X Y1,R Y2,Y Y3,L Y4"; // a WonderSwan's, unless it's on its end
     static const char* const COLOUR = "Game Boy Color";
     static const std::vector<ConsoleType> all = {
+        {"SG-1000", "Sega, 1983", "None: this console never had one", "A 2,B 1,START Pause", ".sg ", [](const std::vector<u8>&) { return false; }, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Sega8>(std::move(d), Sega8::FIRST); }}, // nothing in them says so
         {"NES", "Nintendo, 1985", "None: this console never had one", "", ".nes ", Nes::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Nes>(std::move(d)); }},
         {"Master System", "Sega, 1986", "None needed: games start without it", "A 2,B 1,START Pause", ".sms ", Sega8::mineMaster, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Sega8>(std::move(d), Sega8::MASTER); }},
         {"PC Engine", "NEC, 1987", "None: only its CD drive has one", "A I,B II,START Run", ".pce ", PcEngine::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<PcEngine>(std::move(d)); }},
