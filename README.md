@@ -13,6 +13,7 @@ An emulator for lots of consoles, for Android, Windows, macOS and Linux, the rar
 | Sega Mega Drive, or Genesis | 1988 | `.md`, `.gen`, `.smd`, `.bin` |
 | Atari Lynx | 1989 | `.lnx`, `.lyx`, `.o` |
 | Nintendo Game Boy | 1989 | `.gb`, `.bin` |
+| Super Nintendo, or Super Famicom | 1990 | `.sfc`, `.smc`, `.fig`, `.swc`, `.bin` |
 | Bit Corporation Gamate | 1990 | `.gam`, `.bin` |
 | Sega Game Gear | 1990 | `.gg`, `.bin` |
 | Watara Supervision | 1992 | `.sv`, `.bin` |
@@ -121,7 +122,7 @@ looked when you left it, or a plain cover with its name on. To get them from a s
 For another picture of a console, put one in `KilobyteConsole/art/icons`, named as it is in the app: `Game Boy.png`.
 With two screens, the game is on the bigger one, and the other has the shelf, the game's save slots with pictures and the touch controls, each on a tab. The shelf can be looked
 through there by touch while a game goes on. Select and Down swaps the screens. A game opened from another app, or a file manager, goes to its console by itself. Everything is kept in a `KilobyteConsole` folder. Saves are kept in its `saves`, and save states (five for each game) in `states`. A `GPem` folder from before the change of name is renamed, with everything in it. Back opens the menu.
-Players, in the menu, has two on the Atari 2600, ColecoVision, SG-1000, NES, Master System, PC Engine and Mega Drive: the gamepad that you choose it with is the first, and any other is the second. With only one gamepad, the touch controls are the second.
+Players, in the menu, has two on the Atari 2600, ColecoVision, SG-1000, NES, Master System, PC Engine, Mega Drive and Super Nintendo: the gamepad that you choose it with is the first, and any other is the second. With only one gamepad, the touch controls are the second.
 
 ## Building
 
@@ -167,6 +168,8 @@ English, and the time is your device's. What games save is kept in the way that 
 The Game Boy Advance passes all of Julian Smolka's gba-tests, and the arithmetic of ArmWrestler, and is within a few clocks on most of the NanoBoyAdvance team's tests of the hardware's timing. Thirty homebrew games from the gbadev community's
 collection run and look right, among them Apotris, Feline, Varooom 3D, Skyland, Butano Fighter and µCity Advance. No commercial games have been tried yet. Saves of every kind work, and so does the clock that a few games have. Nintendo's BIOS isn't needed, but it can be used: a file of 16 KB,
 often called `gba_bios.bin`. The link cable isn't there, nor rumble, tilting, or the light sensor.
+The Super Nintendo passes all of Peter Lemon's tests of its two processors, and his test pictures, high-resolution and Mode 7 ones among them, look right, as do Brad Smith's. No commercial games have been tried yet. What games save is kept. Games with another chip in
+the cartridge say which they need, as none is here yet: the DSP (Super Mario Kart, Pilotwings), Super FX (Star Fox, Yoshi's Island), SA-1 (Super Mario RPG, Kirby Super Star), CX4, S-DD1, SPC7110, OBC1 and ST ones. Nor are the mouse, Super Scope or Multitap.
 The Pokémon Mini's pictures are the same, dot for dot, as PokeMini's on a thousand made-up ones, its processor gives the same answers as PokeMini's but for a few rare
 cases, mostly sums in decimal, where it follows minimon, and homebrew plays the same in both. The games that Nintendo sold haven't been tried. C is R, shaking it is L, and its power button is Start. Your device vibrates when it does.
 The LCD takes four of its pictures to change, which gives the greys that games flicker to get. The infra-red link isn't there, nor PokeMini's own colour files.
@@ -223,6 +226,7 @@ The PC Engine follows Hudson's manuals, as others have put them online, and Char
 The NES follows the NESdev wiki, and the tests of Shay Green, 100thCoin and others there.
 The Mega Drive follows Sega's own manual, and what Charles MacDonald, Nemesis, Kabuto, Sauraen and Nuke.YKT found out about its chips from real ones.
 The Atari 2600's picture and sound follow Andrew Towers' notes on the TIA, and what the Stella team have found out since.
+The Super Nintendo follows Anomie's documents, Martin Korth's fullsnes, the SNESdev wiki, and what Shay Green and the ares team found out about its sound. The 64 bytes that start its sound processor aren't here: code of our own does what they did.
 The Game Boy Advance follows Martin Korth's GBATEK.
 The ColecoVision follows what's been written of Coleco's own notes for programmers; its built-in BIOS has the same letters as the Neo Geo Pocket's, by Daniel Hepper.
 The SG-1000 follows Texas Instruments' TMS9918A manual and Sean Young's notes on it.

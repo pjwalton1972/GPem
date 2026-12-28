@@ -159,7 +159,8 @@ class Folders(private val context: Context) {
         }
 
         fun kind(name: String, size: Long): Kind? = when {
-            name.endsWith(".smc", true) -> Kind.CARD
+            // A GP32's card, or a Super Nintendo's game, which is always smaller
+            name.endsWith(".smc", true) -> if (size < 8L * 1024 * 1024) Kind.MAYBE else Kind.CARD
             name.endsWith(".fxe", true) || name.endsWith(".gxb", true) -> Kind.PROGRAM
             // .gpu is for tools. The autorun ones only start another, at a place on a card.
             // Those in other menus' scripts folders do things to the console, not for us.

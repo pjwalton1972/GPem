@@ -93,6 +93,7 @@ class Look(val colour: Int, private val id: Int, val folders: List<String>, val 
             "Mega Drive" to Look(0xFF7D8CF0.toInt(), R.drawable.icon_megadrive, listOf("megadrive", "mega drive", "genesis", "md"), "Sega - Mega Drive - Genesis"),
             "Atari Lynx" to Look(0xFFE8A33D.toInt(), R.drawable.icon_lynx, listOf("atarilynx", "lynx"), "Atari - Lynx"),
             "Game Boy" to Look(0xFFB5BD68.toInt(), R.drawable.icon_gb, listOf("gb", "game boy", "gameboy"), "Nintendo - Game Boy"),
+            "Super Nintendo" to Look(0xFF9B86DD.toInt(), R.drawable.icon_snes, listOf("snes", "sfc", "super nintendo", "superfamicom", "super famicom"), "Nintendo - Super Nintendo Entertainment System"),
             "Gamate" to Look(0xFF9AA7B8.toInt(), R.drawable.icon_gamate, listOf("gamate"), "Bit Corporation - Gamate"),
             "Game Gear" to Look(0xFF4FB3A5.toInt(), R.drawable.icon_gamegear, listOf("gamegear", "game gear", "gg"), "Sega - Game Gear"),
             "Watara Supervision" to Look(0xFFC2A878.toInt(), R.drawable.icon_supervision, listOf("supervision", "watara supervision"), "Watara - Supervision"),

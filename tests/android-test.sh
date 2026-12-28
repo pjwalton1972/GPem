@@ -23,7 +23,7 @@ up() { for i in $(seq $1); do adb shell input keyevent KEYCODE_DPAD_UP; done; }
 left() { for i in $(seq $1); do adb shell input keyevent KEYCODE_BUTTON_L1; done; sleep 1; }
 right() { for i in $(seq $1); do adb shell input keyevent KEYCODE_BUTTON_R1; done; sleep 1; }
 # the shelf: Recent, then the consoles, oldest first. turn goes from one of them to another, whichever way's shorter
-ALL=("Recent" "Atari 2600" "ColecoVision" "SG-1000" "NES" "Master System" "PC Engine" "Mega Drive" "Atari Lynx" "Game Boy" "Gamate" "Game Gear" "Watara Supervision" "Mega Duck" "Game.com" "Neo Geo Pocket" "Game Boy Color" "WonderSwan" "Neo Geo Pocket Color" "WonderSwan Color" "Game Boy Advance" "Pokemon Mini" "GP32" "GP2X")
+ALL=("Recent" "Atari 2600" "ColecoVision" "SG-1000" "NES" "Master System" "PC Engine" "Mega Drive" "Atari Lynx" "Game Boy" "Super Nintendo" "Gamate" "Game Gear" "Watara Supervision" "Mega Duck" "Game.com" "Neo Geo Pocket" "Game Boy Color" "WonderSwan" "Neo Geo Pocket Color" "WonderSwan Color" "Game Boy Advance" "Pokemon Mini" "GP32" "GP2X")
 at() { for i in "${!ALL[@]}"; do [ "${ALL[$i]}" != "$1" ] || echo $i; done; }
 turn() { local n=${#ALL[@]} by; by=$(( ($(at "$2") - $(at "$1") + n) % n )); if [ $((by * 2)) -gt $n ]; then left $((n - by)); else right $by; fi; }
 turn "Atari 2600" "Mega Drive"; adb exec-out screencap -p > shots/2-shelf-megadrive.png
@@ -298,6 +298,14 @@ adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/KilobyteCo
 adb shell input tap 540 1800; sleep 1
 adb exec-out screencap -p > shots/rk-atari.png
 adb shell input keyevent KEYCODE_BACK; sleep 1; adb shell input keyevent KEYCODE_BACK; sleep 1
+# The Super Nintendo, as a .smc, which is also a GP32's card
+adb push tests/consoles/snes.sfc /sdcard/KilobyteConsole/super.smc
+adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/KilobyteConsole/super.smc -t application/octet-stream -n uk.kilobyte.console/.MainActivity; sleep 5
+adb shell input tap 540 1800; sleep 1
+adb exec-out screencap -p > shots/rm-snes.png
+adb shell input keyevent KEYCODE_BACK; sleep 3
+adb shell ls -l "/sdcard/KilobyteConsole/saves/Super\ Nintendo/super.sav"
+adb shell input keyevent KEYCODE_BACK; sleep 1
 # The Game Boy Advance
 adb push tests/consoles/advance.gba /sdcard/KilobyteConsole/advance.gba
 adb shell am start -W -a android.intent.action.VIEW -d file:///sdcard/KilobyteConsole/advance.gba -t application/octet-stream -n uk.kilobyte.console/.MainActivity; sleep 5
