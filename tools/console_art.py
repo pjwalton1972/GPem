@@ -43,6 +43,7 @@ CONSOLES = {
     "WonderSwan": "Bandai_-_WonderSwan",
     "Neo Geo Pocket Color": "SNK_-_Neo_Geo_Pocket_Color",
     "WonderSwan Color": "Bandai_-_WonderSwan_Color",
+    "Game Boy Advance": "Nintendo_-_Game_Boy_Advance",
     "Pokemon Mini": "Nintendo_-_Pokemon_Mini",
     "GP32": "GamePark_-_GP32",
 }

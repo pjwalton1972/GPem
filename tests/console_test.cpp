@@ -51,9 +51,9 @@ int main(int argc, char** argv) {
     check(consoleFor("x.bin", d, sg ? t->name : "") == t, "known by what's in it");
     c->setButtons(0);
     for (int i = 0; i < frames; i++) { c->audio().clear(); c->runFrame(); }
-    const bool gamate = std::strcmp(t->name, "Watara Supervision") != 0, engine = !std::strcmp(t->name, "PC Engine"), nes = engine || sg || coleco || atari || !std::strcmp(t->name, "Mega Drive") || !std::strcmp(t->name, "NES"), master = nes || !std::strcmp(t->name, "Master System"), sega = master || !std::strcmp(t->name, "Game Gear"), boy = !std::strncmp(t->name, "Game Boy", 8), duck = boy || sega || !std::strcmp(t->name, "Mega Duck"), lynx = !std::strcmp(t->name, "Atari Lynx"), swan = !std::strncmp(t->name, "WonderSwan", 10), pocket = !std::strncmp(t->name, "Neo Geo Pocket", 14), mini = !std::strcmp(t->name, "Pokemon Mini"), com = !std::strcmp(t->name, "Game.com"); // the Duck's is set out as the Gamate's is
+    const bool gamate = std::strcmp(t->name, "Watara Supervision") != 0, engine = !std::strcmp(t->name, "PC Engine"), nes = engine || sg || coleco || atari || !std::strcmp(t->name, "Mega Drive") || !std::strcmp(t->name, "NES"), master = nes || !std::strcmp(t->name, "Master System"), sega = master || !std::strcmp(t->name, "Game Gear"), boy = !std::strncmp(t->name, "Game Boy", 8) && (!t->name[8] || t->name[9] == 'C'), duck = boy || sega || !std::strcmp(t->name, "Mega Duck"), lynx = !std::strcmp(t->name, "Atari Lynx"), swan = !std::strncmp(t->name, "WonderSwan", 10), pocket = !std::strncmp(t->name, "Neo Geo Pocket", 14), mini = !std::strcmp(t->name, "Pokemon Mini"), com = !std::strcmp(t->name, "Game.com"), advance = !std::strcmp(t->name, "Game Boy Advance"); // the Duck's is set out as the Gamate's is
     const auto box = [&](int i, const Console* x = nullptr) { return (x ? x : c.get())->frame()[static_cast<size_t>((mini ? 12 : 16) * c->width() + i * (mini ? 8 : gamate ? 16 : 20) + 4)]; };
-    const u32 black = sega ? 0 : boy ? (t->name[8] ? 0 : 0x1F1F1F) : com ? 0x1B2A20 : mini ? 0x161E1A : lynx ? 0xFFFFFF : swan || (pocket && t->name[14]) ? 0 : pocket ? 0x111111 : gamate ? 0x12424C : 0x121212;
+    const u32 black = sega || advance ? 0 : boy ? (t->name[8] ? 0 : 0x1F1F1F) : com ? 0x1B2A20 : mini ? 0x161E1A : lynx ? 0xFFFFFF : swan || (pocket && t->name[14]) ? 0 : pocket ? 0x111111 : gamate ? 0x12424C : 0x121212;
     for (int i = 0; i < 7; i++) check(box(i) == black, ("check " + std::to_string(i)).c_str());
     check(box(7) != black && !c->rumble(), "no button");
     // Four shades along the bottom
@@ -71,8 +71,8 @@ int main(int argc, char** argv) {
         for (size_t s = 0; s < 2; s++) peak[s] = std::max(peak[s], std::abs(a[i + s]));
     }
     std::printf("%s: %d Hz, peaks %d %d\n", t->name, rises, peak[0], peak[1]);
-    check(std::abs(rises - (gamate && !duck && !lynx && !swan && !pocket && !mini && !com ? 877 : atari ? 873 : 880)) <= 3, "the note");
-    check(mini || com || master ? peak[0] > (mini ? 7000 : 3000) && peak[1] == peak[0] : gamate ? peak[0] > (pocket ? 2400 : 3000) && peak[1] == 0 : std::abs(peak[1] - peak[0] * 2) < 60 && peak[1] > 1000, "how loud, and on which side");
+    check(std::abs(rises - (gamate && !duck && !lynx && !swan && !pocket && !mini && !com && !advance ? 877 : atari ? 873 : 880)) <= 3, "the note");
+    check(mini || com || master ? peak[0] > (mini ? 7000 : 3000) && peak[1] == peak[0] : gamate ? peak[0] > (advance ? 1900 : pocket ? 2400 : 3000) && peak[1] == 0 : std::abs(peak[1] - peak[0] * 2) < 60 && peak[1] > 1000, "how loud, and on which side");
     // States
     const std::vector<u8> s = c->saveState();
     std::unique_ptr<Console> again = t->make(d);
@@ -116,7 +116,7 @@ int main(int argc, char** argv) {
         check(box(7, to.get()) != black, "somewhere else");
     }
     // What's kept with the power off
-    if (swan || pocket || mini || com || boy || (sega && !sg && !coleco && !atari)) {
+    if (swan || pocket || mini || com || boy || advance || (sega && !sg && !coleco && !atari)) {
         const std::vector<u8> kept = c->memory();
         const size_t at = pocket || engine ? 16 : com ? 0x1800 : 0; // after what says where it goes
         std::unique_ptr<Console> next = t->make(d);
@@ -153,10 +153,10 @@ int main(int argc, char** argv) {
     }
     check(all.size() == 100 && w.length() == 99, "one state in three frames");
     std::printf("rewind: %zu bytes a second\n", w.size() / 5);
-    check(w.size() < all[0].size() * (lynx || swan || pocket ? 20 : 10), "and they're small");
+    check(w.size() < all[0].size() * (lynx || swan || pocket || advance ? 20 : 10), "and they're small");
     for (size_t i = all.size(); i-- > 0;) if (const std::vector<u8> x = w.back(); x != all[i] || again->loadState(x) != Console::Load::Done) { check(false, "back"); break; }
     check(w.back() == all[0], "and stops at the first");
-    const size_t most = lynx ? 300000 : 20000;
+    const size_t most = lynx || advance ? 300000 : 20000;
     Rewind little(most);
     for (const auto& x : all) little.add(x);
     check(little.size() <= most && little.length() > 0 && little.back() == all.back(), "no more than it may keep");

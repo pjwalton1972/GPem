@@ -23,13 +23,14 @@ An emulator for lots of consoles, for Android, Windows, macOS and Linux, the rar
 | Bandai WonderSwan | 1999 | `.ws` |
 | SNK Neo Geo Pocket Color | 1999 | `.ngc`, `.ngpc` |
 | Bandai WonderSwan Color | 2000 | `.wsc` |
+| Nintendo Game Boy Advance | 2001 | `.gba`, `.agb`, `.bin` |
 | Nintendo Pokémon Mini | 2001 | `.min` |
 | GamePark GP32 | 2001 | `.smc`, `.fxe`, `.gxb` |
 | GamePark Holdings GP2X | 2005 | `.gpe` |
 
 All of them can be in zips. A `.bin` is recognised by what's in it. None needs a start-up ROM from the console: those here are our own, but for the Pokémon Mini's,
 which is Team Pokemé's free one, and the Game.com's, which is COMplete's. The Game.com can use Tiger's own too, if you have it: `.bin` files of 4 KB and 256 KB,
-zipped or not. The ColecoVision's is enough for homebrew, but most of the games that were sold need Coleco's own: a file of 8 KB, often called `coleco.rom`. Open each once (on Android; not on computers yet), and they're kept in the `bios` folder.
+zipped or not. The Game Boy Advance can use Nintendo's (16 KB), though it doesn't need to. The ColecoVision's is enough for homebrew, but most of the games that were sold need Coleco's own: a file of 8 KB, often called `coleco.rom`. Open each once (on Android; not on computers yet), and they're kept in the `bios` folder.
 No games are included, nor any firmware or ROMs of the makers'.
 
 This began as GPem, a GP32 and GP2X emulator, and that's still what those two parts are called.
@@ -163,6 +164,9 @@ The Neo Geo Pocket's processor gives the same answers as Mednafen's on millions 
 games play the same in both. How long things take comes from tests that the NgpCraft project ran on real ones: on the 26 results that they published for five of
 their cartridges, it's within 1.5%, and 0.7% on average. The games that SNK sold haven't been tried. Its start-up ROM's jobs are done by code of our own, so it asks for no language or clock at first: it's in
 English, and the time is your device's. What games save is kept in the way that other emulators keep it, but as a `.sav`. The link cable isn't there. Option is Start.
+The Game Boy Advance passes all of Julian Smolka's gba-tests, and the arithmetic of ArmWrestler, and is within a few clocks on most of the NanoBoyAdvance team's tests of the hardware's timing. Thirty homebrew games from the gbadev community's
+collection run and look right, among them Apotris, Feline, Varooom 3D, Skyland, Butano Fighter and µCity Advance. No commercial games have been tried yet. Saves of every kind work, and so does the clock that a few games have. Nintendo's BIOS isn't needed, but it can be used: a file of 16 KB,
+often called `gba_bios.bin`. The link cable isn't there, nor rumble, tilting, or the light sensor.
 The Pokémon Mini's pictures are the same, dot for dot, as PokeMini's on a thousand made-up ones, its processor gives the same answers as PokeMini's but for a few rare
 cases, mostly sums in decimal, where it follows minimon, and homebrew plays the same in both. The games that Nintendo sold haven't been tried. C is R, shaking it is L, and its power button is Start. Your device vibrates when it does.
 The LCD takes four of its pictures to change, which gives the greys that games flicker to get. The infra-red link isn't there, nor PokeMini's own colour files.
@@ -219,6 +223,7 @@ The PC Engine follows Hudson's manuals, as others have put them online, and Char
 The NES follows the NESdev wiki, and the tests of Shay Green, 100thCoin and others there.
 The Mega Drive follows Sega's own manual, and what Charles MacDonald, Nemesis, Kabuto, Sauraen and Nuke.YKT found out about its chips from real ones.
 The Atari 2600's picture and sound follow Andrew Towers' notes on the TIA, and what the Stella team have found out since.
+The Game Boy Advance follows Martin Korth's GBATEK.
 The ColecoVision follows what's been written of Coleco's own notes for programmers; its built-in BIOS has the same letters as the Neo Geo Pocket's, by Daniel Hepper.
 The SG-1000 follows Texas Instruments' TMS9918A manual and Sean Young's notes on it.
 The Master System and Game Gear follow Charles MacDonald's and SMS Power's notes, and FluBBa's VDPTest, whose measurements the timing is set by.

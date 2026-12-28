@@ -103,6 +103,7 @@ class Look(val colour: Int, private val id: Int, val folders: List<String>, val 
             "WonderSwan" to Look(0xFF7FC7D9.toInt(), R.drawable.icon_ws, listOf("wonderswan", "ws"), "Bandai - WonderSwan"),
             "Neo Geo Pocket Color" to Look(0xFF5C7FE0.toInt(), R.drawable.icon_ngpc, listOf("ngpc", "neo geo pocket color"), "SNK - Neo Geo Pocket Color"),
             "WonderSwan Color" to Look(0xFF4CC2B0.toInt(), R.drawable.icon_wsc, listOf("wonderswancolor", "wonderswan color", "wsc"), "Bandai - WonderSwan Color"),
+            "Game Boy Advance" to Look(0xFF6A78E0.toInt(), R.drawable.icon_gba, listOf("gba", "game boy advance", "gameboy advance"), "Nintendo - Game Boy Advance"),
             "Pokemon Mini" to Look(0xFF6CCF8E.toInt(), R.drawable.icon_pokemini, listOf("pokemini", "pokemonmini", "pokemon mini"), "Nintendo - Pokemon Mini"),
             "GP32" to Look(0xFFC9D2E0.toInt(), R.drawable.icon_gp32, listOf("gp32"), "GamePark - GP32"),
             "GP2X" to Look(0xFFE3E7EE.toInt(), R.drawable.icon_gp2x, listOf("gp2x"), "GamePark - GP2X"),

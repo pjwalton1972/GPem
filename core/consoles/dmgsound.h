@@ -18,6 +18,9 @@ public:
     bool on() const { return on_; }
     std::vector<int16_t>* out = nullptr;
     bool colour = false;                // a Game Boy Color's, which differs a little
+    bool advance = false;               // a Game Boy Advance's, whose wave comes in two parts: one can be played while the other's written
+    template <class S> void advanced(S& s) { s(other_); s(far_); far_ &= 63; }
+    u8 one(int v) const { return now_[v]; }
     u8 level(int v) const { return static_cast<u8>(now_[v] | now_[v + 1] << 4); } // what two of the voices are at
     template <class S> void state(S& s) {
         s(reg_); s(wave_); s(on_); s(part_);
@@ -33,6 +36,8 @@ private:
     struct Voice { bool on = false; int length = 0, wait = 1; u32 at = 0; int volume = 0, turn = 0; } voice_[4];
     u8 reg_[0x30] = {}; // from 0x10
     u8 wave_[16] = {}, now_[4] = {};
+    u8 other_[16] = {}; // the Advance's second part
+    u32 far_ = 0;       // and where in the two it's playing
     bool on_ = false;
     u32 part_ = 0;      // which eighth of the slow clock's round comes next
     bool sweepOn_ = false, sweepDown_ = false;

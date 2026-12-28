@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Pete Walton
-# Needs cc65, SDCC, NASM and GNU's binutils for the 68000.
+# Needs cc65, SDCC, NASM and GNU's binutils for the 68000 and ARM.
 set -e
 cd "$(dirname "$0")"
 for t in supervision:sv gamate:gam nes:nes pcengine:pce atari2600:a26; do
@@ -77,6 +77,11 @@ for n in ("wonderswan.ws", "wonderswan.wsc"):
     open(n, "wb").write(d)
 PY
 m68k-linux-gnu-as -m68000 -o /tmp/megadrive.o megadrive.s && m68k-linux-gnu-ld -Ttext 0 -e 0 --oformat binary -o megadrive.md /tmp/megadrive.o
+arm-linux-gnueabi-as -mcpu=arm7tdmi -o /tmp/advance.o advance.s && arm-linux-gnueabi-ld -Ttext 0x08000000 -e 0x08000000 -o /tmp/advance.elf /tmp/advance.o && arm-linux-gnueabi-objcopy -O binary -j .text /tmp/advance.elf /tmp/advance.gba && python3 - <<'PY'
+d = bytearray(open("/tmp/advance.gba", "rb").read())
+d[0xBD] = -(0x19 + sum(d[0xA0:0xBD])) & 255
+open("advance.gba", "wb").write(d + bytes(-len(d) % 4096))
+PY
 # The Neo Geo Pockets' and Pokemon Mini's and Game.com's have their own
 python3 neogeopocket.py
 python3 pokemonmini.py

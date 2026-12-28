@@ -6,10 +6,11 @@ namespace gpem {
 
 void DmgSound::reset() {
     std::vector<int16_t>* const o = out;
-    const bool c = colour;
+    const bool c = colour, a = advance;
     *this = DmgSound();
     out = o;
     colour = c;
+    advance = a;
 }
 
 int DmgSound::period(int v) const { // in clocks
@@ -27,6 +28,7 @@ void DmgSound::tick() {
             Voice& v = voice_[i];
             if (v.on) for (v.wait -= 4; v.wait <= 0; v.wait += period(i)) {
                 if (i < 2) v.at = (v.at + 1) & 7;
+                else if (i == 2 && advance) { far_ = (far_ + 1) & 63; v.at = far_ & 31; const bool second = (r(0x1A) >> 6 & 1) != (r(0x1A) & 0x20 && far_ & 32 ? 1 : 0); held_ = (second ? other_ : wave_)[v.at / 2]; }
                 else if (i == 2) { v.at = (v.at + 1) & 31; held_ = wave_[v.at / 2]; fresh_ = -v.wait < 2; } // the memory's the program's too, but only for that moment
                 else if ((r(0x22) >> 4) < 14) {
                     const u16 in = static_cast<u16>((shift_ ^ shift_ >> 1) & 1);
@@ -40,7 +42,7 @@ void DmgSound::tick() {
             static const u8 duty[4] = {0x80, 0x81, 0xE1, 0x7E};
             if (v.on) {
                 if (i < 2) level = duty[r(0x11 + static_cast<u32>(i) * 5) >> 6] >> (7 - v.at) & 1 ? v.volume : 0;
-                else if (i == 2) { const int s = v.at & 1 ? held_ & 15 : held_ >> 4, n = r(0x1C) >> 5 & 3; level = n ? s >> (n - 1) : 0; }
+                else if (i == 2) { const int s = v.at & 1 ? held_ & 15 : held_ >> 4, n = r(0x1C) >> 5 & 3; level = advance && r(0x1C) & 0x80 ? s * 3 / 4 : n ? s >> (n - 1) : 0; }
                 else level = shift_ & 1 ? 0 : v.volume;
             }
             now_[i] = static_cast<u8>(level);
@@ -110,7 +112,7 @@ void DmgSound::trigger(int i) {
         if ((r(0x14 + static_cast<u32>(i) * 5) & 0x40) && (part_ & 1)) v.length--;
     }
     v.wait = period(i) + (i == 2 ? 6 : i < 2 ? v.wait & 3 : 0);
-    if (i == 2) { v.at = 0; return; }
+    if (i == 2) { v.at = 0; far_ = 0; return; }
     const u8 e = r(0x12 + static_cast<u32>(i) * 5);
     v.volume = e >> 4;
     v.turn = e & 7 ? e & 7 : 8;
@@ -128,6 +130,7 @@ void DmgSound::trigger(int i) {
 u8 DmgSound::read(u32 n) const {
     static const u8 unseen[0x20] = {0x80, 0x3F, 0x00, 0xFF, 0xBF, 0xFF, 0x3F, 0x00, 0xFF, 0xBF, 0x7F, 0xFF, 0x9F, 0xFF, 0xBF, 0xFF, 0xFF, 0x00, 0x00, 0xBF, 0x00, 0x00, 0x70,
         0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    if (n >= 0x30 && advance) return (r(0x1A) & 0x40 ? wave_ : other_)[n & 15];
     if (n >= 0x30) return !voice_[2].on ? wave_[n & 15] : colour ? wave_[voice_[2].at / 2] : fresh_ ? held_ : 0xFF;
     if (n == 0x26) {
         u8 v = on_ ? 0xF0 : 0x70;
@@ -138,6 +141,7 @@ u8 DmgSound::read(u32 n) const {
 }
 
 void DmgSound::write(u32 n, u8 v) {
+    if (n >= 0x30 && advance) { (r(0x1A) & 0x40 ? wave_ : other_)[n & 15] = v; return; }
     if (n >= 0x30) { if (!voice_[2].on) wave_[n & 15] = v; else if (colour || fresh_) wave_[voice_[2].at / 2] = v; return; }
     if (n == 0x26) {
         if (on_ && !(v & 0x80)) { // off: everything's forgotten but the lengths

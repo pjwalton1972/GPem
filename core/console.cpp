@@ -6,6 +6,7 @@
 #include "consoles/dmg.h"
 #include "consoles/gamate.h"
 #include "consoles/gamecom.h"
+#include "consoles/gba.h"
 #include "consoles/lynx.h"
 #include "consoles/megadrive.h"
 #include "consoles/neogeopocket.h"
@@ -45,6 +46,8 @@ const std::vector<ConsoleType>& consoleTypes() {
         {"WonderSwan", "Bandai, 1999", "None needed: games start without it", FLAT, ".ws ", WonderSwan::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<WonderSwan>(std::move(d), false); }},
         {"Neo Geo Pocket Color", "SNK, 1999", "Built in: Kilobyte Console has its own", "START Option", ".ngc .ngpc ", NeoGeoPocket::mineColour, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<NeoGeoPocket>(std::move(d), true); }},
         {"WonderSwan Color", "Bandai, 2000", "None needed: games start without it", FLAT, ".wsc ", WonderSwan::mineColour, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<WonderSwan>(std::move(d), true); }},
+        {Gba::NAME, "Nintendo, 2001", "Built in: Kilobyte Console has its own", "", ".gba .agb ", Gba::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Gba>(std::move(d)); },
+            "Nintendo's own can be used too, if you have it: a file of 16 KB, often called gba_bios.bin. Choose it with Open game"},
         {"Pokemon Mini", "Nintendo, 2001", "Built in: FreeBIOS, by Team Pokeme", "R C,L Shake,START Power", ".min ", PokemonMini::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<PokemonMini>(std::move(d)); }},
         // Last, as there's the least to know its by
         {Atari2600::NAME, "Atari, 1977", "None: this console never had one", "A Fire,B Fire,START Reset,SELECT Select,L Hard 1,R Hard 2,X Paddles", ".a26 ", Atari2600::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Atari2600>(std::move(d)); }},
@@ -54,7 +57,7 @@ const std::vector<ConsoleType>& consoleTypes() {
 
 namespace {
 struct Part { const char* console; size_t size; u32 crc; };
-constexpr Part PARTS[] = {{GameCom::NAME, 0x1000, 0xA0CEC361}, {GameCom::NAME, 0x40000, 0xE235A589}, {Coleco::NAME, 0x2000, 0x3AA93EF3}}; // in the order that they go
+constexpr Part PARTS[] = {{GameCom::NAME, 0x1000, 0xA0CEC361}, {GameCom::NAME, 0x40000, 0xE235A589}, {Coleco::NAME, 0x2000, 0x3AA93EF3}, {Gba::NAME, 0x4000, 0x81977335}}; // in the order that they go
 struct Given { std::map<size_t, std::vector<u8>> parts; std::vector<u8> all; bool wanted = true; };
 std::map<std::string, Given>& given() { static std::map<std::string, Given> g; return g; }
 u32 crc32(const std::vector<u8>& d) {
