@@ -114,6 +114,8 @@ private:
     u8 timer(bool flag);
     u8 paddle(u32 i) const;
     void show();
+    void tune() { if (mixed_ != speed()) { mixed_ = speed(); mixer_ = Mixer(mixed_ / 8); } }
+    u32 mixed_ = 0;
     u32 speed() const { return pal_ ? 1182298 : 1193182; }
 
     M6502 cpu_{this};

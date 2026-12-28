@@ -273,7 +273,8 @@ void Atari2600::reset() {
     held_ = 0; since_ = 0; next_ = false; pressed_[0] = pressed_[1] = false;
     for (int& t : turned_) t = 190;
     clock_ = frames_ = 0; long_ = 0;
-    mixer_ = Mixer(speed() / 8);
+    mixed_ = 0;
+    tune();
     cpu_ = M6502(this);
     cpu_.reset();
 }
@@ -400,7 +401,8 @@ void Atari2600::show() {
     long_ = tia_.lines > 285 ? std::min(8u, long_ + 1) : long_ ? long_ - 1 : 0;
     if (long_ > 5) pal_ = true; else if (!long_) pal_ = false;
     const int tall = pal_ ? 268 : 228;
-    if (tall != height_) { height_ = tall; frame_.assign(320 * static_cast<size_t>(tall), 0); mixer_ = Mixer(speed() / 8); }
+    if (tall != height_) { height_ = tall; frame_.assign(320 * static_cast<size_t>(tall), 0); }
+    tune();
     static const std::vector<u32> COLOURS = [] { std::vector<u32> c(256); for (u32 i = 0; i < 256; i++) c[i] = shade(i & 127, i > 127); return c; }();
     const u32 from = pal_ ? 25 : 19;
     for (u32 y = 0, at = 0; y < static_cast<u32>(tall); y++) {
@@ -501,6 +503,7 @@ void Atari2600::runFrame() {
 template <class S> void Atari2600::state(S& s) {
     cpu_.state(s); tia_.state(s);
     s(pal_);
+    tune();
     mixer_.state(s);
     s(paddles_); s(ram_); s.block(more_, sizeof more_); s(bank_); s(on_); s(port_); s(count_); s(every_); s(left_); s(past_); s(flag_); s(switches_); s(held_);
     s(turned_); s(since_); s(pressed_[0]); s(pressed_[1]); s(next_);
@@ -509,9 +512,8 @@ template <class S> void Atari2600::state(S& s) {
 }
 void Atari2600::save(StateWriter& s) { state(s); tia_.picture(s); }
 void Atari2600::load(StateReader& s) {
-    const bool was = pal_;
     state(s);
-    if (pal_ != was) mixer_ = Mixer(speed() / 8); // which starts from nothing
+
     tia_.picture(s);
     s.must(every_ && every_ <= 1024 && left_ && left_ <= 1024 && clock_ < u64(1) << 45 && frames_ < u64(1) << 40);
     for (int& t : turned_) t = std::min(380, std::max(2, t));
