@@ -1,0 +1,7 @@
+WonderSwan:
+total 36
+-rw-rw---- 1 u0_a118 media_rw 32768 2026-12-28 01:29 tall.sav
+
+WonderSwan Color:
+total 8
+-rw-rw---- 1 u0_a118 media_rw 128 2026-12-28 01:25 swan.sav

@@ -1,0 +1,11 @@
++ python3 /tmp/pads.py
++ adb shell hid -
+    14: Pretend pad 1
+      Classes: KEYBOARD | GAMEPAD | JOYSTICK | EXTERNAL
+      Path: /dev/input/event13
+      Enabled: true
+--
+  Device 15: Pretend pad 1
+    EventHub Devices: [ 14 ] 
+    Generation: 48
+    IsExternal: true
