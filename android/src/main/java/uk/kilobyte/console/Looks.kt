@@ -84,6 +84,7 @@ class Look(val colour: Int, private val id: Int, val folders: List<String>, val 
         val RECENT = Look(0xFFFFB43A.toInt(), 0, emptyList(), "")
         private val PLAIN = Look(0xFF8FA3C8.toInt(), R.drawable.icon_gp32, emptyList(), "")
         private val all = mapOf(
+            "Atari 2600" to Look(0xFFC98A4B.toInt(), R.drawable.icon_atari2600, listOf("atari2600", "a2600", "atari 2600"), "Atari - 2600"),
             "ColecoVision" to Look(0xFFD9695F.toInt(), R.drawable.icon_coleco, listOf("colecovision", "coleco"), "Coleco - ColecoVision"),
             "SG-1000" to Look(0xFF6FB7E9.toInt(), R.drawable.icon_sg1000, listOf("sg-1000", "sg1000"), "Sega - SG-1000"),
             "NES" to Look(0xFFD9756B.toInt(), R.drawable.icon_nes, listOf("nes", "famicom", "fc"), "Nintendo - Nintendo Entertainment System"),

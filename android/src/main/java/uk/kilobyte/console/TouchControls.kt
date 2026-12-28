@@ -61,7 +61,7 @@ class TouchControls(
     var has = 0x3FF
         set(v) { if (field != v) { field = v; press(0); arrange(lastArea, lastPicture) } }
     /** The GP2X has X and Y buttons too. */
-    private val four get() = has and Gp.X != 0
+    private val four get() = has and Gp.X != 0 && has and Gp.Y != 0
     /** And the ColecoVision has a keypad. */
     private val pad get() = has and Gp.KEYS != 0
     private var lastArea = Rect()
@@ -128,7 +128,7 @@ class TouchControls(
             Key(names[Gp.R]?.uppercase() ?: "R", Gp.R, RectF(r - u * 1.7f, top, r, top + shoulderH), false),
             Key(names[Gp.SELECT]?.uppercase() ?: "SELECT", Gp.SELECT, RectF(selectX, py, selectX + pillW, py + pillH), false),
             Key(names[Gp.START]?.uppercase() ?: "START", Gp.START, RectF(startX, py, startX + pillW, py + pillH), false),
-        ).filter { has and it.bit != 0 && !(six && (it.bit == Gp.L || it.bit == Gp.R)) } + face + if (pad) keypad(area, l, r, top, u, bottom, portrait) else emptyList()
+        ).filter { has and it.bit != 0 && !(six && (it.bit == Gp.L || it.bit == Gp.R)) } + face + (if (!four && has and Gp.X != 0) listOf(Key(name(Gp.X, "X"), Gp.X, (if (portrait) padY else bottom - pillH / 2).let { RectF(mid - pillW / 2, it - pillH / 2, mid + pillW / 2, it + pillH / 2) }, false)) else emptyList()) + if (pad) keypad(area, l, r, top, u, bottom, portrait) else emptyList()
         val s = 40 * dp
         if (portrait) menuBox.set(mid - s, top, mid, top + s)
         else menuBox.set(l + u * 1.7f + m, top, l + u * 1.7f + m + s, top + s)

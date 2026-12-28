@@ -4,7 +4,7 @@
 # Needs cc65, SDCC, NASM and GNU's binutils for the 68000.
 set -e
 cd "$(dirname "$0")"
-for t in supervision:sv gamate:gam nes:nes pcengine:pce; do
+for t in supervision:sv gamate:gam nes:nes pcengine:pce atari2600:a26; do
   n=${t%:*}
   ca65 $n.s -o /tmp/$n.o && ld65 -C $n.cfg /tmp/$n.o -o $n.${t#*:}
 done

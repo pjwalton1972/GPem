@@ -167,7 +167,7 @@ class Folders(private val context: Context) {
             name.endsWith(".gpe", true) || (name.endsWith(".gpu", true) && !name.substringAfterLast('/').equals("autorun.gpu", true)) -> Kind.GP2X
             name.endsWith(".bin", true) && size == FIRMWARE_SIZE -> Kind.FIRMWARE
             name.contains('.') && "." + name.substringAfterLast('.').lowercase() in cartridges -> Kind.CART
-            (name.endsWith(".bin", true) || name.endsWith(".rom", true)) && size in 4096..4L * 1024 * 1024 -> Kind.MAYBE
+            (name.endsWith(".bin", true) || name.endsWith(".rom", true)) && size in 2048..4L * 1024 * 1024 -> Kind.MAYBE
             else -> null
         }
 

@@ -4,6 +4,7 @@ An emulator for lots of consoles, for Android, Windows, macOS and Linux, the rar
 
 | Console | | Files |
 |---|---|---|
+| Atari 2600 | 1977 | `.a26`, `.bin` |
 | ColecoVision | 1982 | `.col`, `.rom`, `.bin` |
 | Sega SG-1000 | 1983 | `.sg` |
 | Nintendo NES, or Famicom | 1985 | `.nes`, `.bin` |
@@ -119,7 +120,7 @@ looked when you left it, or a plain cover with its name on. To get them from a s
 For another picture of a console, put one in `KilobyteConsole/art/icons`, named as it is in the app: `Game Boy.png`.
 With two screens, the game is on the bigger one, and the other has the shelf, the game's save slots with pictures and the touch controls, each on a tab. The shelf can be looked
 through there by touch while a game goes on. Select and Down swaps the screens. A game opened from another app, or a file manager, goes to its console by itself. Everything is kept in a `KilobyteConsole` folder. Saves are kept in its `saves`, and save states (five for each game) in `states`. A `GPem` folder from before the change of name is renamed, with everything in it. Back opens the menu.
-Players, in the menu, has two on the ColecoVision, SG-1000, NES, Master System, PC Engine and Mega Drive: the gamepad that you choose it with is the first, and any other is the second. With only one gamepad, the touch controls are the second.
+Players, in the menu, has two on the Atari 2600, ColecoVision, SG-1000, NES, Master System, PC Engine and Mega Drive: the gamepad that you choose it with is the first, and any other is the second. With only one gamepad, the touch controls are the second.
 
 ## Building
 
@@ -184,6 +185,8 @@ The NES passes 130 of the 147 checks in AccuracyCoin, which is about as hard as 
 processor, and one of the MMC3's timing on the last line, it doesn't. Some sixty kinds of cartridge board are here, with saves, among them all of Nintendo's own that were widely used, and the extra sound of Konami's VRC6, Namco's, Sunsoft's and the MMC5; fourteen kinds,
 those of most games, pass Holy Mapperel's tests of them; the rest have mostly been tried with nothing but random data. BladeBuster, Streemerz and dozens of old demos run; no commercial games have been tried. European games run at the European speed if their file says that they
 are. The eight lines at the top and bottom that televisions hid aren't shown. There's no light gun, disk system, VRC7 music, or saving in Bandai's games.
+The Atari 2600 has been tried with our own test cartridge, and no games yet. Start is Reset and Select is Select; L and R are its two difficulty switches, and X changes between joysticks and paddles, which it picks by how the game looks for them.
+Paddles turn with Left and Right, more finely with Up or Down held. Cartridges that change parts in the ways of Atari, Parker Brothers, Tigervision, Activision, M Network, CBS and UA work, and so does the chip in Pitfall II. The Supercharger, keypads and driving controllers aren't there, nor new cartridges with an ARM processor in.
 The ColecoVision has been tried with our own test cartridge, and 24 of the examples that come with Oscar Toledo G.'s CVBasic, among them the games Viboritas, Space Attack and Brinquitos. No commercial games have been tried yet, nor Coleco's own BIOS. Its keypad is with the touch controls, on the number keys of a keyboard (with - and = for * and #), and in the menu; on a gamepad, Start is 1, X and Y are 2 and 3,
 and L1 and R1 are * and #, unless you choose others. The BIOS that's built in (`core/consoles/coleco_bios.s`) has Coleco's calls for the picture, controllers, timers and random numbers, but not its music or moving objects: a game that calls for those is silent, or says that it needs Coleco's.
 Cartridges of up to 1 MB work. Opcode Games' Super Game Module is always plugged in, with its 32 KB of memory and its sound chip, and has been tried with the same examples built for it, but no games of its own. The roller controller, steering wheel and Super Action Controllers aren't there, nor the memory that a few cartridges keep things in.
@@ -215,6 +218,7 @@ The Lynx follows Epyx and Atari's own documents, as Keith Wilkins' Handy (zlib l
 The PC Engine follows Hudson's manuals, as others have put them online, and Charles MacDonald's notes; its processor's tests are SingleStepTests', from Sour's Mesen.
 The NES follows the NESdev wiki, and the tests of Shay Green, 100thCoin and others there.
 The Mega Drive follows Sega's own manual, and what Charles MacDonald, Nemesis, Kabuto, Sauraen and Nuke.YKT found out about its chips from real ones.
+The Atari 2600's picture and sound follow Andrew Towers' notes on the TIA, and what the Stella team have found out since.
 The ColecoVision follows what's been written of Coleco's own notes for programmers; its built-in BIOS has the same letters as the Neo Geo Pocket's, by Daniel Hepper.
 The SG-1000 follows Texas Instruments' TMS9918A manual and Sean Young's notes on it.
 The Master System and Game Gear follow Charles MacDonald's and SMS Power's notes, and FluBBa's VDPTest, whose measurements the timing is set by.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Pete Walton
 #include "console.h"
+#include "consoles/atari2600.h"
 #include "consoles/coleco.h"
 #include "consoles/dmg.h"
 #include "consoles/gamate.h"
@@ -45,6 +46,8 @@ const std::vector<ConsoleType>& consoleTypes() {
         {"Neo Geo Pocket Color", "SNK, 1999", "Built in: Kilobyte Console has its own", "START Option", ".ngc .ngpc ", NeoGeoPocket::mineColour, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<NeoGeoPocket>(std::move(d), true); }},
         {"WonderSwan Color", "Bandai, 2000", "None needed: games start without it", FLAT, ".wsc ", WonderSwan::mineColour, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<WonderSwan>(std::move(d), true); }},
         {"Pokemon Mini", "Nintendo, 2001", "Built in: FreeBIOS, by Team Pokeme", "R C,L Shake,START Power", ".min ", PokemonMini::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<PokemonMini>(std::move(d)); }},
+        // Last, as there's the least to know its by
+        {Atari2600::NAME, "Atari, 1977", "None: this console never had one", "A Fire,B Fire,START Reset,SELECT Select,L Hard 1,R Hard 2,X Paddles", ".a26 ", Atari2600::mine, [](std::vector<u8> d) -> std::unique_ptr<Console> { return std::make_unique<Atari2600>(std::move(d)); }},
     };
     return all;
 }
